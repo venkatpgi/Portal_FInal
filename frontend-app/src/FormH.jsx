@@ -3292,6 +3292,41 @@ const runConfirmedForceRefill = () => {
 };
 const cancelForceRefill = () => setForceRefillConfirm(null);
 
+// Boxed "Daily-log answers" panel at the top of a Form H section (PI
+// 2026-11-28): the Force refill used to sit inside a closed card for some
+// sections (Respiratory H2.2), so the save warning pointed at a button the
+// nurse could not find. Same buttons as the in-card notices.
+const renderSectionRefillBox = (domainLabel, prefill, fetchFn, stale) => {
+  if (!prefill?.has_data) return null;
+  const staleFields = Object.keys(stale || {});
+  const days = prefill.log_days_count;
+  return (
+    <div className="fh-refill-box" role="group" aria-label={`${domainLabel} answers from the daily logs`}>
+      <div className="fh-refill-box-text">
+        <strong>Answers from the daily logs</strong>
+        {days ? ` (${days} day${days === 1 ? "" : "s"} recorded)` : ""}. Empty fields are filled
+        automatically; verify before saving.
+        {staleFields.length > 0 && (
+          <div className="fh-refill-box-stale">
+            ⚠ The daily logs now disagree with the saved answer for:{" "}
+            {staleFields.map((f) => PREFILL_FIELD_LABELS[f] || f).join(", ")}.
+            If the daily logs are correct, press <strong>Force refill</strong>, then Save.
+          </div>
+        )}
+      </div>
+      <div className="fh-refill-box-actions">
+        <button type="button" className="fh-refill-btn" onClick={() => fetchFn()}>
+          Refill empty fields
+        </button>
+        <button type="button" className="fh-refill-btn fh-refill-btn-force"
+          onClick={() => confirmForceRefill(domainLabel, fetchFn)}>
+          Force refill (overwrite answers)
+        </button>
+      </div>
+    </div>
+  );
+};
+
 const renderRopThermoFieldStaleBanner = (field, phrase) => {
   if (!ropThermoStale[field]) return null;
   const fromLogs = ropThermoPrefill?.[field] || "Yes";
@@ -3440,6 +3475,15 @@ const CRANIAL_USG_STALE_CHECK_FIELDS = [
 // same-day after a production report; esbuild's syntax check and the
 // actual CRA build both passed cleanly beforehand because this is a
 // runtime execution-order bug, not a syntax error — neither catches it.
+// Where each domain's Force refill lives (named in the save warning).
+const FORM_H_DOMAIN_PLACE = {
+  "Vascular Access": "H10 Vascular Access", Metabolic: "H4 Metabolic", Renal: "H7 Renal",
+  Hematology: "H6 Hematology", Neurological: "H1 Neurological", Gastrointestinal: "H3 Gastrointestinal",
+  "ROP / Thermoregulation": "H8 Ophthalmology / H9 Thermoregulation", Cardiovascular: "H5 Cardiovascular",
+  Respiratory: "H2 Respiratory",
+  "IVH / PVL / PVHI / PHH / Ventriculomegaly (Form F)": "H1 Neurological (IVH / cPVL cards, from Form F)",
+};
+
 const FORM_H_CONFLICT_DOMAINS = [
   { label: "Vascular Access", endpoint: "vascular-access-prefill", fields: VASCULAR_STALE_CHECK_FIELDS },
   { label: "Metabolic", endpoint: "metabolic-prefill", fields: METABOLIC_STALE_CHECK_FIELDS },
@@ -3458,6 +3502,7 @@ const conflictWord = (v) => (v === true || v === "true" ? "Yes" : v === false ||
 
 const confirmFormHConflicts = async () => {
   const conflicts = [];
+  const places = new Set();
   await Promise.all(
     FORM_H_CONFLICT_DOMAINS.map(async ({ label, endpoint, fields }) => {
       let live;
@@ -3473,16 +3518,20 @@ const confirmFormHConflicts = async () => {
         if (isBlank(liveValue)) return;
         const savedValue = formData[field];
         if (!isBlank(savedValue) && String(savedValue) !== String(liveValue)) {
-          conflicts.push(`${label} — ${PREFILL_FIELD_LABELS[field] || field}: saved "${conflictWord(savedValue)}", source data now says "${conflictWord(liveValue)}"`);
+          conflicts.push(`• ${label} — ${PREFILL_FIELD_LABELS[field] || field}: saved "${conflictWord(savedValue)}", source data now says "${conflictWord(liveValue)}"`);
+          places.add(FORM_H_DOMAIN_PLACE[label] || label);
         }
       });
     })
   );
   if (conflicts.length === 0) return true;
+  const where = hospitalCourseOnly ? "go to Form H (Neonatal Morbidities), " : "";
   return window.confirm(
-    "The following answers disagree with the current source data (daily logs / Form F):\n\n" +
+    "These answers disagree with the current source data (daily logs / Form F):\n\n" +
     conflicts.join("\n") +
-    '\n\nSave anyway? (Use the relevant section\'s "Force refill" below instead if the source data is correct.)'
+    `\n\nIf the source data is correct: press Cancel, ${where}open ${[...places].join(", ")} and press ` +
+    '"Force refill" in the box at the top of the section, then Save.' +
+    "\n\nOK = save with the answers as they are now.\nCancel = nothing is saved."
   );
 };
 
@@ -6319,6 +6368,7 @@ const peripheralStatus= getPeripheralStatus();
 <div id="cat-neuro" className={`form-section soft-blue${activeCategory === "neuro" ? "" : " cat-hidden"}`}>
 
   <h3><Brain size={17} className="sec-icon" /> <span className="sec-num">H1</span> NEUROLOGICAL</h3>
+  {renderSectionRefillBox("Neurological", neuroPrefill, fetchNeuroPrefill, neuroStale)}
 
   {/* ================= IVH ================= */}
   <CollapsibleCard
@@ -7127,6 +7177,7 @@ const peripheralStatus= getPeripheralStatus();
 {/* ================= RESPIRATORY ================= */}
 <div id="cat-resp" className={`form-section soft-blue${activeCategory === "resp" ? "" : " cat-hidden"}`}>
   <h3><Wind size={17} className="sec-icon" /> <span className="sec-num">H2</span> RESPIRATORY</h3>
+  {renderSectionRefillBox("Respiratory", respPrefill, fetchRespPrefill, respStale)}
 
  {/* ================= BPD ================= */}
   <CollapsibleCard
@@ -7936,6 +7987,7 @@ const peripheralStatus= getPeripheralStatus();
 {/* ================= GASTROINTESTINAL ================= */}
 <div id="cat-gi" className={`form-section soft-blue${activeCategory === "gi" ? "" : " cat-hidden"}`}>
   <h3><Utensils size={17} className="sec-icon" /> <span className="sec-num">H3</span> GASTROINTESTINAL</h3>
+  {renderSectionRefillBox("Gastrointestinal", giPrefill, fetchGiPrefill, giStale)}
   
   <CollapsibleCard
     title="Feed Intolerance"
@@ -8850,6 +8902,7 @@ const peripheralStatus= getPeripheralStatus();
 <div id="cat-cvs" className={`form-section soft-blue${activeCategory === "cvs" ? "" : " cat-hidden"}`}>
 
   <h3><HeartPulse size={17} className="sec-icon" /> <span className="sec-num">H5</span> CARDIOVASCULAR</h3>
+  {renderSectionRefillBox("Cardiovascular", cvPrefill, fetchCvPrefill, cvStale)}
 
   {/* ================= STRUCTURAL HEART DISEASE ================= */}
   <CollapsibleCard
@@ -9555,6 +9608,7 @@ const peripheralStatus= getPeripheralStatus();
 <div id="cat-heme" className={`form-section soft-blue${activeCategory === "heme" ? "" : " cat-hidden"}`}>
 
   <h3><Droplets size={17} className="sec-icon" /> <span className="sec-num">H6</span> HEMATOLOGY</h3>
+  {renderSectionRefillBox("Hematology", hemePrefill, fetchHemePrefill, hemeStale)}
   <CollapsibleCard
     code="H6.1"
     title="Jaundice / Hyperbilirubinemia"
@@ -10233,6 +10287,7 @@ const peripheralStatus= getPeripheralStatus();
 <div id="cat-eye" className={`form-section soft-blue${activeCategory === "eye" ? "" : " cat-hidden"}`}>
 
 <h3><Eye size={17} className="sec-icon" /> <span className="sec-num">H8</span> OPHTHALMOLOGY</h3>
+  {renderSectionRefillBox("ROP/Thermoregulation", ropThermoPrefill, fetchRopThermoPrefill, ropThermoStale)}
 
   <CollapsibleCard
     code="H8.1"
@@ -10567,6 +10622,7 @@ const peripheralStatus= getPeripheralStatus();
 <div id="cat-thermo" className={`form-section soft-blue${activeCategory === "thermo" ? "" : " cat-hidden"}`}>
 
 <h3><Thermometer size={17} className="sec-icon" /> <span className="sec-num">H9</span> THERMOREGULATION</h3>
+  {renderSectionRefillBox("ROP/Thermoregulation", ropThermoPrefill, fetchRopThermoPrefill, ropThermoStale)}
 
   <CollapsibleCard
     code="H9.1"
