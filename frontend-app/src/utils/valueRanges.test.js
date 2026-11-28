@@ -22,3 +22,15 @@ test("text boxes with ranges", () => {
   expect(rangeCheckText(RANGE_BY_KEY.dms_pao2, "20-700").level).toBe("impossible");
   expect(rangeCheckText(RANGE_BY_KEY.h5_creatinine, "1.1")).toBeNull();
 });
+
+test("Helper 5 glucose boxes: a normal value is flagged with what to do", () => {
+  const lo = RANGE_BY_KEY.h5_lowest_glucose;
+  expect(rangeCheckText(lo, "40")).toBeNull();
+  const r = rangeCheckText(lo, "82");
+  expect(r.level).toBe("high");
+  expect(r.text).toContain("Not Low");
+  expect(rangeCheckText(lo, "Not Low")).toBeNull();
+  expect(rangeCheckText(RANGE_BY_KEY.h5_highest_glucose, "106").level).toBe("low");
+  expect(rangeCheck(RANGE_BY_KEY.h3_fio2, 105).level).toBe("impossible");
+  expect(rangeCheck(RANGE_BY_KEY.h5_ph, 7.0)).toBeNull();
+});

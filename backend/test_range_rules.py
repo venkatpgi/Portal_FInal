@@ -122,3 +122,28 @@ def test_frontend_table_matches_backend():
             r = RULE[k]
             assert fe[k] == tuple(None if v is None else float(v)
                                   for v in (r.confirm_lo, r.confirm_hi, r.refuse_lo, r.refuse_hi)), k
+
+
+def test_helper5_glucose_boxes_hold_only_abnormal_values():
+    lo = next(r for r in rr.RULES if r.key == "h5_lowest_glucose")
+    hi = next(r for r in rr.RULES if r.key == "h5_highest_glucose")
+    assert rr.level(lo, 40) is None
+    assert rr.level(lo, 82) == "high"
+    assert rr.level(lo, 3) == "impossible"
+    assert [v for *_x, v in rr.values_of(lo, "Not Low")] == []
+    assert rr.level(hi, 200) is None
+    assert rr.level(hi, 106) == "low"
+    assert rr.level(hi, 700) == "impossible"
+    assert "Not Low" in rr.expected(lo)
+
+
+def test_helper5_ph_readings_and_helper3_fio2_blocks():
+    ph = next(r for r in rr.RULES if r.key == "h5_ph")
+    vals = rr.values_of(ph, '[{"date": "2026-11-20", "time": "08:00", "ph": 7.1}]')
+    assert vals == [("2026-11-20", "08:00", 7.1)]
+    assert rr.level(ph, 8.2) == "impossible"
+    f = next(r for r in rr.RULES if r.key == "h3_fio2")
+    blocks = [{"day": 1, "block": "0-12h", "entries": [{"fio2": 30}, {"fio2": 105}, {"fio2": ""}]}]
+    got = rr.values_of(f, blocks)
+    assert [v for *_x, v in got] == [30.0, 105.0]
+    assert rr.level(f, 105) == "impossible" and rr.level(f, 30) is None

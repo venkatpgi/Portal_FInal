@@ -39,6 +39,9 @@ The server check (`range_rules.install()`, a SQLAlchemy `before_flush` listener)
 | Helper 4 | Feed volume / Hb / peak TSB | ml/kg/d, g/dL, mg/dL | up to 200 / 7–22 / up to 25 | 0–300 / 3–28 / 0–40 |
 | Helper 5 | Creatinine | mg/dL | 0.2–2.0 | 0.1–6.0 |
 | Helper 5 | Na / K / iCa | mmol/L | 125–155 / 2.5–7.5 / 0.6–1.5 | 100–190 / 1.5–10 / 0.4–2.5 |
+| Helper 5 | Lowest / highest glucose (added 2026-11-28) | mg/dL | below 45 / above 125 (a normal value belongs as Not Low / Not High) | 5–600 |
+| Helper 5 | pH (added 2026-11-28) | | 6.8–7.6 | 6.5–7.9 |
+| Helper 3 | Hourly FiO₂, typed or copied from the DMS (added 2026-11-28) | % | — | 21–100 |
 | Helper 5 | Urine output | ml/kg/hr | 0.5–6 | above 15 (`value_ranges.py`, chapter 03) |
 | H | Discharge weight | g | 1000–4000 | 800–8000 |
 | H | Length of stay | days | up to 150 | 0–365 |

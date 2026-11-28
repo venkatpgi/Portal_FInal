@@ -141,6 +141,7 @@ function WindowCard({ title, rows, onRowChange, onAddRow, onDelRow }) {
           <div key={row.id} className="entry-row">
             <input
               type="number" min={21} max={100} placeholder="21-100" inputMode="decimal"
+              data-range="h3_fio2"
               value={row.fio2}
               className={`entry-input${fioErr ? " entry-input--err" : row.fio2 ? " entry-input--ok" : ""}`}
               onChange={e => onRowChange(row.id, "fio2", e.target.value)} />
