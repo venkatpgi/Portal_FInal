@@ -252,6 +252,7 @@ export function FormProgressProvider({ children }) {
       form_d: !!data.form_d,
       form_e: !!data.form_e,
       no_ppv: !!data.no_ppv,
+      resus_failure: !!data.resus_failure,
       next_form: data.next_form,
     });
     setIsProgressLoaded(true);

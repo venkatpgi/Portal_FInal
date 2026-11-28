@@ -28,6 +28,7 @@ import {
   URINE_WINDOW_HOURS_2PM_8PM,
   URINE_WINDOW_HOURS_8PM_8AM,
 } from "./utils/mmlHelperSync";
+import { parseRespBPhReadings, phReadingsHaveNumeric } from "./utils/mmlRespBPh";
 import { rememberActiveDay, HELPER_SESSION_KEY_METAB_RENAL_VASC_EYE } from "./utils/helperSession";
 import { apiDetailMessage, expectedUpdatedAtConfig, isStaleWrite, STALE_WRITE_MESSAGE } from "./utils/staleWrite";
 import { BLANK_HELPER_DAY_CLIENT_MESSAGE, isBlankHelperDay, isBlankHelperDayRefusal } from "./utils/blankHelperDay";
@@ -819,6 +820,10 @@ export default function MetabRenalVascEyeLog() {
   });
   const glucoseAutofilledRef = useRef(glucoseAutofilled);
   glucoseAutofilledRef.current = glucoseAutofilled;
+  const [phReadingsAutofilled, setPhReadingsAutofilled] = useState(false);
+  const phReadingsAutofilledRef = useRef(false);
+  phReadingsAutofilledRef.current = phReadingsAutofilled;
+  const lastPhReadingsAutoRef = useRef(null);
   const [glucoseRefreshing, setGlucoseRefreshing] = useState(false);
   const glucoseAutoDoneRef = useRef(null);
   const lastAutoComputedRef = useRef({});
@@ -1179,6 +1184,10 @@ export default function MetabRenalVascEyeLog() {
   };
 
   const setReadingField = (listKey, idx, key, value, valueKey = "value") => {
+    if (listKey === "ph_readings") {
+      setPhReadingsAutofilled(false);
+      lastPhReadingsAutoRef.current = null;
+    }
     updateReadingList(listKey, valueKey, list => {
       const next = [...list];
       next[idx] = { ...next[idx], [key]: value };
@@ -1370,6 +1379,44 @@ export default function MetabRenalVascEyeLog() {
       setTimeout(() => setMessage(""), 3000);
     } finally {
       setGlucoseRefreshing(false);
+    }
+  };
+
+  /** DMS 5.2.B pH → Helper 5 ph_readings + metabolic acidosis (dual with Helper 2). */
+  const applyPhAutofill = async ({ force = false, seed = null } = {}) => {
+    const viewedDate = activeDayDate;
+    if (!enrollmentId || !viewedDate) return false;
+    const base = seed || metabDataRef.current;
+    if (base.metabolic_acidosis_status === STATUS_NOT_DONE) return false;
+    try {
+      const res = await getMmlSheet(`/minimal-monitoring/${enrollmentId}/on/${viewedDate}`);
+      if (activeDayDateRef.current !== viewedDate) return false;
+      const data = res?.data || {};
+      if (data.id == null || !data.record_date || data.record_date !== viewedDate) return false;
+      const fromMml = parseRespBPhReadings(data, viewedDate);
+      if (!fromMml.length) return false;
+      const curList = base.ph_readings || [];
+      const last = lastPhReadingsAutoRef.current;
+      const stillMatchesLastAuto = last
+        && JSON.stringify(fromMml.map((r) => String(r.ph))) === JSON.stringify(last.map((r) => String(r.ph)));
+      const canTouch = force
+        || !phReadingsHaveNumeric(curList)
+        || phReadingsAutofilledRef.current
+        || stillMatchesLastAuto;
+      if (!canTouch) return false;
+      const acidosis = deriveMetabolicAcidosis(fromMml);
+      if (activeDayDateRef.current !== viewedDate) return false;
+      setMetabData((p) => ({
+        ...p,
+        ph_readings: fromMml,
+        metabolic_acidosis: acidosis,
+      }));
+      lastPhReadingsAutoRef.current = fromMml;
+      setPhReadingsAutofilled(true);
+      noteDmsChange();
+      return true;
+    } catch (_) {
+      return false;
     }
   };
 
@@ -1622,6 +1669,7 @@ export default function MetabRenalVascEyeLog() {
       }
       if (!cancelled && loadedMetab) {
         await applyGlucoseAutofill({ seed: loadedMetab });
+        await applyPhAutofill({ seed: loadedMetab });
       }
     };
     loadDay();
@@ -1634,14 +1682,20 @@ export default function MetabRenalVascEyeLog() {
   useEffect(() => {
     if (!enrollmentId || !isActiveDayToday || !isFieldEditable) return;
     const interval = setInterval(() => {
-      if (!document.hidden) applyGlucoseAutofill({ force: false });
+      if (!document.hidden) {
+        applyGlucoseAutofill({ force: false });
+        applyPhAutofill({ force: false });
+      }
     }, 60000); // every 60s; hidden tabs skip (focus/visibility catches up)
     return () => clearInterval(interval);
   }, [enrollmentId, activeDay, isActiveDayToday, isFieldEditable]);
 
   useEffect(() => {
     if (!enrollmentId || !isActiveDayToday || !isFieldEditable) return;
-    const onFocus = () => applyGlucoseAutofill({ force: false });
+    const onFocus = () => {
+      applyGlucoseAutofill({ force: false });
+      applyPhAutofill({ force: false });
+    };
     const onVisibility = () => {
       if (document.visibilityState === "visible") onFocus();
     };
@@ -1669,6 +1723,8 @@ export default function MetabRenalVascEyeLog() {
       hypoglycemia_episodes: false,
       highest_glucose: false,
     });
+    setPhReadingsAutofilled(false);
+    lastPhReadingsAutoRef.current = null;
     setRenalData({
       aki_suspected:null, creatinine_value:null,
       urine_output_8am_2pm:null, urine_output_8am_2pm_status:null,
@@ -2467,6 +2523,11 @@ export default function MetabRenalVascEyeLog() {
                 <div className="rcn-readings-field">
                   <div className="rcn-field-label-row">
                     <span className="rcn-yn-label">4. Metabolic acidosis (pH&lt;7.2) — enter readings</span>
+                    {phReadingsAutofilled && (
+                      <span className="field-hint-auto-inline" style={{ marginLeft: 8 }}>
+                        from DMS 5.2.B
+                      </span>
+                    )}
                     <StatusToggleGroup status={metabData.metabolic_acidosis_status}
                       onChange={s => setAcidosisStatus(s)}
                       disabled={!isFieldEditable} />

@@ -31,8 +31,9 @@ helpers (and, separately, Form H — chapter 04).
 | 5.1.C Fluid bolus | volume (`cv_b`) | Helper 2 fluid bolus given; Form H fluid bolus count |
 | 5.1.D Vasoactive drugs | agent, dose (`cv_c`) | Helper 2 vasoactive support + drug names (Epinephrine→Adrenaline, Norepinephrine→Noradrenaline, `VASOACTIVE_DRUG_NAME_ALIASES`) |
 | 5.1.E PDA medical Rx | agent, dose (`cv_d`) | Helper 2 PDA medical Rx |
-| 5.2.A Respiratory support | time range, modes, max MAP/CPAP, max FiO₂ | Helper 2 #1–5; **FiO₂ AUC prefill** |
-| 5.2.B Blood gas | pH, PaO₂, PaCO₂ | Helper 2 #8–10 (day's range) |
+| 5.2.A Respiratory support | time range, modes, max MAP/CPAP, max FiO₂ | Helper 2 #1–5 |
+| 5.2.A Hourly max FiO₂ | 1-hour flowsheet (`resp_a_hourly`: slot + max FiO₂) | **Helper 3 FiO₂ AUC** write-through on DMS save + manual prefill (prefers hourly over time-range 5.2.A) |
+| 5.2.B Blood gas | pH, PaO₂, PaCO₂ | Helper 2 #8–10 (day's range); **pH → Helper 5 #6** (ph_readings + metabolic acidosis) |
 | 5.2.C Apnea / desaturation | episode counts | Helper 2 #13–15 (day totals) |
 | 5.2.D Postnatal steroids | agent, dose | Helper 2 postnatal steroids |
 | 5.3.A Glucose | spot glucose (flowsheet) | Helper 5 #1/#4 lowest/highest; Form H hypo/hyperglycaemia |
@@ -92,6 +93,9 @@ database row may show blank while the page shows a value.
   - lowest glucose = min of readings **< 45 mg/dL**; highest = max of
     readings **> 125 mg/dL**; axillary temperature = min of readings
     < 36.5 °C, else max of readings > 37.5 °C.
+  - 5.2.B pH → `ph_readings_json` (one row per gas entry) and derived
+    `metabolic_acidosis` (Yes if any pH **< 7.2**), **fill-if-blank** unless
+    metabolic acidosis is **Not recorded / Not done**.
   - **Fill-if-blank only** — a typed value is never replaced.
 - Both use the DMS sheet dated that calendar day **plus** today's still-open
   sheet (readings logged before the 08:00 rollover).
@@ -109,15 +113,22 @@ database row may show blank while the page shows a value.
     own Yes/No stays; the DMS only clears a Yes it set **in this page session**
     (the marker isn't saved — see PR #49 comment).
 - **Helper 5** `applyGlucoseAutofill` mirrors the server overlay on the page.
-- **FiO₂ AUC**: "Prefill from DMS" per day converts 5.2.A time ranges into
-  (FiO₂, hours) rows split at the 12-h window boundary
-  (`utils/mmlRespASync.buildFio2AucRowsFromRespA`); fills empty windows only.
+- **FiO₂ AUC**: "Prefill from DMS" per day converts hourly 5.2.A FiO₂
+  (`resp_a_hourly`) when present, else legacy 5.2.A time ranges, into (FiO₂,
+  hours) rows split at the 12-h boundary
+  (`utils/mmlRespASync.buildFio2AucRowsFromMmlPayload`); fills empty windows
+  only. Empty hours are skipped — no assumed room air.
 
 ### (c) Write-through on DMS save — actually saved into the helper
 - `main._sync_helper3_transfusions_from_minimal_monitoring`: after a DMS save,
   sets Helper 4 transfusion fields to **True** for products in 5.6.A (never
   False; skips locked days unless an override is active). Uses **Form E Day 1
   Date** to find the helper day (none if Day 1 Date is blank).
+- `mml_fio2_auc_sync.sync_fio2_auc_from_minimal_monitoring`: after a DMS save,
+  merges hourly `resp_a_hourly` (or else 5.2.A time ranges) into Helper 3
+  `fio2_logs` for the NICU day keyed off **Form B date of birth** (day 1 =
+  DOB calendar day). Fill-if-blank; refreshes windows that are blank or only
+  tagged `source: "dms"`; never overwrites nurse-entered Helper 3 values.
 
 ## 4. Completion % (the day badges and ticks)
 

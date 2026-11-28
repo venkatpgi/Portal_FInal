@@ -19,6 +19,7 @@ import FormE from "./FormE";
 import FormF from "./FormF";
 import FormG from "./FormG";
 import FormH from "./FormH";
+import FormHHospitalCourse from "./FormHHospitalCourse";
 import FormI from "./FormI";
 import FormJ from "./FormJ";
 import FormK from "./FormK";
@@ -354,6 +355,7 @@ function AppContent() {
                       <Route path="/form-f/:enrollmentId" element={<ProtectedRoute><FormLayout currentForm="form_f"><FormF /></FormLayout></ProtectedRoute>} />
                       <Route path="/form-g/:enrollmentId" element={<ProtectedRoute><FormLayout currentForm="form_g"><FormG /></FormLayout></ProtectedRoute>} />
                       <Route path="/form-h/:enrollmentId" element={<ProtectedRoute><FormLayout currentForm="form_h"><FormH /></FormLayout></ProtectedRoute>} />
+                      <Route path="/form-h12/:enrollmentId" element={<ProtectedRoute><FormLayout currentForm="form_h12"><FormHHospitalCourse /></FormLayout></ProtectedRoute>} />
                       <Route path="/form-i/:enrollmentId" element={<ProtectedRoute><FormLayout currentForm="form_i"><FormI /></FormLayout></ProtectedRoute>} />
                       <Route path="/form-j/:enrollmentId" element={<ProtectedRoute><FormLayout currentForm="form_j"><FormJ /></FormLayout></ProtectedRoute>} />
                       <Route path="/form-k/:enrollmentId" element={<ProtectedRoute><FormLayout currentForm="form_k"><FormK /></FormLayout></ProtectedRoute>} />

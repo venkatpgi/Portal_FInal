@@ -51,6 +51,7 @@ const ROUTE_MAP = {
   form_f:              (s, e) => `/form-f/${e}`,
   form_g:              (s, e) => `/form-g/${e}`,
   form_h:              (s, e) => `/form-h/${e}`,
+  form_h12:            (s, e) => `/form-h12/${e}`,
   form_i:              (s, e) => `/form-i/${e}`,
   form_j:              (s, e) => `/form-j/${e}`,
   fio2_auc:            (s, e) => `/fio2-auc/${e}`,
@@ -160,6 +161,10 @@ function getNextAction(entry, enrollStatus) {
   /* PPV not required: Forms A and B only (PI 2026-10-16) */
   if (enrollStatus.no_ppv) {
     return { label: "A–B complete (no PPV)", variant: "secondary", key: "form_b" };
+  }
+  if (enrollStatus.resus_failure) {
+    if (!enrollStatus.form_c) return { label: "Open Form C", variant: "primary", key: "form_c" };
+    return { label: "Open Form H12", variant: "primary", key: "form_h12" };
   }
   if (!enrollStatus.form_c)                  return { label: "Open Form C",  variant: "primary", key: "form_c" };
   if (!enrollStatus.form_d)                  return { label: "Open Form D",  variant: "primary", key: "form_d" };

@@ -1634,7 +1634,11 @@ export default function FormI() {
 
   const handleNavBack = async () => {
     try { await saveFormI(); } catch (err) { console.error("Save before back failed:", err); }
-    navigate(`/form-h/${formData.enrollment_id}`, { state: { enrollmentId: formData.enrollment_id } });
+    const eid = formData.enrollment_id;
+    const dest = localStorage.getItem("enrollment_lock_reason") === "resus_failure"
+      ? `/form-h12/${eid}`
+      : `/form-h/${eid}`;
+    navigate(dest, { state: { enrollmentId: eid } });
   };
   const handleNavNext = () => {
     navigate(`/form-j/${formData.enrollment_id}`, { state: { enrollmentId: formData.enrollment_id } });

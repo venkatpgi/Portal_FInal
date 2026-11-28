@@ -1,0 +1,31 @@
+---
+description: Mirror web CRF/helper changes in the Flutter mobile app (PORTAL_APP-main)
+alwaysApply: true
+---
+
+# Web ↔ mobile form parity
+
+When you change **web forms, helpers, validation, locks, or navigation** in this repo (`Portal_FInal_repo`), **also implement the same behavior in the mobile app** unless the user explicitly says **web only** or **mobile only**.
+
+## Repos and mapping
+
+| Web | Mobile (`C:\Users\Hp\PORTAL_APP-main`) |
+|-----|----------------------------------------|
+| `frontend-app/src/*.jsx` | `lib/screens/*` + `lib/data/*_logic.dart` |
+| `BirthResuscitationForm.jsx` | `form_b_birth_resuscitation.dart` + `form_c_resuscitation.dart` (B1/B2) |
+| `FormH.jsx` / `FormHHospitalCourse.jsx` | `form_h_neonatal_morbidities.dart` (`hospitalCourseOnly`) |
+| `Sidebar.jsx` / `FormLayout.jsx` locks | `lib/navigation/patient_form_nav.dart` (`PatientFormGates`) |
+| `backend/main.py` enrollment flags | Same API — mobile reads birth row + `/enrollment-status` |
+
+## Workflow
+
+1. Finish the web (and backend) change first when both are in scope.
+2. Port logic, validation, field names/payload keys, and form unlock rules to mobile — not necessarily identical UI.
+3. Run `dart analyze` on touched Dart files when you edit mobile.
+4. Note `docs/MOBILE_WEB_PARITY.md` in mobile for field crosswalks when unsure.
+
+## Done means
+
+- Same API payloads and server flags.
+- Same clinical rules (required fields, NA, pathways like no PPV / resuscitation failure).
+- Mobile patient menu / gates reflect web sidebar access.

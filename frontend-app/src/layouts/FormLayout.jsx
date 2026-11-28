@@ -20,20 +20,33 @@ const FormLayout = ({ children, currentForm, headerProps }) => {
 
   /* Block deep-links past allowed forms when enrollment is locked.
      - Screen failure / consent / GA: only Form A
-     - PPV not required (no_ppv): Forms A and B only (PI 2026-10-16) */
+     - PPV not required (no_ppv): Forms A and B only (PI 2026-10-16)
+     - Resuscitation failure: Forms A, B, C, H12, I only */
+  const FORMS_ALLOWED_NO_PPV = new Set(["form_a", "form_b"]);
+  const FORMS_ALLOWED_RESUS_FAILURE = new Set([
+    "form_a", "form_b", "form_c", "form_h12", "form_i",
+  ]);
+
   useEffect(() => {
     if (!currentForm || currentForm === "form_a") return;
     if (localStorage.getItem("enrollment_locked") !== "true") return;
 
     const reason = localStorage.getItem("enrollment_lock_reason");
-    if (reason === "no_ppv" && currentForm === "form_b") {
-      return;
+    if (reason === "no_ppv") {
+      if (FORMS_ALLOWED_NO_PPV.has(currentForm)) return;
+    }
+    if (reason === "resus_failure") {
+      if (FORMS_ALLOWED_RESUS_FAILURE.has(currentForm)) return;
     }
 
     const sid = localStorage.getItem("current_screening_id");
+    const eid = localStorage.getItem("current_enrollment_id");
+    const usableEid = eid && eid !== "undefined" && eid !== "null" ? eid : null;
     let target;
     if (reason === "no_ppv") {
       target = sid && sid !== "undefined" && sid !== "null" ? `/form-b/${sid}` : "/form-b";
+    } else if (reason === "resus_failure") {
+      target = usableEid ? `/form-c/${usableEid}` : (sid ? `/form-b/${sid}` : "/form-b");
     } else {
       target = sid && sid !== "undefined" && sid !== "null"
         ? `/form-a/${sid}`

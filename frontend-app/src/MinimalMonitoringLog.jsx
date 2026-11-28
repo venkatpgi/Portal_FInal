@@ -53,7 +53,8 @@ const SECTION_KEYS = Object.keys(SECTION_META);
 const BLOCK_TO_SECTION = {
   cv_a: "vitals", cv_a_temp: "vitals",
   cv_b: "cardiovascular", cv_c: "cardiovascular", cv_d: "cardiovascular",
-  resp_a: "respiratory", resp_b: "respiratory", resp_c: "respiratory", resp_d: "respiratory",
+  resp_a: "respiratory", resp_a_hourly: "respiratory",
+  resp_b: "respiratory", resp_c: "respiratory", resp_d: "respiratory",
   met_a: "metabolic", met_b: "metabolic",
   gi_a: "gastrointestinal", gi_b: "gastrointestinal",
   neuro_a: "neurological", neuro_b: "neurological",
@@ -68,7 +69,7 @@ const BLOCK_TO_SECTION = {
 const BLOCKS_BY_SECTION = {
   vitals: ["cv_a", "cv_a_temp"],
   cardiovascular: ["cv_b", "cv_c", "cv_d"],
-  respiratory: ["resp_a", "resp_b", "resp_c", "resp_d"],
+  respiratory: ["resp_a", "resp_a_hourly", "resp_b", "resp_c", "resp_d"],
   metabolic: ["met_a", "met_b"],
   gastrointestinal: ["gi_a", "gi_b"],
   neurological: ["neuro_combined"],
@@ -78,7 +79,7 @@ const BLOCKS_BY_SECTION = {
 
 /** Friendly label + one-line description shown in the field-picker list. */
 // Blocks rendered as scheduled flowsheets (slot-based rows, not a "new reading" draft).
-const FLOWSHEET_BLOCKS = new Set(["cv_a", "cv_a_temp", "met_a", "gi_a", "growth_a"]);
+const FLOWSHEET_BLOCKS = new Set(["cv_a", "cv_a_temp", "met_a", "gi_a", "growth_a", "resp_a_hourly"]);
 const CV_A_BP_KEYS = ["sbp", "dbp", "map_value"];
 const CV_A_TEMP_KEYS = ["axillary_temp"];
 const CV_A_BLANK = { axillary_temp: "", sbp: "", dbp: "", map_value: "" };
@@ -90,6 +91,11 @@ const BLOCK_META = {
   cv_c: { code: "5.1.D", label: "Vasoactive Drugs", desc: "Agent, dose & unit" },
   cv_d: { code: "5.1.E", label: "PDA Medical Rx", desc: "Agent for medical Rx of PDA & dose" },
   resp_a: { code: "5.2.A", label: "Respiratory Support", desc: "Time, mode, max MAP/CPAP, max FiO₂" },
+  resp_a_hourly: {
+    code: "5.2.A",
+    label: "Hourly max FiO₂",
+    desc: "One max FiO₂ per hour — syncs to Helper 3 FiO₂ AUC on save",
+  },
   resp_b: { code: "5.2.B", label: "Blood Gas", desc: "pH, PaO₂, PaCO₂" },
   resp_c: { code: "5.2.C", label: "Apnea / Desaturation", desc: "Apnea and desaturation episodes" },
   resp_d: { code: "5.2.D", label: "Postnatal Steroids", desc: "Agent & dose" },
@@ -291,6 +297,7 @@ function emptyEntries() {
     cv_c: [freshEntry({ vasoactive_drugs: [], vasoactive_dose: "", vasoactive_unit: "" })],
     cv_d: [freshEntry({ pda_agent: [], pda_dose: "" })],
     resp_a: [freshEntry({ time_range: "", respiratory_modes: [], max_map_cpap: "", max_map_cpap_secondary: "", max_fio2: "" })],
+    resp_a_hourly: [],
     resp_b: [freshEntry({ ph: "", pao2: "", paco2: "" })],
     resp_c: [freshEntry({ apnea_episodes: "", desaturation_episodes: "", severe_desaturation_episodes: "" })],
     resp_d: [freshEntry({ postnatal_steroids: [], steroid_dose: "", steroid_other: "" })],
@@ -952,6 +959,10 @@ const BLOCK_FIELDS = {
     { key: "max_map_cpap", label: "Max MAP/CPAP", unit: "cm H₂O" },
     { key: "max_fio2", label: "Max FiO₂", unit: "%" },
   ],
+  resp_a_hourly: [
+    { key: "slot_time", label: "Hour" },
+    { key: "max_fio2", label: "Max FiO₂", unit: "%" },
+  ],
   resp_b: [
     { key: "ph", label: "pH" },
     { key: "pao2", label: "PaO₂", unit: "mm Hg" },
@@ -1435,11 +1446,16 @@ const MET_A_COLUMNS = [
   { key: "glucose", label: "Glucose", unit: "mg/dL" },
 ];
 
+const RESP_A_HOURLY_COLUMNS = [
+  { key: "max_fio2", label: "Max FiO₂", unit: "%" },
+];
+
 // utils/valueRanges.js keys for the flowsheet columns (PI 2026-11-12)
 const DMS_RANGE_KEYS = {
   "cv_a.axillary_temp": "dms_temp", "cv_a.sbp": "dms_sbp", "cv_a.dbp": "dms_dbp",
   "cv_a.map_value": "dms_map", "cv_a_temp.axillary_temp": "dms_temp",
   "met_a.glucose": "dms_glucose", "growth_a.weight_g": "dms_weight",
+  "resp_a_hourly.max_fio2": "h2_max_fio2",
 };
 
 const CV_A_BP_COLUMNS = [
@@ -2443,6 +2459,12 @@ export default function MinimalMonitoringLog() {
         next[`resp_a.${i}.max_fio2`] = "Enter 21 to 100";
       }
     });
+    (entries.resp_a_hourly || []).filter(hasEntryData).forEach((e) => {
+      if (e.max_fio2 !== "" && e.max_fio2 != null
+        && (Number(e.max_fio2) < 21 || Number(e.max_fio2) > 100)) {
+        next[`resp_a_hourly.${e.id}.max_fio2`] = "Enter 21 to 100";
+      }
+    });
     (entries.resp_b || []).forEach((e, i) => {
       const isOpenDraft = i === entries.resp_b.length - 1 && !hasEntryData(e);
       if (isOpenDraft) return;
@@ -2857,6 +2879,26 @@ export default function MinimalMonitoringLog() {
               </>
             )}
           </EntryBlock>
+        );
+      case "resp_a_hourly":
+        return (
+          <ScheduledFlowsheet
+            blockKey="resp_a_hourly"
+            columns={RESP_A_HOURLY_COLUMNS}
+            entries={entries.resp_a_hourly}
+            frequencyHours={1}
+            onChangeFrequency={() => {}}
+            onChangeField={(id, k, v) => setFlowsheetEntryField("resp_a_hourly", id, k, v)}
+            onAdd={slot => addFlowsheetEntry("resp_a_hourly", slot, { max_fio2: "" })}
+            onRemove={id => removeFlowsheetEntry("resp_a_hourly", id)}
+            disabled={!isEditable}
+            sheetDate={sheetDate}
+            allowAdd={allowNew}
+            dolSwitch={dolSwitch}
+            errors={errors}
+            frequencyOptions={[1]}
+            minTimeHm={mmlMinAllowedTimeForSheetDate(sheetDate, dobYmd, tobHm)}
+          />
         );
       case "resp_b":
         return (
@@ -3306,7 +3348,9 @@ export default function MinimalMonitoringLog() {
                 <p className="mml-fields-list-hint">
                   {activeBlock === "resp_a"
                     ? "Date is fixed to the sheet date above. Use the time range for respiratory support — click Save to add readings to the table below."
-                    : "Date is fixed to the sheet date above; time follows the sheet rules. Click Save to add readings to the table below."}
+                    : activeBlock === "resp_a_hourly"
+                      ? "Log the hour's highest FiO₂ in each scheduled row. Saving the sheet writes through to Helper 3 FiO₂ AUC for blank windows (or ones already filled from DMS)."
+                      : "Date is fixed to the sheet date above; time follows the sheet rules. Click Save to add readings to the table below."}
                 </p>
                 {storedBlocks(activeBlock).some(b => !blockHasData(entries, b)) && (() => {
                   const on = storedBlocks(activeBlock)

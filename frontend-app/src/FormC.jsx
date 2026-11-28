@@ -1482,6 +1482,10 @@ export default function FormC() {
         setMessage("✅ Form C saved.");
         return;
       }
+      if (localStorage.getItem("enrollment_lock_reason") === "resus_failure") {
+        navigate(`/form-h12/${formData.enrollment_id}`);
+        return;
+      }
       navigate(`/form-d/${formData.enrollment_id}`);
     }
   };

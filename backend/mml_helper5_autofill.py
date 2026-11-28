@@ -1,6 +1,7 @@
 """DMS (Daily Monitoring Sheet, `MinimalMonitoringLog.jsx`) block 5.3.A
-(glucose) / 5.1.B (temperature, still stored on cv_a.axillary_temp) -> Helper 5 (Metab/Renal/
-Vasc/Eye, `MetabRenalVascEyeLog.jsx`) #1/#4/#15.
+(glucose) / 5.1.B (temperature, still stored on cv_a.axillary_temp) /
+5.2.B (pH blood gas) -> Helper 5 (Metab/Renal/Vasc/Eye,
+`MetabRenalVascEyeLog.jsx`) #1/#4/#6/#15.
 
 NOTE ON NAMING (2026-09-19): this module and its functions are still
 named "helper4"/"helper5" from before that day's sidebar renumbering,
@@ -43,6 +44,8 @@ from __future__ import annotations
 import json
 import re
 from typing import Any, Dict, List, Optional
+
+from mml_resp_a_autofill import NOT_RECORDED_LABEL, parse_resp_b_ph_rows
 
 
 def _normalize_ymd(raw: Any) -> Optional[str]:
@@ -175,7 +178,50 @@ def compute_helper5_day_autofill(*mml_rows: Any, helper_calendar_date: str) -> D
     elif hot:
         result["axillary_temperature"] = _fmt_num(max(hot))
 
+    ph_rows: List[Dict[str, Any]] = []
+    for row in mml_rows:
+        if row is None:
+            continue
+        ph_rows.extend(parse_resp_b_ph_rows(row, helper_calendar_date))
+    if ph_rows:
+        result["ph_readings"] = ph_rows
+        result["has_data"] = True
+
     return result
+
+
+def derive_metabolic_acidosis_from_ph_rows(rows: List[Dict[str, Any]]) -> Optional[bool]:
+    """Yes if any pH < 7.2; No if every numeric pH is >= 7.2; else None."""
+    any_numeric = False
+    for r in rows or []:
+        try:
+            n = float(r.get("ph"))
+        except (TypeError, ValueError):
+            continue
+        if n != n:
+            continue
+        any_numeric = True
+        if n < 7.2:
+            return True
+    return False if any_numeric else None
+
+
+def _ph_readings_json_blank(raw: Any) -> bool:
+    if raw is None or str(raw).strip() == "":
+        return True
+    try:
+        arr = json.loads(raw) if isinstance(raw, str) else raw
+    except (TypeError, ValueError):
+        return True
+    if not isinstance(arr, list) or not arr:
+        return True
+    for r in arr:
+        try:
+            if float(r.get("ph")) > 0:
+                return False
+        except (TypeError, ValueError):
+            continue
+    return True
 
 
 def _helper5_str_is_blank(val: Any) -> bool:
@@ -201,3 +247,13 @@ def overlay_helper5_day_from_mml(record, autofill: Dict[str, Any]) -> None:
         val = autofill.get("axillary_temperature")
         if val is not None:
             record.axillary_temperature = val
+
+    status = getattr(record, "metabolic_acidosis_status", None)
+    if status and str(status).strip() == NOT_RECORDED_LABEL:
+        return
+    ph_rows = autofill.get("ph_readings")
+    if ph_rows and _ph_readings_json_blank(getattr(record, "ph_readings_json", None)):
+        record.ph_readings_json = json.dumps(ph_rows)
+        derived = derive_metabolic_acidosis_from_ph_rows(ph_rows)
+        if derived is not None:
+            record.metabolic_acidosis = derived

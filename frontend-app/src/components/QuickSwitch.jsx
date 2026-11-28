@@ -11,7 +11,7 @@ import api from "../api/axios";
 import { formatMotherFirstName } from "../utils/babyName";
 
 // form path prefix -> needs an enrolment number (true) or a screening id (false)
-const BY_ENROLLMENT = new Set(["form-c", "form-d", "form-e", "form-f", "form-g", "form-h", "form-i", "form-j",
+const BY_ENROLLMENT = new Set(["form-c", "form-d", "form-e", "form-f", "form-g", "form-h", "form-h12", "form-i", "form-j",
   "form-k", "form-l", "fio2-auc", "vs6-1", "infect-gi-hema-log", "metab-renal-vasc-eye-log",
   "minimal-monitoring", "form-y-sae", "adverse-events", "sae-list"]);
 const BY_SCREENING = new Set(["form-a", "form-b"]);

@@ -7,7 +7,7 @@ import api from "./api/axios";
 import { ArrowLeft, ArrowRight, Save, RefreshCw } from "lucide-react";
 import { calendarDateForNicuDay, formatDateDisplay } from "./utils/datetime";
 import { normalizeHelperDob } from "./hooks/useHelperDobSyncDay1";
-import { parseRespAEntries, buildFio2AucRowsFromRespA } from "./utils/mmlRespASync";
+import { buildFio2AucRowsFromMmlPayload } from "./utils/mmlRespASync";
 import { printPatientPdf } from "./utils/printPatientPdf";
 import { useNicuWorkingDay } from "./hooks/useNicuWorkingDay";
 import { fio2WindowHours, helperLastRequiredDay, isFio2AucComplete } from "./utils/formCompletion";
@@ -507,8 +507,7 @@ export default function Fio2AUCForm() {
     setDmsPrefillingDay(dayNum);
     try {
       const res = await api.get(`/minimal-monitoring/${enrollmentId}/on/${calendarYmd}`);
-      const respARows = parseRespAEntries(res?.data, calendarYmd);
-      const { w1, w2 } = buildFio2AucRowsFromRespA(respARows);
+      const { w1, w2 } = buildFio2AucRowsFromMmlPayload(res?.data, calendarYmd);
 
       const currentDay = daysRef.current
         ? daysRef.current.find(x => x.day === dayNum)

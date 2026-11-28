@@ -61,6 +61,10 @@ const clearStoredId = (key) => {
   }
 };
 
+/** Display value when resuscitation failed — not applicable times / blender Q47. */
+const RESUS_FAILURE_NA = "NA";
+const isResusFailureNa = (v) => String(v ?? "").trim().toUpperCase() === RESUS_FAILURE_NA;
+
 /* ── Inline SVG icon ── */
 const Ic = ({ d, s = 15 }) => (
   <svg width={s} height={s} viewBox="0 0 24 24" fill="none"
@@ -319,7 +323,7 @@ function IntvCell({ value, disabled, onChange }) {
 
 export default function BirthResuscitationForm() {
   const navigate = useNavigate();
-  const { markFormCompleted, unmarkFormCompleted } = useFormProgress();
+  const { markFormCompleted, unmarkFormCompleted, fetchProgress } = useFormProgress();
   const { screeningId, babyNumber: babyParam } = useParams();
   /* Twins / triplets (PI 2026-10-29): /form-b/<screening>/<baby n>; the old
      /form-b/<screening> address is baby 1. App.js remounts this page per
@@ -508,6 +512,43 @@ export default function BirthResuscitationForm() {
     localStorage.setItem("enrollment_lock_reason", "no_ppv");
     window.dispatchEvent(new Event("storage"));
   };
+  const lockEnrollmentResusFailure = () => {
+    localStorage.setItem("enrollment_locked", "true");
+    localStorage.setItem("enrollment_lock_reason", "resus_failure");
+    window.dispatchEvent(new Event("storage"));
+  };
+  const clearEnrollmentResusFailureLock = () => {
+    if (localStorage.getItem("enrollment_lock_reason") === "resus_failure") {
+      localStorage.removeItem("enrollment_locked");
+      localStorage.removeItem("enrollment_lock_reason");
+      window.dispatchEvent(new Event("storage"));
+    }
+  };
+  const applyResusFailureNaFields = () => {
+    set({
+      time_to_respiration: RESUS_FAILURE_NA,
+      total_resus_time: RESUS_FAILURE_NA,
+      blender_stopped: RESUS_FAILURE_NA,
+      blender_interrupt_reasons: [],
+      blender_stopped_description: "",
+    });
+    setErrors((p) => ({
+      ...p,
+      time_to_respiration: "",
+      total_resus_time: "",
+      intubation: "",
+      chest_compression: "",
+    }));
+  };
+  const clearResusFailureNaFields = () => {
+    setFormData((prev) => {
+      const patch = {};
+      if (isResusFailureNa(prev.time_to_respiration)) patch.time_to_respiration = "";
+      if (isResusFailureNa(prev.total_resus_time)) patch.total_resus_time = "";
+      if (prev.blender_stopped === RESUS_FAILURE_NA) patch.blender_stopped = "";
+      return Object.keys(patch).length ? { ...prev, ...patch } : prev;
+    });
+  };
   const applyInitialStepsNotRequired = () => {
     set({
       initial_steps: "No",
@@ -646,6 +687,7 @@ export default function BirthResuscitationForm() {
   };
   /** Field 45 (seconds) must not exceed field 57 (MM:SS APGAR timer). */
   const spontaneousExceedsApgar = (resp, total) => {
+    if (isResusFailureNa(resp) || isResusFailureNa(total)) return false;
     const r = optionalNum(resp);
     const t = durationToSeconds(formatDurationMs(total));
     return r != null && t != null && r > t;
@@ -746,6 +788,22 @@ export default function BirthResuscitationForm() {
   useEffect(() => {
     if (formData.resus_failure === "Yes" && formData.reason_exit_trial_gas === "Responded to resuscitation") {
       set({ reason_exit_trial_gas: "" });
+    }
+  }, [formData.resus_failure]); // eslint-disable-line
+
+  useEffect(() => {
+    if (formData.resus_failure === "Yes") {
+      lockEnrollmentResusFailure();
+      const needsNa =
+        !isResusFailureNa(formData.time_to_respiration)
+        || !isResusFailureNa(formData.total_resus_time)
+        || formData.blender_stopped !== RESUS_FAILURE_NA;
+      if (needsNa) applyResusFailureNaFields();
+      return;
+    }
+    if (formData.resus_failure === "No") {
+      clearEnrollmentResusFailureLock();
+      clearResusFailureNaFields();
     }
   }, [formData.resus_failure]); // eslint-disable-line
 
@@ -945,7 +1003,7 @@ export default function BirthResuscitationForm() {
       transfusion_method:  fd.placental_transfusion === "Yes" ? (fd.transfusion_method || null) : null,
       cord_clamp_timestamp: fd.cord_clamp_timestamp || null,
       cord_clamp_time:     optionalNumInRange(fd.cord_clamp_time, 0, 300),
-      time_to_respiration: optionalNum(fd.time_to_respiration),
+      time_to_respiration: isResusFailureNa(fd.time_to_respiration) ? null : optionalNum(fd.time_to_respiration),
       spo2_5min:           optionalNumInRange(fd.spo2_5min, 1, 100),
       time_to_spo2_80:     durationToSeconds(formatDurationMs(fd.time_to_spo2_80)),
       randomised:          yn(fd.randomised),
@@ -975,12 +1033,13 @@ export default function BirthResuscitationForm() {
       cord_pco2:           optionalNumInRange(fd.cord_pco2, 0, 200),
       spo2_exit_trial_gas: optionalNumInRange(fd.spo2_exit_trial_gas, 1, 100),
       total_resus_time:    (() => {
+        if (isResusFailureNa(fd.total_resus_time)) return RESUS_FAILURE_NA;
         const formatted = formatDurationMs(fd.total_resus_time);
         return formatted || null;
       })(),
       reason_exit_trial_gas: fd.reason_exit_trial_gas==="Other"
         ? fd.reason_exit_trial_gas_other : fd.reason_exit_trial_gas,
-      blender_stopped:     yn(fd.blender_stopped),
+      blender_stopped:     fd.blender_stopped === RESUS_FAILURE_NA ? null : yn(fd.blender_stopped),
       blender_interrupt_reasons: fd.blender_stopped === "Yes"
         ? ((fd.blender_interrupt_reasons || []).join(", ") || null)
         : null,
@@ -1132,8 +1191,19 @@ export default function BirthResuscitationForm() {
         else if (Number(formData.tpiece_flow) > 99)
           add("B4. T-piece Flow rate cannot be a 3-digit number (1–99 L/min)", "tpiece_flow");
       }
-      if(!formData.intubation)      add("B4. Endotracheal Intubation", "intubation");
-      if(!formData.chest_compression) add("B4. Chest Compressions",  "chest_compression");
+      if (formData.resus_failure === "Yes") {
+        if (!formData.intubation) add("B4. Endotracheal Intubation", "intubation");
+        else if (formData.intubation === "No") {
+          add("B4. With resuscitation failure, Endotracheal Intubation cannot be No", "intubation");
+        }
+        if (!formData.chest_compression) add("B4. Chest Compressions", "chest_compression");
+        else if (formData.chest_compression === "No") {
+          add("B4. With resuscitation failure, Chest Compressions cannot be No", "chest_compression");
+        }
+      } else {
+        if(!formData.intubation)      add("B4. Endotracheal Intubation", "intubation");
+        if(!formData.chest_compression) add("B4. Chest Compressions",  "chest_compression");
+      }
       if(formData.chest_compression==="Yes" && !formData.cc_duration)
         add("B4. Duration of Chest Compressions", "cc_duration");
       if(!formData.adrenaline)      add("B4. Epinephrine",            "adrenaline");
@@ -1151,14 +1221,18 @@ export default function BirthResuscitationForm() {
         add("B4. Placental Transfusion Method", "transfusion_method");
       if(!formData.cord_clamp_timestamp)
         add("B4. Cord Clamp Timestamp", "cord_clamp_timestamp");
-      if(formData.time_to_respiration && optionalNum(formData.time_to_respiration)===null)
-        add("B4. Time to Respiratory Efforts must be a whole number of seconds", "time_to_respiration");
-      if(spontaneousExceedsApgar(formData.time_to_respiration, formData.total_resus_time))
-        add("B4. Time to spontaneous respiratory efforts must be ≤ 45. Total time from APGAR timer", "time_to_respiration");
+      if (formData.resus_failure !== "Yes") {
+        if(formData.time_to_respiration && optionalNum(formData.time_to_respiration)===null)
+          add("B4. Time to Respiratory Efforts must be a whole number of seconds", "time_to_respiration");
+        if(spontaneousExceedsApgar(formData.time_to_respiration, formData.total_resus_time))
+          add("B4. Time to spontaneous respiratory efforts must be ≤ 45. Total time from APGAR timer", "time_to_respiration");
+      }
       if(formData.time_to_spo2_80 && durationToSeconds(formatDurationMs(formData.time_to_spo2_80))===null)
         add("B4. Time to SpO2 >80% must be MM:SS", "time_to_spo2_80");
-      if(formData.total_resus_time && durationToSeconds(formatDurationMs(formData.total_resus_time))===null)
-        add("B6. Total time from APGAR timer must be MM:SS", "total_resus_time");
+      if (formData.resus_failure !== "Yes") {
+        if(formData.total_resus_time && durationToSeconds(formatDurationMs(formData.total_resus_time))===null)
+          add("B6. Total time from APGAR timer must be MM:SS", "total_resus_time");
+      }
       if(!formData.cord_blood_done) add("B6. Cord Blood Analysis",     "cord_blood_done");
       if(formData.cord_blood_done==="No" && !formData.cord_blood_within_1hr)
         add("B6. Sample Within 1 Hour", "cord_blood_within_1hr");
@@ -1175,13 +1249,19 @@ export default function BirthResuscitationForm() {
       if(!formData.reason_exit_trial_gas) add("B6. Reason for Exit",  "reason_exit_trial_gas");
       if(formData.reason_exit_trial_gas==="Other" && !formData.reason_exit_trial_gas_other)
         add("B6. Other Exit Reason", "reason_exit_trial_gas_other");
-      if(!formData.blender_stopped) add("B6. PORTAL blender interrupted before 30 minutes",  "blender_stopped");
-      if(formData.blender_stopped==="Yes" && !(formData.blender_interrupt_reasons||[]).length)
-        add("B6. Reason blender was interrupted", "blender_interrupt_reasons");
-      if(formData.blender_stopped==="Yes"
-          && (formData.blender_interrupt_reasons||[]).includes(BLENDER_ABRUPT_REASON)
-          && !formData.blender_stopped_description)
-        add("B6. Blender stopped abruptly — describe", "blender_stopped_description");
+      if (formData.resus_failure === "Yes") {
+        if (formData.blender_stopped !== RESUS_FAILURE_NA) {
+          add("B6. PORTAL blender interrupted before 30 minutes", "blender_stopped");
+        }
+      } else {
+        if(!formData.blender_stopped) add("B6. PORTAL blender interrupted before 30 minutes",  "blender_stopped");
+        if(formData.blender_stopped==="Yes" && !(formData.blender_interrupt_reasons||[]).length)
+          add("B6. Reason blender was interrupted", "blender_interrupt_reasons");
+        if(formData.blender_stopped==="Yes"
+            && (formData.blender_interrupt_reasons||[]).includes(BLENDER_ABRUPT_REASON)
+            && !formData.blender_stopped_description)
+          add("B6. Blender stopped abruptly — describe", "blender_stopped_description");
+      }
       if(!["A","B","C","D"].includes(formData.blender_letter))
         add("B6. Blender Unit ID", "blender_letter");
       }
@@ -1268,6 +1348,7 @@ export default function BirthResuscitationForm() {
       setLastSaved(new Date()); setIsDirty(false);
       if (formCompleteRef.current) markFormCompleted("form_b");
       else unmarkFormCompleted("form_b");
+      if (isUsableEnrollmentId(eid)) fetchProgress(eid);
       updatePatientData({
         enrollment_id:  eid,
         gestation:      `${formData.gestation_weeks}+${formData.gestation_days}`,
@@ -1598,18 +1679,27 @@ export default function BirthResuscitationForm() {
           })(),
           blender_letter:    blenderLetterFromEnrollmentId(d.enrollment_id)
             || (["A","B","C","D"].includes(d.blender_letter) ? d.blender_letter : ""),
-          time_to_respiration: d.time_to_respiration != null ? String(d.time_to_respiration) : "",
+          time_to_respiration: d.resus_failure === true
+            ? RESUS_FAILURE_NA
+            : (d.time_to_respiration != null ? String(d.time_to_respiration) : ""),
           time_to_spo2_80:     secondsToDuration(d.time_to_spo2_80),
           // Field 57: MM:SS string (legacy integer minutes → "MM:00")
           total_resus_time: (() => {
+            if (d.resus_failure === true) return RESUS_FAILURE_NA;
             const v = d.total_resus_time;
             if (v == null || v === "") return p.total_resus_time || "";
             const s = String(v).trim();
+            if (isResusFailureNa(s)) return RESUS_FAILURE_NA;
             if (/^\d{1,3}$/.test(s)) return formatDurationMs(`${Number(s)}:00`);
             return formatDurationMs(s);
           })(),
+          blender_stopped: d.resus_failure === true
+            ? RESUS_FAILURE_NA
+            : (d.blender_stopped === true ? "Yes" : d.blender_stopped === false ? "No" : p.blender_stopped || ""),
         }));
-        if (d.required_resuscitation === false) {
+        if (d.resus_failure === true) {
+          lockEnrollmentResusFailure();
+        } else if (d.required_resuscitation === false) {
           localStorage.setItem("enrollment_locked", "true");
           localStorage.setItem("enrollment_lock_reason", "no_ppv");
           window.dispatchEvent(new Event("storage"));
@@ -1618,6 +1708,9 @@ export default function BirthResuscitationForm() {
           localStorage.removeItem("enrollment_locked");
           localStorage.removeItem("enrollment_lock_reason");
           window.dispatchEvent(new Event("storage"));
+        } else if (d.resus_failure === false
+                   && localStorage.getItem("enrollment_lock_reason") === "resus_failure") {
+          clearEnrollmentResusFailureLock();
         }
         hasBirthRecordRef.current = true;
         isInitialRender.current = true;
@@ -2760,7 +2853,7 @@ export default function BirthResuscitationForm() {
                       <label>36. Time to spontaneous respiratory efforts <span className="field-note">(fill from Stop watch / Apgar timer)</span> <FieldLogicBadge type="validated" title="Must be ≤ 45. Total time from APGAR timer" /></label>
                       <input type="text" name="time_to_respiration" value={formData.time_to_respiration||""}
                         inputMode="numeric" maxLength={4} placeholder="Enter seconds"
-                        readOnly={!isFieldEditable}
+                        readOnly={!isFieldEditable || formData.resus_failure === "Yes"}
                         className={(errors.time_to_respiration || spontaneousExceedsApgar(formData.time_to_respiration, formData.total_resus_time)) ? "input-error" : ""}
                         onChange={e => {
                           const v = e.target.value;
@@ -2978,6 +3071,13 @@ export default function BirthResuscitationForm() {
                       }
                     }}
                     disabled={!isFieldEditable}/>
+                  {formData.resus_failure === "Yes" && (
+                    <div className="alert-danger" style={{ marginTop: 12 }}>
+                      <AlertTriangle size={16}/>
+                      Resuscitation failure — only Form C, Form H12 (Hospital Course), and Form I remain open.
+                      DMS, helper logs, Cranial USG, ROP, and other forms are locked.
+                    </div>
+                  )}
 
                   <div className="form-grid-2" style={{marginTop:14}}>
                     <div className="form-group">
@@ -2997,7 +3097,7 @@ export default function BirthResuscitationForm() {
                       <label>45. Total time for Resuscitation (in seconds) <FieldLogicBadge type="validated" title="Cross-checked against field B4 (Time to spontaneous respiratory efforts) — must be ≥ that value" /> <span className="field-note">(note from Apgar timer)</span></label>
                       <DurationField mode="ms" name="total_resus_time"
                         value={formData.total_resus_time}
-                        disabled={!isFieldEditable}
+                        disabled={!isFieldEditable || formData.resus_failure === "Yes"}
                         placeholder="MM:SS" maxLength={6}
                         hasError={!!errors.total_resus_time}
                         onChange={v => {
@@ -3037,6 +3137,13 @@ export default function BirthResuscitationForm() {
                     <div/>
                   </div>
 
+                  {formData.resus_failure === "Yes" ? (
+                    <div className="form-group">
+                      <label>47. Was the TRIAL blender interrupted before 30 minutes from BIRTH?{requiredMark}</label>
+                      <input type="text" readOnly value={RESUS_FAILURE_NA} className="input-readonly" />
+                      <div className="field-note" style={{ marginTop: 4 }}>Set to N/A automatically when resuscitation failure is Yes.</div>
+                    </div>
+                  ) : (
                   <YesNoToggle label={<>47. Was the TRIAL blender interrupted before 30 minutes from BIRTH?{requiredMark}</>}
                     name="blender_stopped" value={formData.blender_stopped}
                     onChange={e=>{
@@ -3044,7 +3151,8 @@ export default function BirthResuscitationForm() {
                       if(e.target.value==="No") set({blender_stopped_description:"", blender_interrupt_reasons:[]});
                     }}
                     disabled={!isFieldEditable}/>
-                  {formData.blender_stopped==="Yes" && (
+                  )}
+                  {formData.resus_failure !== "Yes" && formData.blender_stopped==="Yes" && (
                     <div className="followup-box">
                       <div className="form-group" id="blender_interrupt_reasons">
                         <label>47 (<span className="crf-subnum">a</span>). If yes, select reason{requiredMark} <span className="field-note">(select all that apply)</span></label>

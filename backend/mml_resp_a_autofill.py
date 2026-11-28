@@ -503,6 +503,72 @@ def parse_resp_b_entries(payload: Any, record_date: Optional[str]) -> Dict[str, 
     return out
 
 
+def parse_resp_b_ph_rows(payload: Any, record_date: Optional[str]) -> List[Dict[str, Any]]:
+    """DMS 5.2.B rows with numeric pH → Helper 5 ph_readings_json shape."""
+    if payload is None:
+        return []
+    if hasattr(payload, "__dict__"):
+        data = {
+            k: getattr(payload, k)
+            for k in ("record_date", "entries_json", "ph", "pao2", "paco2")
+            if hasattr(payload, k)
+        }
+    else:
+        data = dict(payload)
+
+    sheet_date = _normalize_ymd(data.get("record_date")) or _normalize_ymd(record_date)
+    effective = _normalize_ymd(record_date) or sheet_date
+    sheet_is_helper = bool(
+        effective and data.get("record_date")
+        and _normalize_ymd(data.get("record_date")) == effective
+    )
+
+    entries = data.get("entries_json")
+    if isinstance(entries, str):
+        try:
+            entries = json.loads(entries)
+        except (TypeError, ValueError):
+            entries = None
+
+    out: List[Dict[str, Any]] = []
+
+    def append_ph(raw_ph: Any, row: Optional[Dict[str, Any]]) -> None:
+        if raw_ph is None or raw_ph == "":
+            return
+        try:
+            n = float(raw_ph)
+        except (TypeError, ValueError):
+            return
+        if not (n > 0) or n != n:
+            return
+        r = row or {}
+        rd = _normalize_ymd(r.get("date")) if r.get("date") not in (None, "") else sheet_date
+        out.append({
+            "id": r.get("id") or f"mml-ph-{len(out)}",
+            "date": rd or effective or "",
+            "time": str(r.get("time") or r.get("slot_time") or "").strip(),
+            "ph": _fmt_num(n),
+        })
+
+    resp_b = (entries or {}).get("resp_b") if isinstance(entries, dict) else None
+    if isinstance(resp_b, list):
+        for row in resp_b:
+            if not isinstance(row, dict):
+                continue
+            if not sheet_is_helper:
+                raw_d = row.get("date")
+                ds = _normalize_ymd(raw_d) if raw_d not in (None, "") else sheet_date
+                if effective and ds and ds != effective:
+                    continue
+            if not _mml_json_entry_has_data(row):
+                continue
+            append_ph(row.get("ph"), row)
+    elif entries is None:
+        append_ph(data.get("ph"), None)
+
+    return out
+
+
 def compute_resp_b_autofill(readings: Dict[str, List[float]]) -> Dict[str, Any]:
     result: Dict[str, Any] = {"has_rows": False}
     ph = readings.get("ph") or []

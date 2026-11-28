@@ -245,7 +245,7 @@ function BooleanChipGroup({ label, fieldNum, options, onToggle, error }) {
   );
 }
 
-export default function FormH() {
+export default function FormH({ hospitalCourseOnly = false }) {
   const location = useLocation();
   const navigate = useNavigate();
   const { patientData } = usePatient();
@@ -264,7 +264,7 @@ const [openSection, setOpenSection] = useState("ivh"); // default open
 // Which organ-system tab is currently showing. All 13 sections still
 // live in the DOM (so nothing in formData is ever unmounted/lost) —
 // switching tabs just toggles a "cat-hidden" class, see FORMH_CATEGORIES.
-const [activeCategory, setActiveCategory] = useState("neuro");
+const [activeCategory, setActiveCategory] = useState(hospitalCourseOnly ? "summary" : "neuro");
 const jumpNavContentRef = React.useRef(null);
 // Set inside loadExistingFormH: true once we know whether a Form H record
 // already existed for this enrollment before this page load. Used to gate
@@ -5186,8 +5186,13 @@ useEffect(() => {
   // Bottom nav bar — Back to Form G (ROP Screening).
   const handleNavBack = async () => {
     try { await saveFormH(); } catch (err) { console.error("Save before back failed:", err); }
-    navigate(`/form-g/${formData.enrollment_id}`, {
-      state: { enrollmentId: formData.enrollment_id },
+    const eid = formData.enrollment_id;
+    if (hospitalCourseOnly) {
+      navigate(`/form-h/${eid}`, { state: { enrollmentId: eid } });
+      return;
+    }
+    navigate(`/form-g/${eid}`, {
+      state: { enrollmentId: eid },
     });
   };
 
@@ -6199,13 +6204,31 @@ const peripheralStatus= getPeripheralStatus();
        )}
        <div className="form-header-action-row">
          <div className="form-header-title-area">
-           <div className="form-breadcrumb"><Home size={12}/> FORM H</div>
+           <div className="form-breadcrumb">
+             <Home size={12}/>
+             {hospitalCourseOnly ? "FORM H · H12 HOSPITAL COURSE" : "FORM H"}
+           </div>
            <h2 className="form-main-title fh-page-title">
              <span className="fh-page-title-icon"><activeCategoryMeta.Icon size={20} /></span>
              {activeCategoryMeta.code && <span className="fh-page-title-badge">{activeCategoryMeta.code}</span>}
-             {activeCategoryMeta.label.toUpperCase()}
+             {hospitalCourseOnly ? "HOSPITAL COURSE" : activeCategoryMeta.label.toUpperCase()}
            </h2>
-           <p className="form-main-subtitle">Diagnosed morbidities and complications during NICU stay · Complete when diagnosed or at discharge</p>
+           <p className="form-main-subtitle">
+             {hospitalCourseOnly
+               ? "Length of stay, nutrition summary, discharge / back referral, and follow-up calendar — same record as Form H"
+               : "Diagnosed morbidities and complications during NICU stay · Complete when diagnosed or at discharge"}
+           </p>
+           {hospitalCourseOnly && formData.enrollment_id && (
+             <p className="field-hint" style={{ marginTop: 8 }}>
+               <button
+                 type="button"
+                 className="link-button"
+                 onClick={() => navigate(`/form-h/${formData.enrollment_id}`)}
+               >
+                 Open all Form H sections (H1–H11 morbidities)
+               </button>
+             </p>
+           )}
          </div>
          <div className="form-header-meta-area">
            <div className="screening-id-badge">
@@ -6239,8 +6262,9 @@ const peripheralStatus= getPeripheralStatus();
          Sticky pill row so any of Form H's 13 organ-system sections is
          one click away instead of a long scroll. Sections stay mounted;
          this only toggles which one is visible (see cat-hidden below). */}
+     {!hospitalCourseOnly && (
      <div className="formh-jumpnav" role="tablist" aria-label="Form H sections">
-       {FORMH_CATEGORIES.map(({ key, code, label, Icon }) => {
+       {FORMH_CATEGORIES.filter((c) => c.key !== "summary").map(({ key, code, label, Icon }) => {
          const done = categoryHasData(key);
          return (
            <button
@@ -6261,6 +6285,7 @@ const peripheralStatus= getPeripheralStatus();
          );
        })}
      </div>
+     )}
      <div ref={jumpNavContentRef} />
 
      {/* ================= IDENTIFICATION ================= */}
@@ -11739,9 +11764,10 @@ const peripheralStatus= getPeripheralStatus();
       onBack={handleNavBack}
       onSave={saveFormH}
       onNext={handleNavNext}
-      backLabel="ROP Screening"
+      backLabel={hospitalCourseOnly ? "Neonatal Morbidities (H1–H11)" : "ROP Screening"}
       nextLabel="Study Outcomes"
-      step={8} totalSteps={17}
+      step={hospitalCourseOnly ? 9 : 8}
+      totalSteps={17}
       isSaved={isSaved}
     />
 

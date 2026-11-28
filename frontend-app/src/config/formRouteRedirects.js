@@ -11,6 +11,7 @@ export const ENROLLMENT_ID_FORM_REDIRECTS = [
   { basePath: "/form-f", currentForm: "form_f", label: "Form F" },
   { basePath: "/form-g", currentForm: "form_g", label: "Form G" },
   { basePath: "/form-h", currentForm: "form_h", label: "Form H" },
+  { basePath: "/form-h12", currentForm: "form_h12", label: "Form H12 (Hospital Course)" },
   { basePath: "/form-i", currentForm: "form_i", label: "Form I" },
   { basePath: "/form-j", currentForm: "form_j", label: "Form J" },
   { basePath: "/form-k", currentForm: "form_k", label: "Form K" },

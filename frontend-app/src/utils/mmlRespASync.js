@@ -229,19 +229,33 @@ function hhmmToMinutes(hhmm) {
  * skipped outright — a real clinical gap stays a gap here, it is never
  * papered over with an invented value (e.g. assumed room air).
  */
-export function buildFio2AucRowsFromRespA(respARows) {
-  const spans = [];
-  for (const row of respARows || []) {
-    const { from, to } = parseTimeRangeStr(row?.time_range || row?.time);
-    const fromMin = hhmmToMinutes(from);
-    const toMin = hhmmToMinutes(to);
-    const fio2 = row?.max_fio2;
-    if (fromMin == null || toMin == null || toMin <= fromMin) continue;
-    if (fio2 === "" || fio2 == null || !Number.isFinite(Number(fio2))) continue;
-    spans.push({ from: fromMin, to: toMin, fio2: Number(fio2) });
+/** Hourly 5.2.A max FiO₂ slots (`resp_a_hourly` flowsheet). */
+export function parseRespAHourlyEntries(payload, recordDate = null) {
+  let entries = payload?.entries_json;
+  if (typeof entries === "string") {
+    try { entries = JSON.parse(entries); } catch (_) { entries = null; }
   }
-  spans.sort((a, b) => a.from - b.from);
+  const list = entries?.resp_a_hourly;
+  if (!Array.isArray(list)) return [];
+  const sheetDate = payload?.record_date
+    ? normalizeYmd(payload.record_date)
+    : normalizeYmd(recordDate);
+  const effectiveDate = normalizeYmd(recordDate) || sheetDate;
+  const sheetIsHelperDay = sheetMatchesHelperDay(payload, effectiveDate);
+  const rows = [];
+  for (const row of list) {
+    if (!rowOnHelperDay(row, effectiveDate, sheetDate, sheetIsHelperDay)) continue;
+    if (row?.max_fio2 === "" || row?.max_fio2 == null) continue;
+    if (!Number.isFinite(Number(row.max_fio2))) continue;
+    const slot = row?.slot_time || row?.time || "";
+    if (!slot) continue;
+    rows.push({ slot_time: slot, max_fio2: row.max_fio2 });
+  }
+  return rows;
+}
 
+function spansToFio2AucWindows(spans) {
+  spans.sort((a, b) => a.from - b.from);
   const BOUNDARY = 12 * 60;
   const w1 = [];
   const w2 = [];
@@ -255,14 +269,48 @@ export function buildFio2AucRowsFromRespA(respARows) {
       w2.push({ from: 0, to: s.to - BOUNDARY, fio2: s.fio2 });
     }
   }
-
-  const toRows = (list) =>
+  const toRows = (list, tagDms = false) =>
     list.map(({ from, to, fio2 }) => ({
       fio2: String(fio2),
       dur: String(Math.round(((to - from) / 60) * 100) / 100),
+      ...(tagDms ? { source: "dms" } : {}),
     }));
+  return { w1, w2, toRows };
+}
 
-  return { w1: toRows(w1), w2: toRows(w2) };
+export function buildFio2AucRowsFromRespAHourly(hourlyRows, { tagDms = false } = {}) {
+  const spans = [];
+  for (const row of hourlyRows || []) {
+    const fromMin = hhmmToMinutes(row?.slot_time);
+    if (fromMin == null) continue;
+    const fio2 = Number(row.max_fio2);
+    if (!Number.isFinite(fio2) || fio2 < 21 || fio2 > 100) continue;
+    spans.push({ from: fromMin, to: fromMin + 60, fio2 });
+  }
+  const { w1, w2, toRows } = spansToFio2AucWindows(spans);
+  return { w1: toRows(w1, tagDms), w2: toRows(w2, tagDms) };
+}
+
+export function buildFio2AucRowsFromRespA(respARows, { tagDms = false } = {}) {
+  const spans = [];
+  for (const row of respARows || []) {
+    const { from, to } = parseTimeRangeStr(row?.time_range || row?.time);
+    const fromMin = hhmmToMinutes(from);
+    const toMin = hhmmToMinutes(to);
+    const fio2 = row?.max_fio2;
+    if (fromMin == null || toMin == null || toMin <= fromMin) continue;
+    if (fio2 === "" || fio2 == null || !Number.isFinite(Number(fio2))) continue;
+    spans.push({ from: fromMin, to: toMin, fio2: Number(fio2) });
+  }
+  const { w1, w2, toRows } = spansToFio2AucWindows(spans);
+  return { w1: toRows(w1, tagDms), w2: toRows(w2, tagDms) };
+}
+
+/** Prefer hourly FiO₂ flowsheet when present; else legacy 5.2.A time ranges. */
+export function buildFio2AucRowsFromMmlPayload(payload, recordDate, { tagDms = false } = {}) {
+  const hourly = parseRespAHourlyEntries(payload, recordDate);
+  if (hourly.length) return buildFio2AucRowsFromRespAHourly(hourly, { tagDms });
+  return buildFio2AucRowsFromRespA(parseRespAEntries(payload, recordDate), { tagDms });
 }
 
 /** DMS 5.1.C uses Epinephrine/Norepinephrine; Helper 2 pills use Adrenaline/Noradrenaline. */

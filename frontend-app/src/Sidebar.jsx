@@ -33,6 +33,7 @@ const PREREQS = {
   form_f:               ['form_a', 'form_b'],
   form_g:               ['form_a', 'form_b'],
   form_h:               ['form_a', 'form_b'],
+  form_h12:             ['form_a', 'form_b'],
   form_i:               ['form_a', 'form_b'],
   form_j:               ['form_a', 'form_b'],
   form_k:               ['form_a', 'form_b'],
@@ -73,6 +74,7 @@ const SECTIONS = [
       { id: 'form_f', label: 'Form F', sub: 'Cranial Ultrasonography', path: '/form-f', Icon: Activity    },
       { id: 'form_g', label: 'Form G', sub: 'ROP Screening Record',    path: '/form-g', Icon: Eye         },
       { id: 'form_h', label: 'Form H', sub: 'Neonatal Morbidities',    path: '/form-h', Icon: Stethoscope },
+      { id: 'form_h12', label: 'Form H12', sub: 'Hospital Course',    path: '/form-h12', Icon: ClipboardList },
     ],
   },
   {
@@ -100,7 +102,7 @@ const SECTIONS = [
 // mandatory — it gets no green tick and isn't counted (PI decision
 // 2026-09-26). Its sidebar row shows a neutral "Today: logged / not yet
 // logged" note instead; completeness is judged in the helper forms.
-const NO_TICK_ITEMS = new Set(['minimal_monitoring']);
+const NO_TICK_ITEMS = new Set(['minimal_monitoring', 'form_h12']);
 const TOTAL_FORMS = SECTIONS.reduce((n, s) => n + s.items.filter(i => !NO_TICK_ITEMS.has(i.id)).length, 0);
 const DMS_META_KEYS = new Set(['id', 'date', 'time', 'slot_time']);
 const sheetHasReading = (sheet) => {
@@ -345,7 +347,8 @@ export default function Sidebar({ currentForm }) {
       /* no_ppv is applied from enrollment-status (progress.no_ppv), not a
          second GET — that duplicate delayed the filled form on open. */
       if (consentAllowsEnrollment(consent)
-          && localStorage.getItem('enrollment_lock_reason') !== 'no_ppv') {
+          && localStorage.getItem('enrollment_lock_reason') !== 'no_ppv'
+          && localStorage.getItem('enrollment_lock_reason') !== 'resus_failure') {
         localStorage.removeItem('enrollment_locked');
         localStorage.removeItem('enrollment_lock_reason');
         setEnrollmentLocked(false);
@@ -371,6 +374,20 @@ export default function Sidebar({ currentForm }) {
     }
   }, [progress?.no_ppv]);
 
+  useEffect(() => {
+    if (progress?.resus_failure) {
+      localStorage.setItem('enrollment_locked', 'true');
+      localStorage.setItem('enrollment_lock_reason', 'resus_failure');
+      setEnrollmentLocked(true);
+      return;
+    }
+    if (localStorage.getItem('enrollment_lock_reason') === 'resus_failure') {
+      localStorage.removeItem('enrollment_locked');
+      localStorage.removeItem('enrollment_lock_reason');
+      setEnrollmentLocked(false);
+    }
+  }, [progress?.resus_failure]);
+
   const getPath = (form) => {
     const sid = ids.screeningId  && ids.screeningId  !== 'undefined' ? ids.screeningId  : null;
     const rawEid = ids.enrollmentId && ids.enrollmentId !== 'undefined' ? ids.enrollmentId : null;
@@ -387,6 +404,9 @@ export default function Sidebar({ currentForm }) {
   };
 
   const FORMS_ALLOWED_WHEN_NO_PPV = new Set(["form_a", "form_b"]);  // PI 2026-10-16: Form C only for randomised
+  const FORMS_ALLOWED_WHEN_RESUS_FAILURE = new Set([
+    "form_a", "form_b", "form_c", "form_h12", "form_i",
+  ]);
 
   const getLockReason = () => localStorage.getItem("enrollment_lock_reason");
 
@@ -398,6 +418,9 @@ export default function Sidebar({ currentForm }) {
     /* PPV not required: only Forms A and B stay open */
     if (enrollmentLocked && reason === "no_ppv") {
       return FORMS_ALLOWED_WHEN_NO_PPV.has(formId);
+    }
+    if (enrollmentLocked && reason === "resus_failure") {
+      return FORMS_ALLOWED_WHEN_RESUS_FAILURE.has(formId);
     }
     if (enrollmentLocked) return false;
     return (PREREQS[formId] || []).every(isUnlockedPrereq);
@@ -416,6 +439,9 @@ export default function Sidebar({ currentForm }) {
     }
     if (reason === "no_ppv") {
       return "Forms after Form B are locked — the baby did not need PPV. Only Forms A and B are filled.";
+    }
+    if (reason === "resus_failure") {
+      return "Resuscitation failure — only Form C, Form H12 (Hospital Course), and Form I are filled. DMS, helpers, and imaging forms are locked.";
     }
     if (enrollmentLocked) {
       return "Enrollment locked — consent not given or participant not eligible.";
@@ -600,7 +626,11 @@ export default function Sidebar({ currentForm }) {
                 </div>
 
                 {section.items.map(form => {
-                  const completed = !NO_TICK_ITEMS.has(form.id) && completedForms.includes(form.id);
+                  const completed = !NO_TICK_ITEMS.has(form.id) && (
+                    form.id === 'form_h12'
+                      ? completedForms.includes('form_h')
+                      : completedForms.includes(form.id)
+                  );
                   const unlocked  = isUnlocked(form.id);
                   const locked    = !unlocked;
                   const isCurrent = currentForm === form.id;

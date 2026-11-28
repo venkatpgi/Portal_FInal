@@ -76,6 +76,7 @@ from concurrent_writes import (
     merge_fio2_logs,
     merge_mml_entries_json,
 )
+from mml_fio2_auc_sync import sync_fio2_auc_from_minimal_monitoring
 from models import (
     Screening, BirthResuscitation, MaternalDetails, PostnatalDay1,
     NICUAdmission, NeonatalMorbidities, StudyOutcomes,
@@ -7535,6 +7536,8 @@ def get_enrollment_status(
     )
     # PPV / resuscitation not required -> stop after Forms A and B (PI 2026-10-16)
     no_ppv = form_b and birth.required_resuscitation is False
+    # Resuscitation failure (Form B Q43) -> Forms C, H12, I only (PI 2026-11-28)
+    resus_failure = bool(form_b and birth and birth.resus_failure is True)
 
     maternal = (
         db.query(MaternalDetails)
@@ -7602,6 +7605,11 @@ def get_enrollment_status(
         # PI 2026-10-16: Form C is only for randomised babies; a baby who did
         # not need PPV stops after Form B.
         next_form = "completed"
+    elif resus_failure:
+        if not form_c:
+            next_form = "form-c"
+        else:
+            next_form = "form-h12"
     elif not form_c:
         next_form = "form-c"
     elif not form_d:
@@ -7645,6 +7653,7 @@ def get_enrollment_status(
         "form_e": form_e,
         "form_e_started": nicu is not None,
         "no_ppv": no_ppv,
+        "resus_failure": resus_failure,
         "randomised_in_error": randomised_in_error.is_in_error(birth),
         "next_form": next_form,
     }
@@ -9407,6 +9416,9 @@ def _upsert_minimal_monitoring_for_date(
         _sync_helper3_transfusions_from_minimal_monitoring(
             db, enrollment_id, record_date, record.entries_json
         )
+        sync_fio2_auc_from_minimal_monitoring(
+            db, enrollment_id, record_date, record.entries_json
+        )
         db.commit()
         db.refresh(record)
         return record
@@ -9416,6 +9428,9 @@ def _upsert_minimal_monitoring_for_date(
     record = MinimalMonitoringDayLog(**create_data)
     db.add(record)
     _sync_helper3_transfusions_from_minimal_monitoring(
+        db, enrollment_id, record_date, record.entries_json
+    )
+    sync_fio2_auc_from_minimal_monitoring(
         db, enrollment_id, record_date, record.entries_json
     )
     db.commit()
