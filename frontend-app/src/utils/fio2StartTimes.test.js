@@ -38,3 +38,13 @@ test("fill-if-blank keeps nurse-entered start times", () => {
 test("addHoursToHhmm wraps past midnight", () => {
   expect(addHoursToHhmm("22:00", 12)).toBe("10:00");
 });
+test("fill-if-blank: typed window 2 start sets window 1 twelve hours apart", () => {
+  const out = applyFio2StartTimesIfBlank({ start1: "", start2: "21:00" }, 1, "15:30");
+  expect(out.start1).toBe("09:00");
+  expect(out.start2).toBe("21:00");
+});
+
+test("fill-if-blank: both blank use TOB and TOB+12h", () => {
+  const out = applyFio2StartTimesIfBlank({ start1: "", start2: "" }, 1, "15:30");
+  expect(out).toMatchObject({ start1: "15:30", start2: "03:30" });
+});

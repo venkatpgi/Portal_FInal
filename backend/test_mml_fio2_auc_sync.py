@@ -67,3 +67,19 @@ def test_time_range_fallback():
     assert len(spans) == 1
     assert spans[0]["fio2"] == 25.0
     assert spans[0]["to_min"] - spans[0]["from_min"] == 90
+
+def test_blank_window2_start_follows_typed_window1():
+    from mml_fio2_auc_sync import merge_dms_fio2_logs
+    existing = [{"day": 1, "block": "0-12h", "start_time": "08:15", "entries": []}]
+    w2 = [{"hour": 1, "fio2": 30, "source": "dms"}]
+    out = merge_dms_fio2_logs(existing, 1, [], w2, birth_time="15:30")
+    blk = next(l for l in out if l["block"] == "12-24h")
+    assert blk["start_time"] == "20:15"
+
+
+def test_both_blank_use_tob():
+    from mml_fio2_auc_sync import merge_dms_fio2_logs
+    w1 = [{"hour": 1, "fio2": 30, "source": "dms"}]
+    out = merge_dms_fio2_logs([], 1, w1, w1, birth_time="15:30")
+    starts = {l["block"]: l["start_time"] for l in out}
+    assert starts == {"0-12h": "15:30", "12-24h": "03:30"}

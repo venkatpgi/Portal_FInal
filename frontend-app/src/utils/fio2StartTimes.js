@@ -28,12 +28,18 @@ export function defaultFio2WindowStartTimes(nicuDay, birthTimeHhmm) {
   return { start1: "00:00", start2: "12:00" };
 }
 
+/** Fill blank start times only. When the nurse has typed one window's
+ *  start, the other window starts 12 h from it (the two 12-hour windows
+ *  never overlap); TOB / midnight is used only when both are blank.
+ *  Same rule on the server: mml_fio2_auc_sync.merge_dms_fio2_logs. */
 export function applyFio2StartTimesIfBlank(day, nicuDay, birthTimeHhmm) {
   if (!day) return day;
   const def = defaultFio2WindowStartTimes(nicuDay, birthTimeHhmm);
+  const s1 = normalizeHhmm(day.start1);
+  const s2 = normalizeHhmm(day.start2);
   return {
     ...day,
-    start1: day.start1 ? day.start1 : def.start1,
-    start2: day.start2 ? day.start2 : def.start2,
+    start1: day.start1 ? day.start1 : (s2 ? addHoursToHhmm(s2, 12) : def.start1),
+    start2: day.start2 ? day.start2 : (s1 ? addHoursToHhmm(s1, 12) : def.start2),
   };
 }
