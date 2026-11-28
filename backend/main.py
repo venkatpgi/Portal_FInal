@@ -3476,11 +3476,10 @@ def get_gi_prefill(
       day-count-as-proxy convention as Heme's dvet_number/prbc_number
       (can undercount multiple same-day events, but there's only ever one
       PN status per day here so it's exact, not just a proxy).
-    - age_full_feeds is deliberately NOT filled: the day log has no
-      "full feeds achieved" flag, only raw ml/kg/day volumes
-      (`cumulative_feed_volume`/`feed_volume`), and picking a volume
-      threshold to call "full feeds" would be a clinical/protocol
-      judgment call this endpoint shouldn't make.
+    - age_full_feeds: first NICU day with feed volume ≥ 150 ml/kg/day (PI,
+      same rule as H12 age_full_feeds_summary), from Helper 4 saved
+      feed_volume when present else DMS 5.4.A gi_a sums + effective weight.
+      Form H re-syncs this on every load like fluid_bolus_number from DMS.
     - pn_adverse (+ its Cholestasis/Electrolyte/Acidosis/Hypercapnia/Other
       breakdown), probiotic strain type, Lactobacillus/Bifidobacterium,
       tpn_associated, and the feed-intolerance symptom checkboxes (#69)
@@ -3489,6 +3488,8 @@ def get_gi_prefill(
       filled separately from Minimal Monitoring 5.4.B (`gi_b`) — see
       get_bilirubin_prefill.
     """
+    import dms_gi_feed
+
     require_enrollment_access(enrollment_id, db, current_user)
 
     logs = (
@@ -3496,7 +3497,12 @@ def get_gi_prefill(
         .filter(InfectGIHemaDayLog.enrollment_id == enrollment_id)
         .all()
     )
-    if not logs:
+    mml_logs = (
+        db.query(MinimalMonitoringDayLog)
+        .filter(MinimalMonitoringDayLog.enrollment_id == enrollment_id)
+        .all()
+    )
+    if not logs and not mml_logs:
         return {"has_data": False}
 
     def any_day(attr):
@@ -3518,6 +3524,15 @@ def get_gi_prefill(
         .filter(NICUAdmission.enrollment_id == enrollment_id)
         .first()
     )
+    birth = db.query(BirthResuscitation).filter(
+        BirthResuscitation.enrollment_id == enrollment_id
+    ).first()
+    birth_g = getattr(birth, "birth_weight", None) if birth else None
+    day1 = nicu.day1_date if nicu else None
+    merged_feed = dms_gi_feed.merge_feed_ml_kg_by_nicu_day(
+        day1, birth_g, logs, mml_logs,
+    )
+    age_full_feeds_val = dms_gi_feed.age_at_full_feeds_ml_kg(merged_feed)
 
     nec_date = None
     nec_age_days = None
@@ -3532,21 +3547,28 @@ def get_gi_prefill(
     if feed_days:
         age_first_feed = min(feed_days) - 1
 
+    def _yn_or_none(attr):
+        if not logs:
+            return None
+        return "Yes" if any_day(attr) else "No"
+
     return {
         "has_data": True,
         "log_days_count": len(logs),
-        "feed_intolerance": "Yes" if any_day("feed_intolerance") else "No",
-        "nec": "Yes" if any_day("nec_suspected") else "No",
+        "mml_days_count": len(mml_logs),
+        "feed_intolerance": _yn_or_none("feed_intolerance"),
+        "nec": _yn_or_none("nec_suspected"),
         "nec_date": nec_date,
         "nec_age_days": nec_age_days,
         "age_first_feed": age_first_feed,
-        "pdhm_days": count_days_with_feed_type("PDHM") or None,
-        "ebm_days": count_days_with_feed_type("EBM") or None,
-        "fm_days": count_days_with_feed_type("FM") or None,
-        "pn": "Yes" if any_day("parenteral_nutrition") else "No",
-        "pn_days": count_days("parenteral_nutrition") or None,
-        "probiotic": "Yes" if any_day("probiotic") else "No",
-        "cholestasis": "Yes" if any_day("cholestasis") else "No",
+        "age_full_feeds": age_full_feeds_val,
+        "pdhm_days": (count_days_with_feed_type("PDHM") or None) if logs else None,
+        "ebm_days": (count_days_with_feed_type("EBM") or None) if logs else None,
+        "fm_days": (count_days_with_feed_type("FM") or None) if logs else None,
+        "pn": _yn_or_none("parenteral_nutrition"),
+        "pn_days": (count_days("parenteral_nutrition") or None) if logs else None,
+        "probiotic": _yn_or_none("probiotic"),
+        "cholestasis": _yn_or_none("cholestasis"),
     }
 
 
@@ -4544,8 +4566,22 @@ def get_hospital_course_prefill(
     gi = get_gi_prefill(enrollment_id, db, current_user)
     helper5 = [(d, loc) for d, loc in db.query(MetabRenalVascEyeDayLog.nicu_day, MetabRenalVascEyeDayLog.location)
                .filter(MetabRenalVascEyeDayLog.enrollment_id == enrollment_id)]
-    helper4 = [(d, v) for d, v in db.query(InfectGIHemaDayLog.nicu_day, InfectGIHemaDayLog.feed_volume)
-               .filter(InfectGIHemaDayLog.enrollment_id == enrollment_id)]
+    import dms_gi_feed
+
+    gi_logs = (
+        db.query(InfectGIHemaDayLog)
+        .filter(InfectGIHemaDayLog.enrollment_id == enrollment_id)
+        .all()
+    )
+    mml_logs = (
+        db.query(MinimalMonitoringDayLog)
+        .filter(MinimalMonitoringDayLog.enrollment_id == enrollment_id)
+        .all()
+    )
+    nicu = db.query(NICUAdmission).filter(NICUAdmission.enrollment_id == enrollment_id).first()
+    day1 = nicu.day1_date if nicu else None
+    birth_g = birth.birth_weight if birth else None
+    helper4 = dms_gi_feed.merge_feed_ml_kg_by_nicu_day(day1, birth_g, gi_logs, mml_logs)
     weights = []
     for raw, day in db.query(MinimalMonitoringDayLog.entries_json, MinimalMonitoringDayLog.record_date).filter(
             MinimalMonitoringDayLog.enrollment_id == enrollment_id):
