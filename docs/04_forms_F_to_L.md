@@ -91,7 +91,7 @@ everywhere** (helper cut-off, death/alive checks, suggestions).
 | Domain (CRF) | Source | What is derived | Deliberately manual |
 |---|---|---|---|
 | Vascular access (H10, #206–216) | Helper 5 | line Yes/No + day counts (PICC/UVC/UAC/PV/PA, extravasation) | line complication type |
-| Metabolic (H4.1, #95–115) | Helper 5 + DMS 5.3.A/5.3.B | hypo/hyperglycaemia (DMS readings < 45 / > 125 mg/dL join Helper 5's), acidosis, dyselectrolytaemia split by Na < 135/> 142, K < 3.5/> 6, iCa < 0.9/> 1.2; ALP peak, lowest Ca/P | symptoms/status; osteopenia Yes/No |
+| Metabolic (H4.1, #95–115) | Helper 5 + DMS 5.3.A/5.3.B | hypo/hyperglycaemia (Helper 5 values and DMS readings both counted only if < 45 / > 125 mg/dL; a normal value typed in Helper 5 is ignored), acidosis, dyselectrolytaemia split by Na < 135/> 142, K < 3.5/> 6, iCa < 0.9/> 1.2; ALP peak, lowest Ca/P | symptoms/status; osteopenia Yes/No |
 | Renal (H7.1, #173–178) | Helper 5 | AKI, KDIGO stage (current then legacy column), peak creatinine, dialysis, AKI date (via Form E Day 1 Date) | oliguria (needs weight) |
 | Haematology (H6, #147–172) | Helper 4 + DMS | jaundice intervention, phototherapy, exchange (count = days), PRBC/platelets/FFP (+counts), peak TSB, lowest Hb; max direct bilirubin from DMS 5.4.B | anaemia Yes/No, jaundice type/aetiology, BIND |
 | Neurological (H1, #1–34) | Helper 2 + DMS 5.5 | seizures (+date), ventriculomegaly Yes/No, VI/AHW/TOD/RI maxima | IVH/PVL grades (come from Form F), seizure type/EEG/AEDs |
