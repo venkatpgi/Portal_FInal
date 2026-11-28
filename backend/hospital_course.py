@@ -10,8 +10,8 @@ them "from daily logs"; anything typed stays.
   256 vent_days              same count as H2 imv_days (Helper 2 intubated)
   257 cpap_days              same count as H2 cpap_days (Helper 2 support modes)
   258 pn_days_summary        same count as H3 pn_days (Helper 4 PN)
-  259 age_full_feeds_summary first Helper 4 day with feed volume >= 150
-                             ml/kg/day (PI), as age in days (day 1 = age 0)
+  259 age_full_feeds_summary first day with feed volume >= 150 ml/kg/day
+                             (PI), from Helper 4 when saved else DMS 5.4.A
   260 discharge_weight       last DMS weight (5.7.A) in the 7 days up to the
                              discharge date
 Discharge HC (261) is not in the daily logs: typed by hand.

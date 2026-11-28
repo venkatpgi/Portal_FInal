@@ -2775,7 +2775,8 @@ const fetchBilirubinPrefill = async () => {
 // above. nec is driven by the day log's `nec_suspected` flag, the same
 // "suspected drives the top-level Yes/No, clinician reviews/can uncheck"
 // convention already used for Renal's AKI. nec_stage/surgery detail,
-// age_full_feeds, PN adverse-effect breakdown, probiotic strain detail,
+// age_full_feeds is filled from DMS 5.4.A (+ Helper 4) on every refresh;
+// PN adverse-effect breakdown, probiotic strain detail,
 // tpn_associated, and the feed-intolerance symptom checkboxes all have
 // no Helper-3 day-log source and stay manual — see the backend endpoint
 // docstring. max_direct_bilirubin is filled separately from Minimal
@@ -2784,6 +2785,7 @@ const GI_PREFILL_FIELDS = [
   "feed_intolerance",
   "nec", "nec_date", "nec_age_days",
   "age_first_feed",
+  "age_full_feeds",
   "pdhm_days", "ebm_days", "fm_days",
   "pn", "pn_days",
   "probiotic",
@@ -2814,6 +2816,7 @@ const fetchGiPrefill = async ({ force = false } = {}) => {
     setFormData((prev) => {
       const next = { ...prev };
       GI_PREFILL_FIELDS.forEach((field) => {
+        if (field === "age_full_feeds") return;
         const value = data[field];
         if (isBlank(value)) return;
         const currentlyBlank = isBlank(prev[field]);
@@ -2827,6 +2830,14 @@ const fetchGiPrefill = async ({ force = false } = {}) => {
           stale[field] = true;
         }
       });
+      // DMS 5.4.A gi_a (± Helper 4 feed_volume) → age at full feeds — always
+      // follows the live trajectory, same discipline as fluid_bolus_number.
+      if (data.age_full_feeds !== undefined && data.age_full_feeds !== null) {
+        next.age_full_feeds = data.age_full_feeds;
+        next.age_full_feeds_summary = data.age_full_feeds;
+        filled.age_full_feeds = true;
+        filled.age_full_feeds_summary = true;
+      }
       return next;
     });
     if (Object.keys(filled).length) {
@@ -5097,6 +5108,15 @@ const fetchCoursePrefill = async () => {
   } catch (_) { /* suggestions only */ }
 };
 const courseHint = (name) => {
+  if (
+    name === "age_full_feeds_summary" &&
+    giAutoFilled.age_full_feeds_summary &&
+    String(formData.age_full_feeds_summary ?? "") === String(formData.age_full_feeds ?? "")
+  ) {
+    return (
+      <span className="field-hint-auto-inline">from DMS / daily logs (≥150 ml/kg/d)</span>
+    );
+  }
   const m = courseAuto[name];
   return m && String(formData[name] ?? "") === String(m.value)
     ? <span className="field-hint-auto-inline">{m.note}</span> : null;
@@ -8172,7 +8192,11 @@ const peripheralStatus= getPeripheralStatus();
 
 {giPrefill?.has_data && (
   <div className="field-hint field-hint-auto" style={{ marginBottom: "10px" }}>
-    Daily logs available ({giPrefill.log_days_count} day{giPrefill.log_days_count === 1 ? "" : "s"} recorded).
+    Daily logs available ({giPrefill.log_days_count} day{giPrefill.log_days_count === 1 ? "" : "s"} recorded
+    {giPrefill.mml_days_count != null && giPrefill.mml_days_count > 0
+      ? `; ${giPrefill.mml_days_count} DMS day${giPrefill.mml_days_count === 1 ? "" : "s"} for feed volumes`
+      : ""}
+    ).
     Empty fields below were filled from them automatically — verify before saving.
     {" "}
     <button type="button" className="link-button" onClick={() => fetchGiPrefill()}>
@@ -8217,11 +8241,14 @@ const peripheralStatus= getPeripheralStatus();
       type="number"
       name="age_full_feeds"
       value={formData.age_full_feeds || ""}
-      onChange={handleChange}
+      onChange={handleGiChange}
       onBlur={handleBlur}
       min="0"
       max="120"
     />
+    {giAutoFilled.age_full_feeds && (
+      <span className="field-hint-auto-inline">from DMS / daily logs (≥150 ml/kg/d)</span>
+    )}
     {errors.age_full_feeds && <div className="error-text">{errors.age_full_feeds}</div>}
   </div>
 </div>
