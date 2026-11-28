@@ -86,7 +86,7 @@ const rowFilled = (it, r) => {
   return true;
 };
 
-export default function FollowupCalendar({ enrollmentId, outcome, dischargeDate, saveFormH, onStatus }) {
+export default function FollowupCalendar({ enrollmentId, outcome, dischargeDate, saveFormH, savedCount, onStatus }) {
   const { user } = useAuth() || {};
   const [cal, setCal] = useState(null);
   const [items, setItems] = useState({});
@@ -110,7 +110,9 @@ export default function FollowupCalendar({ enrollmentId, outcome, dischargeDate,
     }
   }, [enrollmentId]);
 
-  useEffect(() => { load(); }, [load]);
+  // Reload after every Form H save (main Save button too), so the
+  // "not saved yet" banner clears once the outcome / discharge date is saved.
+  useEffect(() => { load(); }, [load, savedCount]);
 
   // Saved Form H differs from what is on screen: the calendar is stale.
   const stale = alive && cal && (cal.outcome !== outcome

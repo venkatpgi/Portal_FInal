@@ -253,6 +253,7 @@ export default function FormH({ hospitalCourseOnly = false }) {
   const [errors, setErrors] = useState({});
   const [isSaved, setIsSaved] = useState(false);
   const [followupBooked, setFollowupBooked] = useState(true); // H12.6 calendar (FollowupCalendar)
+  const [formHSaveCount, setFormHSaveCount] = useState(0); // H12.6 calendar reloads after every save
   const [saveMessage, setSaveMessage] = useState("");
   const { enrollmentId } = useParams();
   const [formHBootstrapping, setFormHBootstrapping] = useState(() => !!enrollmentId);
@@ -3452,6 +3453,9 @@ const FORM_H_CONFLICT_DOMAINS = [
   { label: "IVH / PVL / PVHI / PHH / Ventriculomegaly (Form F)", endpoint: "cranial-usg-prefill", fields: CRANIAL_USG_STALE_CHECK_FIELDS },
 ];
 
+// Show true / false as Yes / No in the save warning (never raw codes).
+const conflictWord = (v) => (v === true || v === "true" ? "Yes" : v === false || v === "false" ? "No" : String(v));
+
 const confirmFormHConflicts = async () => {
   const conflicts = [];
   await Promise.all(
@@ -3469,7 +3473,7 @@ const confirmFormHConflicts = async () => {
         if (isBlank(liveValue)) return;
         const savedValue = formData[field];
         if (!isBlank(savedValue) && String(savedValue) !== String(liveValue)) {
-          conflicts.push(`${label} — ${PREFILL_FIELD_LABELS[field] || field}: saved "${savedValue}", source data now says "${liveValue}"`);
+          conflicts.push(`${label} — ${PREFILL_FIELD_LABELS[field] || field}: saved "${conflictWord(savedValue)}", source data now says "${conflictWord(liveValue)}"`);
         }
       });
     })
@@ -5170,6 +5174,7 @@ useEffect(() => {
       fetchCoursePrefill(); // H12 once the discharge date is saved
       fetchNecStageSuggestion();
       setIsSaved(true);
+      setFormHSaveCount((n) => n + 1);
       setSaveMessage("✅ Saved");
       return true;
     } catch (err) {
@@ -11699,6 +11704,7 @@ const peripheralStatus= getPeripheralStatus();
     outcome={formData.outcome}
     dischargeDate={formData.discharge_date}
     saveFormH={saveFormH}
+    savedCount={formHSaveCount}
     onStatus={setFollowupBooked}
   />
 
