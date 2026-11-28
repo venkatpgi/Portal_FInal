@@ -77,7 +77,7 @@ Ventricular tachycardia, Others + `tachycardia_other`); Bradycardia Yes/No
 
 **Outcome without a date:** H12.4 has "Clear outcome (baby still admitted)" (the outcome buttons cannot be un-ticked). Data query `FORM_H_OUTCOME_NO_DATE` when Form H has an outcome but no discharge date / date of death, with the last DMS date and Helper 5 day (01-B-003, 24 Nov 2026).
 
-**Follow-up calendar H12.6 (PI 2026-11-19):** when the outcome is one where the baby leaves alive, the nurse books a date (Clinic visit / Telephone) for each Form I checkpoint still to come, inside its window, or records why not; Submit waits for it (Save does not). Rules, emails, data queries and the parent slip: README "Follow-up calendar on Form H".
+**Follow-up calendar H12.6 (PI 2026-11-19):** when the outcome is one where the baby leaves alive, the nurse books a date (Clinic visit / Telephone) for each Form I checkpoint still to come, inside its window, or records why not; Submit waits for it (Save does not). Babies not randomised, or born before the trial start, have no calendar: the card shows why and Submit is not held. Rules, emails, data queries and the parent slip: README "Follow-up calendar on Form H".
 
 Sign-off (form completed by, designation, date) is at the end of H12 Hospital Course; the separate Review & Submit tab held nothing else and was removed (PI 2026-10-31). Completed by is a drop-down.
 
