@@ -2607,6 +2607,8 @@ class FollowupBooking(Base):
     mode = Column(String, nullable=True)                   # Clinic visit / Telephone
     not_booked_reason = Column(String, nullable=True)      # when no date could be fixed
     not_booked_other = Column(String, nullable=True)       # reason "Other": typed text
+    # NICU: nurse marks 36/40/44 wk Form I done before discharge (H12.6)
+    nicu_status = Column(String, nullable=True)            # completed | incomplete
     booked_by = Column(String, nullable=True)
     created_at = Column(DateTime, default=utcnow)
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)

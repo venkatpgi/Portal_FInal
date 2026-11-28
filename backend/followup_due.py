@@ -107,7 +107,8 @@ def babies(db, sites, eids=None) -> list[dict]:
     `eids`), one dict each: site, enrollment_id, dob, ga_days, form_h, form_i,
     end (stay_end.end_of_stay), died, death_date, home, where."""
     from death_alert import form_i_death
-    from models import BirthResuscitation, MetabRenalVascEyeDayLog, NeonatalMorbidities, Screening, StudyOutcomes
+    from gestation_at_birth import ga_at_birth_days
+    from models import BirthResuscitation, MetabRenalVascEyeDayLog, NeonatalMorbidities, PostnatalDay1, Screening, StudyOutcomes
     from stay_end import end_of_stay
     from trial_dates import trial_start
 
@@ -124,6 +125,10 @@ def babies(db, sites, eids=None) -> list[dict]:
     if not rows:
         return []
     ids = [br.enrollment_id for br, _ in rows]
+    form_d_map = {
+        r.enrollment_id: r
+        for r in db.query(PostnatalDay1).filter(PostnatalDay1.enrollment_id.in_(ids))
+    }
     form_i = {r.enrollment_id: r for r in db.query(StudyOutcomes).filter(StudyOutcomes.enrollment_id.in_(ids))
               .order_by(StudyOutcomes.id)}
     form_h = {r.enrollment_id: r for r in db.query(NeonatalMorbidities)
@@ -137,7 +142,7 @@ def babies(db, sites, eids=None) -> list[dict]:
     out = []
     for br, site in rows:
         eid, dob = br.enrollment_id, br.date_of_birth
-        ga = br.gestation_weeks * 7 + (br.gestation_days or 0) if br.gestation_weeks is not None else None
+        ga = ga_at_birth_days(br, form_d_map.get(eid))
         nm = form_h.get(eid)
         end = end_of_stay(dob, nm.discharge_date if nm else None, nm.outcome if nm else None, death_days[eid])
         died = bool(end and end["died"]) or (nm is not None and nm.outcome == "Died")

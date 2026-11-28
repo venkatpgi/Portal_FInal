@@ -3,18 +3,11 @@
 import React, { useEffect } from "react";
 import ReactDOM from "react-dom";
 import "./PrintSummary.css";
-import { formatDateTimeDisplay24, normalizeClockTimeHms } from "../utils/datetime";
+import { formatDateTimeDisplay24, formatDateToDDMMYYYY, normalizeClockTimeHms } from "../utils/datetime";
 
 const v = (x) => (x != null && String(x).trim() !== "" ? String(x).trim() : "—");
 
-const fmtDate = (x) => {
-  if (!x) return "—";
-  try {
-    return new Date(x).toLocaleDateString("en-IN", {
-      day: "2-digit", month: "short", year: "numeric",
-    });
-  } catch { return String(x); }
-};
+const fmtDate = (x) => formatDateToDDMMYYYY(x) || "—";
 
 const fmtDT = (x) => formatDateTimeDisplay24(x);
 
@@ -45,9 +38,7 @@ const E = ({ label, value }) => (
 );
 
 function PrintReportB({ formData = {}, preparedByName = "", piName = "" }) {
-  const today = new Date().toLocaleDateString("en-IN", {
-    day: "2-digit", month: "long", year: "numeric",
-  });
+  const today = formatDateToDDMMYYYY(new Date());
 
   const motherName = [formData.mother_name_first, formData.mother_name_surname]
     .filter(Boolean).join(" ") || null;

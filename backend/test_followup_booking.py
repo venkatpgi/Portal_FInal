@@ -48,7 +48,7 @@ TODAY = date(2026, 12, 14)
 
 def test_states_and_allowed_dates(db):
     cal = fb.calendar(db, EID, TODAY)
-    assert cal["applies"] and [r["state"] for r in cal["rows"]] == ["bookable"] * 3
+    assert cal["applies"] and [r["state"] for r in cal["rows"]] == ["bookable", "locked", "locked"]
     r36 = cal["rows"][0]
     # left 14 Dec, inside the 36 wk window 13-17 Dec: from the day it left
     assert (r36["earliest"], r36["latest"]) == (date(2026, 12, 14), date(2026, 12, 17))
@@ -56,7 +56,9 @@ def test_states_and_allowed_dates(db):
 
     db.info["state"]["baby"] = baby(left=date(2026, 12, 17), so=form_i(encounter40_method="Direct"))
     states = [r["state"] for r in fb.calendar(db, EID, TODAY)["rows"]]
-    assert states == ["in_nicu", "done", "bookable"]   # window closed the day it left: assess in the NICU
+    assert states == ["in_nicu", "done", "locked"]   # 44 wk waits until 36 wk NICU assessment is marked
+    cal = fb.save(db, EID, [{"checkpoint": 36, "nicu_status": "completed"}], "nurse1", TODAY)
+    assert cal["rows"][0]["nicu_satisfied"] and cal["rows"][2]["state"] == "bookable"
 
 
 def test_not_shown_for_death_or_no_form_h(db):
@@ -82,7 +84,8 @@ def test_save_refuses_bad_entries(db):
         ({"checkpoint": 36, "booked_date": "2026-12-15"}, "Clinic visit or Telephone"),
         ({"checkpoint": 36, "not_booked_reason": "Because"}, "choose a reason"),
         ({"checkpoint": 36, "not_booked_reason": "Other"}, "type the reason"),
-        ({"checkpoint": 32, "booked_date": "2026-12-15", "mode": "Telephone"}, "nothing to book"),
+        ({"checkpoint": 32, "booked_date": "2026-12-15", "mode": "Telephone"}, "no such checkpoint"),
+        ({"checkpoint": 40, "booked_date": "2027-01-12", "mode": "Telephone"}, "nothing to book \\(locked\\)"),
     ]
     for item, msg in bad:
         with pytest.raises(fb.BookingError, match=msg):
@@ -123,7 +126,7 @@ def _cal(db, today):
 def test_queries(db):
     ctx = {"now": datetime(2026, 12, 15, 6), "today": TODAY, "followup_cal": [_cal(db, TODAY)]}
     (q,) = dc.check_followup_not_booked(ctx)
-    assert q["record_key"] == EID and q["facts"] == {"checkpoints": [36, 40, 44]}
+    assert q["record_key"] == EID and q["facts"] == {"checkpoints": [36]}
     assert "Discharged 14 Dec 2026" in q["detail"]
     assert dc.CHECKS_BY_ID["FOLLOWUP_NOT_BOOKED"].raise_after == timedelta(hours=24)
 

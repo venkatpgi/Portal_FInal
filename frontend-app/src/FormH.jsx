@@ -19,6 +19,102 @@ import { PillSelect, ChipMultiSelect, CollapsibleCard, FieldRow } from "./compon
 import { isFormHComplete } from "./utils/formCompletion";
 import FollowupCalendar, { ALIVE_OUTCOMES } from "./components/formh/FollowupCalendar";
 
+const h12HasValue = (v) => v !== undefined && v !== null && String(v).trim() !== "";
+const h12Num = (v) => {
+  if (!h12HasValue(v)) return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+
+const h12Badge = (summary, complete) => ({
+  summary: summary || "Not filled",
+  statusClass: complete ? "yes" : "empty",
+  completionTone: complete ? "complete" : "incomplete",
+});
+
+function h12LosComplete(fd) {
+  const los = h12Num(fd.total_los);
+  const nicu = h12Num(fd.nicu_days);
+  if (los === null || nicu === null) return false;
+  if (los < 0 || los > 365 || nicu < 0 || nicu > 365 || nicu > los) return false;
+  for (const k of ["o2_days", "vent_days", "cpap_days"]) {
+    const v = h12Num(fd[k]);
+    if (v !== null && (v < 0 || v > 365 || v > los)) return false;
+  }
+  return true;
+}
+
+function h12NutritionComplete(fd) {
+  const pn = h12Num(fd.pn_days_summary);
+  const feeds = h12Num(fd.age_full_feeds_summary);
+  if (pn === null || feeds === null) return false;
+  return pn >= 0 && pn <= 100 && feeds >= 0 && feeds <= 60;
+}
+
+function h12DischargeComplete(fd) {
+  if (fd.outcome === "Died") {
+    const w = h12Num(fd.discharge_weight);
+    const hc = h12Num(fd.discharge_hc);
+    if (w === null || hc === null) return false;
+    return w >= 800 && w <= 8000 && hc >= 20 && hc <= 60;
+  }
+  if (!h12HasValue(fd.discharge_date)) return false;
+  const w = h12Num(fd.discharge_weight);
+  const hc = h12Num(fd.discharge_hc);
+  if (w === null || hc === null) return false;
+  return w >= 800 && w <= 8000 && hc >= 20 && hc <= 60;
+}
+
+function h12OutcomeComplete(fd) {
+  if (!h12HasValue(fd.outcome)) return false;
+  if (fd.outcome === "Died") {
+    return h12HasValue(fd.discharge_date) && h12HasValue(fd.death_time);
+  }
+  return true;
+}
+
+function h12BackReferralComplete(fd) {
+  if (fd.outcome !== "Back referred") return true;
+  if (!h12HasValue(fd.back_referral_hospital)) return false;
+  if (fd.back_referral_hospital === "Other" && !h12HasValue(fd.back_referral_other)) return false;
+  return true;
+}
+
+function h12StaySummary(fd) {
+  const parts = [];
+  if (h12HasValue(fd.total_los)) parts.push(`LOS ${fd.total_los}d`);
+  if (h12HasValue(fd.nicu_days)) parts.push(`NICU ${fd.nicu_days}d`);
+  if (h12HasValue(fd.o2_days)) parts.push(`O₂ ${fd.o2_days}d`);
+  if (h12HasValue(fd.vent_days)) parts.push(`Vent ${fd.vent_days}d`);
+  if (h12HasValue(fd.cpap_days)) parts.push(`CPAP ${fd.cpap_days}d`);
+  return parts.slice(0, 3).join(" · ");
+}
+
+function h12NutritionSummary(fd) {
+  const parts = [];
+  if (h12HasValue(fd.pn_days_summary)) parts.push(`PN ${fd.pn_days_summary}d`);
+  if (h12HasValue(fd.age_full_feeds_summary)) parts.push(`Full feeds d${fd.age_full_feeds_summary}`);
+  return parts.join(" · ");
+}
+
+function h12DischargeSummary(fd) {
+  const parts = [];
+  if (h12HasValue(fd.discharge_weight)) parts.push(`${fd.discharge_weight} g`);
+  if (h12HasValue(fd.discharge_hc)) parts.push(`HC ${fd.discharge_hc} cm`);
+  if (fd.outcome !== "Died" && h12HasValue(fd.discharge_date)) {
+    parts.push(formatDateToDDMMYYYY(fd.discharge_date));
+  }
+  return parts.join(" · ");
+}
+
+function h12BackReferralSummary(fd) {
+  if (!h12HasValue(fd.back_referral_hospital)) return "";
+  if (fd.back_referral_hospital === "Other" && h12HasValue(fd.back_referral_other)) {
+    return fd.back_referral_other;
+  }
+  return fd.back_referral_hospital;
+}
+
 /* ─── FormH category map — powers the sticky jump-nav below the header.
    Keeping this outside the component avoids re-creating the array (and
    the icon element references) on every render. Each `key` matches the
@@ -6274,7 +6370,7 @@ const peripheralStatus= getPeripheralStatus();
                       validateIVH("ivh_date_right", v, { ...formData, ivh_date_right: v });
                     }}
                     onBlur={() => { setTouched(prev => ({ ...prev, ivh_date_right: true })); validateIVH("ivh_date_right", formData.ivh_date_right); }}
-                    dateFormat="dd-MM-yyyy"
+                    dateFormat="dd/MM/yyyy"
                     placeholderText="Select date"
                   />
                   {cranialUsgAutoFilled.ivh_date_right && <span className="field-hint-auto-inline">from Form F</span>}
@@ -6325,7 +6421,7 @@ const peripheralStatus= getPeripheralStatus();
                       validateIVH("ivh_date_left", v, { ...formData, ivh_date_left: v });
                     }}
                     onBlur={() => { setTouched(prev => ({ ...prev, ivh_date_left: true })); validateIVH("ivh_date_left", formData.ivh_date_left); }}
-                    dateFormat="dd-MM-yyyy"
+                    dateFormat="dd/MM/yyyy"
                     placeholderText="Select date"
                   />
                   {cranialUsgAutoFilled.ivh_date_left && <span className="field-hint-auto-inline">from Form F</span>}
@@ -6497,7 +6593,7 @@ const peripheralStatus= getPeripheralStatus();
                       setFormData(prev => ({ ...prev, pvl_date_right: v }));
                     }}
                     onBlur={() => setTouched(prev => ({ ...prev, pvl_date_right: true }))}
-                    dateFormat="dd-MM-yyyy"
+                    dateFormat="dd/MM/yyyy"
                     placeholderText="Select date"
                   />
                   {cranialUsgAutoFilled.pvl_date_right && <span className="field-hint-auto-inline">from Form F</span>}
@@ -6552,7 +6648,7 @@ const peripheralStatus= getPeripheralStatus();
                       setFormData(prev => ({ ...prev, pvl_date_left: v }));
                     }}
                     onBlur={() => setTouched(prev => ({ ...prev, pvl_date_left: true }))}
-                    dateFormat="dd-MM-yyyy"
+                    dateFormat="dd/MM/yyyy"
                     placeholderText="Select date"
                   />
                   {cranialUsgAutoFilled.pvl_date_left && <span className="field-hint-auto-inline">from Form F</span>}
@@ -6842,7 +6938,7 @@ const peripheralStatus= getPeripheralStatus();
       seizure_date: date ? toDateOnlyValue(date) : ""
     }));
   }}
-  dateFormat="dd-MM-yyyy"
+  dateFormat="dd/MM/yyyy"
   placeholderText="Select date"
   className="date-picker-input"
 />
@@ -11228,6 +11324,7 @@ const peripheralStatus= getPeripheralStatus();
     title="Hospital Stay Metrics"
     icon="📅"
     accentColor="bg-indigo-500"
+    {...h12Badge(h12StaySummary(formData), h12LosComplete(formData))}
     open={openSection === "h12-stay"}
     onToggle={() => setOpenSection(openSection === "h12-stay" ? null : "h12-stay")}
   >
@@ -11322,6 +11419,7 @@ const peripheralStatus= getPeripheralStatus();
     title="Nutrition"
     icon="🍼"
     accentColor="bg-lime-500"
+    {...h12Badge(h12NutritionSummary(formData), h12NutritionComplete(formData))}
     open={openSection === "h12-nutrition"}
     onToggle={() => setOpenSection(openSection === "h12-nutrition" ? null : "h12-nutrition")}
   >
@@ -11366,6 +11464,7 @@ const peripheralStatus= getPeripheralStatus();
     title="Discharge Details"
     icon="🏠"
     accentColor="bg-sky-500"
+    {...h12Badge(h12DischargeSummary(formData), h12DischargeComplete(formData))}
     open={openSection === "h12-discharge"}
     onToggle={() => setOpenSection(openSection === "h12-discharge" ? null : "h12-discharge")}
   >
@@ -11428,8 +11527,7 @@ const peripheralStatus= getPeripheralStatus();
     title="Outcome"
     icon="📋"
     accentColor="bg-violet-500"
-    summary={formData.outcome || "Not filled"}
-    statusClass={formData.outcome ? "yes" : "empty"}
+    {...h12Badge(formData.outcome || "", h12OutcomeComplete(formData))}
     open={openSection === "h12-outcome"}
     onToggle={() => setOpenSection(openSection === "h12-outcome" ? null : "h12-outcome")}
   >
@@ -11498,6 +11596,7 @@ const peripheralStatus= getPeripheralStatus();
       title="If back-referred: Hospital/SNCU name"
       icon="🏥"
       accentColor="bg-teal-500"
+      {...h12Badge(h12BackReferralSummary(formData), h12BackReferralComplete(formData))}
       open={openSection === "h12-backref"}
       onToggle={() => setOpenSection(openSection === "h12-backref" ? null : "h12-backref")}
     >
@@ -11591,7 +11690,7 @@ const peripheralStatus= getPeripheralStatus();
         }}
         minDate={dobOnwardMinDate(patientData?.date_of_birth || patientData?.dob)}
         maxDate={dobOnwardMaxDate()}
-        dateFormat="dd-MM-yyyy"
+        dateFormat="dd/MM/yyyy"
         placeholderText="Select date"
       />
     </div>

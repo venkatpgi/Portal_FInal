@@ -41,7 +41,8 @@ import followup_due as fd
 logger = logging.getLogger(__name__)
 
 ALIVE_OUTCOMES = ("Discharged", "Back referred", "Discharged home on request", "Left Against Medical Advice")
-MODES = ("Clinic visit", "Telephone")
+MODES = ("Clinic visit", "Telephone", "Assessed in NICU")
+NICU_STATUSES = ("completed", "incomplete")
 REASONS = (
     "Family will call to fix the date",
     "Back-referral hospital will arrange it",
@@ -69,6 +70,8 @@ def booking_text(b) -> str | None:
     """'Booked 03 Dec 2026 (Clinic visit)' / 'Not booked: <reason>' / None."""
     if b is None:
         return None
+    if getattr(b, "nicu_status", None) == "completed" and (b.booked_date or b.mode == "Assessed in NICU"):
+        return f"Assessed in NICU{f' ({fd.fmt(b.booked_date)})' if b.booked_date else ''}"
     if b.booked_date:
         return f"Booked {fd.fmt(b.booked_date)}" + (f" ({b.mode})" if b.mode else "")
     if b.not_booked_reason:
@@ -100,6 +103,26 @@ def _done(form_i, wk) -> bool:
     return fd._answered(getattr(form_i, f"encounter{wk}_method", None)) or (bool(reason) and reason != fd.WITHDRAWN)
 
 
+def _nicu_satisfied(form_i, wk, booking) -> bool:
+    if _done(form_i, wk):
+        return True
+    return booking is not None and getattr(booking, "nicu_status", None) == "completed"
+
+
+def _booking_row_complete(row: dict, booking) -> bool:
+    if row["state"] == "done":
+        return True
+    if row["state"] == "ended":
+        return False
+    if row["state"] == "in_nicu":
+        return row.get("nicu_satisfied", False)
+    if row["state"] == "bookable":
+        if row.get("problem") and row["problem"] != "not booked":
+            return False
+        return bool(booking and (booking.booked_date or booking.not_booked_reason))
+    return False
+
+
 def checkpoints(baby: dict, left_on: date | None, today: date, booked: dict,
                 weekdays: list[int] | None = None) -> list[dict]:
     """The calendar rows for one baby (followup_due.babies() dict). weekdays:
@@ -109,26 +132,43 @@ def checkpoints(baby: dict, left_on: date | None, today: date, booked: dict,
     open_wks = {r["checkpoint"]: r for r in fd.pending(baby["dob"], baby["ga_days"], so, baby["died"],
                                                          baby["death_date"], today)}
     out = []
+    chain_ok = True
     for wk in fd.CHECKPOINTS:
         due = fd.checkpoint_date(baby["dob"], baby["ga_days"], wk)
         if due is None:
             break
         frm, to = due - timedelta(days=fd.WINDOW_DAYS), due + timedelta(days=fd.WINDOW_DAYS)
         b = booked.get((eid, wk))
+        fi_done = _done(so, wk)
+        fi_method = getattr(so, f"encounter{wk}_method", None) if so else None
+        nicu_st = getattr(b, "nicu_status", None) if b else None
         row = {"checkpoint": wk, "due": due, "window_from": frm, "window_to": to,
                "earliest": None, "latest": None,
                "booked_date": b.booked_date if b else None, "mode": b.mode if b else None,
                "not_booked_reason": b.not_booked_reason if b else None,
-               "not_booked_other": b.not_booked_other if b else None, "problem": None,
-               "clinic_days": [], "not_clinic_day": False}
-        if _done(so, wk):
+               "not_booked_other": b.not_booked_other if b else None,
+               "nicu_status": nicu_st,
+               "nicu_satisfied": False, "form_i_done": fi_done,
+               "form_i_method": fi_method if fi_done and fi_method else None,
+               "completed_source": None, "problem": None,
+               "clinic_days": [], "not_clinic_day": False, "locked_reason": None}
+        if fi_done:
             row["state"] = "done"
+            row["nicu_satisfied"] = True
+            row["completed_source"] = "form_i"
         elif wk not in open_wks:
             row["state"] = "ended"
         elif left_on is None:
             row["state"] = "no_discharge_date"
         elif to <= left_on:
             row["state"] = "in_nicu"
+            row["nicu_satisfied"] = _nicu_satisfied(so, wk, b)
+            if row["nicu_satisfied"]:
+                row["completed_source"] = "form_i" if fi_done else "calendar"
+            elif nicu_st == "incomplete":
+                row["completed_source"] = "incomplete"
+            if not row["nicu_satisfied"]:
+                row["problem"] = "not assessed in NICU"
         else:
             row["state"] = "bookable"
             row["earliest"], row["latest"] = max(frm, left_on), to
@@ -141,12 +181,26 @@ def checkpoints(baby: dict, left_on: date | None, today: date, booked: dict,
                                   f"{fd.fmt(row['latest'])}: book again")
             elif not (b and (b.booked_date or b.not_booked_reason)):
                 row["problem"] = "not booked"
+
+        if row["state"] in ("in_nicu", "bookable") and not chain_ok:
+            row["locked_reason"] = out[-1]["checkpoint"] if out else None
+            row["state"] = "locked"
+            row["problem"] = None
+
         out.append(row)
+        if row["state"] == "ended":
+            break
+        chain_ok = chain_ok and _booking_row_complete(row, b)
     return out
 
 
 def is_complete(rows: list[dict]) -> bool:
-    return all(r["problem"] is None for r in rows if r["state"] == "bookable")
+    for r in rows:
+        if r["state"] == "bookable" and r.get("problem"):
+            return False
+        if r["state"] == "in_nicu" and not r.get("nicu_satisfied"):
+            return False
+    return True
 
 
 def _left_on(baby: dict) -> date | None:
@@ -168,7 +222,7 @@ def calendar(db, enrollment_id: str, today: date) -> dict:
                 "why": "The follow-up calendar opens once Form H is saved with the baby leaving alive.", "rows": []}
     from models import FollowupClinic
     clinic = db.get(FollowupClinic, baby["site"])
-    weekdays = parse_weekdays(clinic.weekdays if clinic else None)
+    weekdays = parse_weekdays(clinic.weekdays if clinic else None) or [2, 4]  # Wed / Fri default
     rows = checkpoints(baby, _left_on(baby), today, bookings_by_key(db, [enrollment_id]), weekdays)
     return {"enrollment_id": enrollment_id, "site": baby["site"], "applies": True, "outcome": outcome,
             "left_on": _left_on(baby), "dob": baby["dob"], "rows": rows, "complete": is_complete(rows),
@@ -190,13 +244,44 @@ def save(db, enrollment_id: str, items: list[dict], username: str, today: date) 
         raise BookingError(cal["why"])
     rows = {r["checkpoint"]: r for r in cal["rows"]}
     existing = bookings_by_key(db, [enrollment_id])
-    for it in items:
+
+    def refresh():
+        nonlocal rows, existing
+        rows = {r["checkpoint"]: r for r in calendar(db, enrollment_id, today)["rows"]}
+        existing = bookings_by_key(db, [enrollment_id])
+
+    for it in sorted(items, key=lambda x: int(x.get("checkpoint") or 0)):
         wk = int(it.get("checkpoint") or 0)
         r = rows.get(wk)
-        if r is None or r["state"] != "bookable":
-            if r is not None and not any((it.get(k) or "") for k in ("booked_date", "not_booked_reason")):
+        if r is None:
+            if any((it.get(k) or "") for k in ("booked_date", "not_booked_reason", "nicu_status")):
+                raise BookingError(f"{wk} wk: no such checkpoint.")
+            continue
+        nicu_status = (it.get("nicu_status") or "").strip().lower()
+        if nicu_status:
+            if nicu_status not in NICU_STATUSES:
+                raise BookingError(f"{wk} wk: choose Completed or Incomplete for the NICU assessment.")
+            if r["state"] != "in_nicu":
+                raise BookingError(f"{wk} wk: this checkpoint is not due in the NICU on the saved discharge date.")
+            b = existing.get((enrollment_id, wk))
+            if b is None:
+                b = FollowupBooking(enrollment_id=enrollment_id, checkpoint=wk)
+                db.add(b)
+            b.nicu_status = nicu_status
+            b.booked_by = username
+            if nicu_status == "completed":
+                b.booked_date = r["due"]
+                b.mode = "Assessed in NICU"
+                b.not_booked_reason = b.not_booked_other = None
+            else:
+                b.booked_date = b.mode = b.not_booked_reason = b.not_booked_other = None
+            db.flush()
+            refresh()
+            continue
+        if r["state"] != "bookable":
+            if not any((it.get(k) or "") for k in ("booked_date", "not_booked_reason", "nicu_status")):
                 continue   # nothing asked for a row that needs no booking
-            raise BookingError(f"{wk} wk: nothing to book ({r['state'] if r else 'no such checkpoint'}).")
+            raise BookingError(f"{wk} wk: nothing to book ({r['state']}).")
         when = (it.get("booked_date") or "").strip()[:10]
         mode = (it.get("mode") or "").strip() or None
         reason = (it.get("not_booked_reason") or "").strip() or None
@@ -205,6 +290,8 @@ def save(db, enrollment_id: str, items: list[dict], username: str, today: date) 
         if not when and not reason:
             if b is not None:
                 db.delete(b)
+            db.flush()
+            refresh()
             continue
         if when:
             try:
@@ -228,7 +315,10 @@ def save(db, enrollment_id: str, items: list[dict], username: str, today: date) 
             b = FollowupBooking(enrollment_id=enrollment_id, checkpoint=wk)
             db.add(b)
         b.booked_date, b.mode, b.not_booked_reason, b.not_booked_other = d, mode, reason, other
+        b.nicu_status = None
         b.booked_by = username
+        db.flush()
+        refresh()
     db.commit()
     return calendar(db, enrollment_id, today)
 

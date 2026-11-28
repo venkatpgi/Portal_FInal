@@ -18,7 +18,7 @@ import { resolveConsentSignatureFromRecord } from "./utils/consentSignature";
 import { formatSiteName, formatSiteShort, canonicalSiteKey, isKnownTrialSite } from "./components/dashboard/siteLabels";
 import { SITE_ORDER } from "./utils/siteNames";
 import { babyIdLabel } from "./utils/enrollmentId";
-import { formatDateTimeDisplay24 } from "./utils/datetime";
+import { formatDateTimeDisplay24, formatDateToDDMMYYYY } from "./utils/datetime";
 import { SCREENING_TILES, RANDOMISATION_TILES, PARTICIPANT_TILES } from "./utils/participantCounts";
 import { useFormProgress } from "./context/FormProgressContext";
 
@@ -652,7 +652,7 @@ function ExpandedPanel({ entry, forms, onEdit, onDelete, onViewForm, babyName, i
             <Field label="Site"            value={entry.site_name} />
             <Field label="Screened By"     value={entry.screened_by} />
             <Field label="Status"          value={entry.screening_status} />
-            <Field label="Screening Date"  value={entry.screening_datetime ? new Date(entry.screening_datetime).toLocaleDateString("en-IN") : null} />
+            <Field label="Screening Date"  value={entry.screening_datetime ? formatDateToDDMMYYYY(String(entry.screening_datetime).slice(0, 10)) : null} />
             <Field label="Exclusion"       value={entry.exclusion_present ? (entry.exclusion_reasons || "Yes") : "None"} />
             <Field label="Updated By"      value={entry.updated_by} />
           </div>
@@ -669,7 +669,7 @@ function ExpandedPanel({ entry, forms, onEdit, onDelete, onViewForm, babyName, i
           <div className="exp-grid">
             <Field label="Consent Given"       value={entry.consent_given} />
             <Field label="Taken By"            value={entry.consent_taken_by} />
-            <Field label="Consent Date"        value={entry.consent_datetime ? new Date(entry.consent_datetime).toLocaleDateString("en-IN") : null} />
+            <Field label="Consent Date"        value={entry.consent_datetime ? formatDateToDDMMYYYY(String(entry.consent_datetime).slice(0, 10)) : null} />
             <Field label="Form Version"        value={entry.consent_form_version} />
             <Field label="Language"            value={entry.consent_language} />
             <Field label="Signature on file"   value={consentSig.image ? "Yes" : "No"} />
@@ -685,7 +685,7 @@ function ExpandedPanel({ entry, forms, onEdit, onDelete, onViewForm, babyName, i
                 />
                 {consentSig.capturedAt && (
                   <p className="exp-field-value" style={{ fontSize: "12px", color: "#64748b", marginTop: "4px" }}>
-                    Signed {new Date(consentSig.capturedAt).toLocaleString("en-IN")}
+                    Signed {formatDateTimeDisplay24(consentSig.capturedAt)}
                   </p>
                 )}
               </div>

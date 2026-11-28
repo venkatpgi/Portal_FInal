@@ -11,6 +11,7 @@ import SaveSuccessModal from "./components/SaveSuccessModal";
 
 import { useFormProgress } from "./context/FormProgressContext";
 import { toDateOnlyValue } from "./utils/datetime";
+import { resolveEffectiveGestation } from "./utils/gestation";
 import { designationForCompletedBy, completedByNameOptions, nameWithoutDr } from "./utils/completedByDesignation";
 import { isFormGComplete } from "./utils/formCompletion";
 
@@ -311,19 +312,27 @@ export default function FormG() {
     setFormData((p) => ({ ...p, enrollment_id: id }));
 
     if (id) {
-      api.get(`/birth-resuscitation/${id}`).then((res) => {
-        const b = res.data || {};
-        const weeks = b.gestation_weeks ?? "";
-        const days = b.gestation_days ?? "";
-        setFormData((p) => ({
-          ...p,
-          dob: b.date_of_birth || p.dob,
-          birth_weight: b.birth_weight ?? p.birth_weight,
-          gestation_weeks: weeks,
-          gestation_days: days,
-          gestation_at_birth: weeks !== "" && days !== "" ? `${weeks} weeks ${days} days` : p.gestation_at_birth,
-        }));
-      }).catch(() => {});
+      (async () => {
+        try {
+          const res = await api.get(`/birth-resuscitation/${id}`);
+          const b = res.data || {};
+          let formD = null;
+          try {
+            formD = (await api.get(`/postnatal-day1/${id}`)).data || null;
+          } catch (_) { /* optional */ }
+          const ga = resolveEffectiveGestation(b, formD);
+          const weeks = ga.weeks ?? "";
+          const days = ga.days ?? "";
+          setFormData((p) => ({
+            ...p,
+            dob: b.date_of_birth || p.dob,
+            birth_weight: b.birth_weight ?? p.birth_weight,
+            gestation_weeks: weeks,
+            gestation_days: days,
+            gestation_at_birth: weeks !== "" && days !== "" ? `${weeks} weeks ${days} days` : p.gestation_at_birth,
+          }));
+        } catch (_) {}
+      })();
     }
   }, [enrollmentId, patientData, location.state]);
 

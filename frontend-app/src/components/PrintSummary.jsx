@@ -4,19 +4,12 @@
 import React, { useEffect } from "react";
 import ReactDOM from "react-dom";
 import "./PrintSummary.css";
-import { formatDateTimeDisplay24 } from "../utils/datetime";
+import { formatDateTimeDisplay24, formatDateToDDMMYYYY } from "../utils/datetime";
 
 /* ── helpers ── */
 const v = (x) => (x != null && String(x).trim() !== "" ? String(x).trim() : "—");
 
-const fmtDate = (x) => {
-  if (!x) return "—";
-  try {
-    return new Date(x).toLocaleDateString("en-IN", {
-      day: "2-digit", month: "short", year: "numeric",
-    });
-  } catch { return String(x); }
-};
+const fmtDate = (x) => formatDateToDDMMYYYY(x) || "—";
 
 const fmtDT = (x) => formatDateTimeDisplay24(x);
 
@@ -60,9 +53,7 @@ function PrintReport({ formData = {}, preparedByName = "", piName = "" }) {
 
   const outcomeKey = outcome.toLowerCase().replace(/\s+/g, "-");
 
-  const today = new Date().toLocaleDateString("en-IN", {
-    day: "2-digit", month: "long", year: "numeric",
-  });
+  const today = formatDateToDDMMYYYY(new Date());
 
   const methodLabels = {
     LMP: "LMP (Last Menstrual Period)",

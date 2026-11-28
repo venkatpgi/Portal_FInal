@@ -6,6 +6,7 @@ import {
   Tooltip, Legend, ReferenceLine, ResponsiveContainer,
 } from "recharts";
 import "./EnrollmentForecast.css";
+import { formatDateToDDMMYYYY } from "./utils/datetime";
 
 const DEFAULT_TARGET = 700;
 const DEFAULT_START  = "2026-08-15";
@@ -28,9 +29,7 @@ function fmtMonthYear(dateStr) {
 }
 
 function fmtFull(dateStr) {
-  if (!dateStr) return "—";
-  const d = new Date(dateStr + "T00:00:00");
-  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  return formatDateToDDMMYYYY(dateStr) || "—";
 }
 
 export default function EnrollmentForecast() {

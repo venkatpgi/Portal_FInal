@@ -16,7 +16,7 @@ import NotesBox from "./components/NotesBox";
 import SaveSuccessModal from "./components/SaveSuccessModal";
 import { useRegisterActiveFormSession } from "./context/ActiveFormSessionContext";
 import { resolveEffectiveGestation } from "./utils/gestation";
-import { realCalendarDateYmd } from "./utils/datetime";
+import { realCalendarDateYmd, formatDateToDDMMYYYY } from "./utils/datetime";
 
 /* ══════════════════════════════════════════════════════
    CONSTANTS
@@ -72,21 +72,10 @@ function formatPMA(pmaObj) {
   return `${pmaObj.weeks}+${pmaObj.days} wks`;
 }
 
-/** Format date string → DD/MM/YY */
 function formatDateDMY(dateStr) {
   if (!dateStr) return "—";
-  const d = new Date(dateStr);
-  if (isNaN(d)) {
-    const parts = dateStr.split(/[-/]/);
-    if (parts.length === 3 && parts[0].length === 4) {
-      return `${parts[2].padStart(2, "0")}/${parts[1].padStart(2, "0")}/${String(parts[0]).slice(-2)}`;
-    }
-    return dateStr;
-  }
-  const dd = String(d.getDate()).padStart(2, "0");
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const yy = String(d.getFullYear()).slice(-2);
-  return `${dd}/${mm}/${yy}`;
+  const s = formatDateToDDMMYYYY(dateStr);
+  return s || String(dateStr);
 }
 
 /** Which protocol window does a DOL fall into? */

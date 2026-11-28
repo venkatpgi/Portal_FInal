@@ -21,7 +21,7 @@ import {
 import { useFormProgress } from "./context/FormProgressContext";
 import { isUsableEnrollmentId } from "./utils/enrollmentId";
 import { useAuth } from "./context/AuthContext";
-import { relativeTime, toDateTimeLocalValue, formatDateToDDMMYYYY, toDateOnlyValue, parseDateOnly, eddFromLmp, gestAgeFromLmp, normalizeDateTimeLocalString, parseWallClockDateTime } from "./utils/datetime";
+import { relativeTime, toDateTimeLocalValue, formatDateToDDMMYYYY, formatDateTimeDisplay24, toDateOnlyValue, parseDateOnly, eddFromLmp, gestAgeFromLmp, normalizeDateTimeLocalString, parseWallClockDateTime } from "./utils/datetime";
 import { resolveConsentSignatureFromRecord, resolvePiSignatureFromRecord } from "./utils/consentSignature";
 import { sanitizeScreeningCreatePayload } from "./utils/screeningPayload";
 import { printPatientPdf } from "./utils/printPatientPdf";
@@ -1501,7 +1501,7 @@ export default function ScreeningForm() {
                           const lmp = toDateOnlyValue(d);
                           set({ lmp_date: lmp, edd_date: eddFromLmp(lmp) });
                         }}
-                        dateFormat="dd-MM-yyyy" placeholderText="DD/MM/YY"
+                        dateFormat="dd/MM/yyyy" placeholderText="DD/MM/YYYY"
                         maxDate={today}
                         readOnly={!isFieldEditable}/>
                     </div>
@@ -1613,9 +1613,9 @@ export default function ScreeningForm() {
                         showTimeSelect
                         timeFormat="HH:mm"
                         timeIntervals={1}
-                        dateFormat="dd-MM-yyyy  |  HH:mm"
+                        dateFormat="dd/MM/yyyy  |  HH:mm"
                         maxDate={today}
-                        placeholderText="dd-MM-yyyy  |  HH:mm"
+                        placeholderText="DD/MM/YYYY  |  HH:mm"
                         className="screening-datetime-input"
                         readOnly={!isFieldEditable}/>
                     </div>
@@ -2057,7 +2057,7 @@ export default function ScreeningForm() {
                         />
                         {formData.consent_signature_captured_at && (
                           <p className="icf-signature-timestamp">
-                            Signed {new Date(formData.consent_signature_captured_at).toLocaleString("en-IN")}
+                            Signed {formatDateTimeDisplay24(formData.consent_signature_captured_at)}
                           </p>
                         )}
                       </div>

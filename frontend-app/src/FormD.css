@@ -25,10 +25,6 @@
 .form-d-container .form-section {
   padding: 25px;
 }
-.form-d-wrapper {
-  border: 5px solid red;
-}
-
 .error-input {
   border: 1px solid #e53935;
   background: #fff5f5;

@@ -129,7 +129,7 @@ from sqlalchemy.orm import Session
 from db import get_db
 from deps import get_current_user, is_superadmin, is_global, is_central_analytics, ROLE_NURSE
 from models import (AdverseEvents, BirthLogEntry, GACheckEntry, MetabRenalVascEyeDayLog, NeonatalMorbidities,
-                    SAEReport, Screening, StudyOutcomes, User)
+                    PostnatalDay1, SAEReport, Screening, StudyOutcomes, User)
 from birth_log_matching import refresh_birth_log_matches
 
 _DOCX_MEDIA = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -383,7 +383,9 @@ FOLLOWUP_QUERY = text("""
         br.enrollment_id AS enrollment_id,
         br.date_of_birth AS date_of_birth,
         br.gestation_weeks AS gestation_weeks,
-        br.gestation_days AS gestation_days
+        br.gestation_days AS gestation_days,
+        br.gestation_rand_weeks AS gestation_rand_weeks,
+        br.gestation_rand_days AS gestation_rand_days
     FROM birth_resuscitation br
     JOIN screenings s ON s.screening_id = br.screening_id
     WHERE br.randomised = TRUE
@@ -573,8 +575,16 @@ def followup_by_baby(db: Session) -> dict:
                      .filter(MetabRenalVascEyeDayLog.survived_the_day.is_(False))):
         if day:
             death_days[eid] = min(day, death_days.get(eid, day))
+    from gestation_at_birth import ga_at_birth
+
+    rows = list(db.execute(FOLLOWUP_QUERY).mappings())
+    eids = [r["enrollment_id"] for r in rows]
+    form_d_map = {
+        r.enrollment_id: r
+        for r in db.query(PostnatalDay1).filter(PostnatalDay1.enrollment_id.in_(eids))
+    } if eids else {}
     out = {}
-    for row in db.execute(FOLLOWUP_QUERY).mappings():
+    for row in rows:
         eid = row["enrollment_id"]
         dob = _as_date(row["date_of_birth"])
         nm = form_h.get(eid)
@@ -582,7 +592,8 @@ def followup_by_baby(db: Session) -> dict:
         dates = [_as_date(nm.discharge_date)] if form_h_died and nm.discharge_date else []
         if eid in death_days and dob:
             dates.append(dob + timedelta(days=death_days[eid] - 1))
-        states = followup_states(dob, row["gestation_weeks"], row["gestation_days"], form_i.get(eid),
+        ga_w, ga_d, _ = ga_at_birth(row, form_d_map.get(eid))
+        states = followup_states(dob, ga_w, ga_d, form_i.get(eid),
                                  form_h_died or eid in death_days, min(dates) if dates else None, today)
         reasons = {wk: ltfu_reason(form_i.get(eid), wk) or "Reason not recorded"
                    for wk, st in states.items() if st == "ltfu"}

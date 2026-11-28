@@ -20,6 +20,7 @@ import GlobalSiteFilter, { siteQueryParams } from "./components/dashboard/Global
 import { isGlobalUser } from "./utils/roles";
 import { formatBabyOfLabel } from "./utils/babyName";
 import { COMPLETE_ENROLLMENT_RE } from "./utils/enrollmentId";
+import { formatDateToDDMMYYYY } from "./utils/datetime";
 import DashboardShell from "./components/dashboard/DashboardShell";
 import DashboardKpiCard from "./components/dashboard/DashboardKpiCard";
 import DashboardSection from "./components/dashboard/DashboardSection";
@@ -659,7 +660,7 @@ export default function Dashboard() {
                           : <span className="text-[12px] text-portal-outline">{r.screening_status || "—"}</span>}
                       </td>
                       <td className="py-2.5 pr-3 font-data-mono text-[11px] text-portal-outline">
-                        {r.updated_at ? new Date(r.updated_at).toLocaleDateString("en-IN") : "—"}
+                        {r.updated_at ? formatDateToDDMMYYYY(new Date(r.updated_at).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })) : "—"}
                       </td>
                       <td className="py-2.5 pr-3">
                         <button

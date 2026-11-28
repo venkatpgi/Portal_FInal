@@ -2,6 +2,39 @@
    FORM D — LIVE VALIDATION STYLES
 ═══════════════════════════════════════════════════════ */
 
+/* Full-width row inside a 2-column grid (e.g. NBS question + GA rows). */
+.form-d-page .form-grid-2 > .fd-field-span-2 {
+  grid-column: 1 / -1;
+}
+
+/* Compact Yes/No strip — never stretch like FormC .emr-toggle-group (global leak). */
+.form-d-page .fd-segmented-toggle-host {
+  display: block;
+  line-height: 0;
+  margin-top: 2px;
+}
+
+.form-d-page .fd-segmented-toggle-host .fc-toggle-group {
+  display: inline-flex !important;
+  width: fit-content !important;
+  max-width: 100%;
+  flex-wrap: nowrap;
+}
+
+/* Nested week/day row under question 5 */
+.form-d-page .fd-field-span-2 .ga-weeks-days-row {
+  max-width: 520px;
+}
+
+.form-d-page .form-group > label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  line-height: 1.45;
+  margin-bottom: 8px;
+}
+
 /* ── Field wrapper states ── */
 .fv-wrap { transition: all 0.2s ease; }
 

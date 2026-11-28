@@ -2053,7 +2053,7 @@ export default function BirthResuscitationForm() {
                       }}
                       minDate={screeningDateOnly || undefined}
                       maxDate={todayEnd}
-                      dateFormat="dd-MM-yyyy" placeholderText="dd-MM-yyyy"
+                      dateFormat="dd/MM/yyyy" placeholderText="dd/MM/yyyy"
                       readOnly={!isFieldEditable}/>
                     {errors.date_of_birth && <div className="field-error">{errors.date_of_birth}</div>}
                   </div>
@@ -2430,8 +2430,8 @@ export default function BirthResuscitationForm() {
                             onChange={d=>set({randomisation_date:d?toDateOnlyValue(d):""})}
                             minDate={parseDateOnly(formData.date_of_birth) || undefined}
                             maxDate={parseDateOnly(randomisationDateMaxYmd(formData.date_of_birth)) || undefined}
-                            dateFormat="dd-MM-yyyy"
-                            placeholderText={formData.date_of_birth ? "dd-MM-yyyy" : "Select date of birth first"}
+                            dateFormat="dd/MM/yyyy"
+                            placeholderText={formData.date_of_birth ? "dd/MM/yyyy" : "Select date of birth first"}
                             disabled={!formData.date_of_birth}
                             readOnly={!isFieldEditable || !formData.date_of_birth}/>
                           {errors.randomisation_date && <div className="field-error">{errors.randomisation_date}</div>}
