@@ -4,7 +4,7 @@ import { useParams, useNavigate } from "react-router-dom";
 import api from "./api/axios";
 import { getMmlSheet } from "./utils/mmlSheetFetch";
 import { helperLastRequiredDay, isHelperLogComplete } from "./utils/formCompletion";
-import { toDateOnlyValue, formatIsoDateMedium, formatStampShort, formatAuditDateTime, NICU_DAY_GRACE_HOUR, nicuDayNumberFromDay1, nicuDayForCalendarYmd, helperDayStripLength } from "./utils/datetime";
+import { toDateOnlyValue, formatIsoDateMedium, formatStampShort, formatAuditDateTime, formatDateToDDMMYYYY, calendarDateForNicuDay, NICU_DAY_GRACE_HOUR, nicuDayNumberFromDay1, nicuDayForCalendarYmd, helperDayStripLength } from "./utils/datetime";
 import DayOfLifeNote from "./components/helper/DayOfLifeNote";
 import "./styles/RespCVNeuro.css";
 import "./styles/MinimalMonitoring.css";
@@ -16,6 +16,7 @@ import AuditChangeList from "./components/AuditChangeList";
 import { auditActionLabel, AUDIT_HELPER_HIDE_KEYS } from "./utils/auditDiff";
 import { useRegisterActiveFormSession } from "./context/ActiveFormSessionContext";
 import { normalizeHelperDob } from "./hooks/useHelperDobSyncDay1";
+import { resolveEffectiveGestation } from "./utils/gestation";
 import {
   mmlSyncGlucoseFieldFromMml,
   effectiveFeedWeightKg,
@@ -1390,29 +1391,19 @@ export default function MetabRenalVascEyeLog() {
           if (Number.isFinite(n) && n > 0) setBirthWeightGrams(n);
         }
 
-        // Load gestation with NBS correction check (same logic as FiO2 form)
         let gestWeeks = b?.gestation_weeks;
         let gestDays = b?.gestation_days ?? 0;
         let gestSource = b?.gestation_source || "Form B";
 
         try {
           const dRes = await api.get(`/postnatal-day1/${enrollmentId}`);
-          const d = dRes?.data || {};
-          const originalWeeks = b?.original_gestation_weeks ?? b?.gestation_weeks;
-          const originalDays = b?.original_gestation_days ?? b?.gestation_days ?? 0;
-          const originalTotal = totalGestationDays(originalWeeks, originalDays);
-          const nbsTotal = totalGestationDays(d?.gestation_weeks, d?.gestation_days);
-          const useNbs = d?.ga_method === "NBS" && nbsTotal !== null && (
-            originalTotal === null || Math.abs(nbsTotal - originalTotal) > 14
-          );
-          if (useNbs) {
-            gestWeeks = d.gestation_weeks;
-            gestDays = d.gestation_days ?? 0;
-            gestSource = "Form D NBS";
+          const ga = resolveEffectiveGestation(b, dRes?.data || null);
+          if (ga.weeks != null) {
+            gestWeeks = ga.weeks;
+            gestDays = ga.days ?? 0;
+            gestSource = ga.source;
           }
-        } catch (_) {
-          // Form D not available or no NBS correction — use Form B values
-        }
+        } catch (_) {}
 
         const ga = formatGestation(gestWeeks, gestDays);
 
@@ -2166,9 +2157,7 @@ export default function MetabRenalVascEyeLog() {
                     <span className="rcn-day-date">
                       {isDischarge ? "🏠" : (() => {
                         if (!day1Date) return "";
-                        const base = new Date(day1Date);
-                        base.setDate(base.getDate() + d - 1);
-                        return base.toLocaleDateString("en-GB", { day: "2-digit", month: "short" });
+                        return formatDateToDDMMYYYY(calendarDateForNicuDay(day1Date, d));
                       })()}
                     </span>
                   </button>

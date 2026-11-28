@@ -8,6 +8,7 @@ import "./styles/FormK.css";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import { toDateOnlyValue, parseDateOnly } from "./utils/datetime";
+import { resolveEffectiveGestation } from "./utils/gestation";
 import { dobOnwardMinDate, dobOnwardMaxDate } from "./utils/clinicalDateBounds";
 import { fallbackCompletedByDesignation as getDesignation, withMannatLast, completedByNameList, nameWithoutDr } from "./utils/completedByDesignation";
 import FormNavBar from "./components/FormNavBar";
@@ -323,12 +324,17 @@ export default function FormK() {
           } catch { /* optional */ }
         }
         if (resolvedSite) setSiteName(resolvedSite);
+        let formD = null;
+        try {
+          formD = (await api.get(`/postnatal-day1/${id}`)).data || null;
+        } catch { /* optional */ }
+        const ga = resolveEffectiveGestation(b, formD);
         setFormData((p) => ({
           ...p,
           enrollment_id: id,
           dob: p.dob || b.date_of_birth || "",
-          gestation_weeks: p.gestation_weeks !== "" && p.gestation_weeks != null ? p.gestation_weeks : (b.gestation_weeks ?? ""),
-          gestation_days: p.gestation_days !== "" && p.gestation_days != null ? p.gestation_days : (b.gestation_days ?? ""),
+          gestation_weeks: p.gestation_weeks !== "" && p.gestation_weeks != null ? p.gestation_weeks : (ga.weeks ?? ""),
+          gestation_days: p.gestation_days !== "" && p.gestation_days != null ? p.gestation_days : (ga.days ?? ""),
         }));
       })
       .catch(() => {});

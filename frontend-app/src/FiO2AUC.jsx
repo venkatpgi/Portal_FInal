@@ -5,12 +5,13 @@ import { useFormProgress } from "./context/FormProgressContext";
 import { useRegisterActiveFormSession } from "./context/ActiveFormSessionContext";
 import api from "./api/axios";
 import { ArrowLeft, ArrowRight, Save, RefreshCw } from "lucide-react";
-import { calendarDateForNicuDay } from "./utils/datetime";
+import { calendarDateForNicuDay, formatDateDisplay } from "./utils/datetime";
 import { normalizeHelperDob } from "./hooks/useHelperDobSyncDay1";
 import { parseRespAEntries, buildFio2AucRowsFromRespA } from "./utils/mmlRespASync";
 import { printPatientPdf } from "./utils/printPatientPdf";
 import { useNicuWorkingDay } from "./hooks/useNicuWorkingDay";
 import { fio2WindowHours, helperLastRequiredDay, isFio2AucComplete } from "./utils/formCompletion";
+import { resolveEffectiveGestation } from "./utils/gestation";
 import "./styles/global.css";
 import "./styles/FormC.css";
 import "./styles/FiO2AUC.css";
@@ -81,18 +82,6 @@ const totalGestationDays = (weeks, days) => {
 };
 const formatGestation = (weeks, days) =>
   weeks !== null && weeks !== undefined && weeks !== "" ? `${weeks}+${days ?? 0} wks` : "";
-const formatDateDisplay = value => {
-  if (!value) return "";
-  const [datePart] = String(value).split("T");
-  const parts = datePart.includes("-") ? datePart.split("-") : datePart.split("/");
-  if (parts.length !== 3) return datePart;
-  if (datePart.includes("-")) {
-    const [yyyy, mm, dd] = parts;
-    return `${dd}-${mm}-${yyyy}`;
-  }
-  const [dd, mm, yyyy] = parts;
-  return `${dd}-${mm}-${yyyy}`;
-};
 
 /* 
    HOURS PROGRESS BAR
@@ -199,7 +188,7 @@ export default function Fio2AUCForm() {
   const [patient, setPatient] = useState({
     enrollment_id: "", screening_id: "", dob: "", gestation: "", gestation_source: "", mother_name: "", maternal_uid: ""
   });
-  // Raw ISO DOB (separate from `patient.dob`'s DD-MM-YYYY display string) —
+  // Raw ISO DOB (separate from `patient.dob`'s dd/MM/yyyy display string) —
   // needed to convert a NICU day number into the calendar date DMS is keyed
   // by, same as RespCVNeuroLog's own day1Date usage.
   const [day1Date, setDay1Date] = useState("");
@@ -263,18 +252,11 @@ export default function Fio2AUCForm() {
 
       try {
         const dRes = await api.get(`/postnatal-day1/${enrollmentId}`);
-        const d = dRes?.data || {};
-        const originalWeeks = b?.original_gestation_weeks ?? b?.gestation_weeks;
-        const originalDays = b?.original_gestation_days ?? b?.gestation_days ?? 0;
-        const originalTotal = totalGestationDays(originalWeeks, originalDays);
-        const nbsTotal = totalGestationDays(d?.gestation_weeks, d?.gestation_days);
-        const useNbs = d?.ga_method === "NBS" && nbsTotal !== null && (
-          originalTotal === null || Math.abs(nbsTotal - originalTotal) > 14
-        );
-        if (useNbs) {
-          gestWeeks = d.gestation_weeks;
-          gestDays = d.gestation_days ?? 0;
-          gestSource = "Form D NBS";
+        const ga = resolveEffectiveGestation(b, dRes?.data || null);
+        if (ga.weeks != null) {
+          gestWeeks = ga.weeks;
+          gestDays = ga.days ?? 0;
+          gestSource = ga.source;
         }
       } catch (_) {}
 

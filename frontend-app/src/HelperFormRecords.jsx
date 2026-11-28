@@ -14,6 +14,7 @@ import {
   HeartPulse, CheckCircle2, Clock, AlertTriangle, Bell, ArrowUpDown,
 } from "lucide-react";
 import "./HelperFormRecords.css";
+import { formatDateToDDMMYYYY } from "./utils/datetime";
 
 /* ── Helper form definitions — one entry per form this page can display ── */
 const FORM_DEFS = {
@@ -80,10 +81,7 @@ function timeAgo(iso) {
 }
 
 function formatDate(isoDate) {
-  if (!isoDate) return "—";
-  const d = new Date(isoDate + "T00:00:00");
-  if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleDateString(undefined, { day: "2-digit", month: "short", year: "numeric" });
+  return formatDateToDDMMYYYY(isoDate) || "—";
 }
 
 function highlight(text, query) {

@@ -15,7 +15,7 @@ import { useActiveFormSessionRegistry } from './context/ActiveFormSessionContext
 import { useAuth } from './context/AuthContext';
 import api from './api/axios';
 import { babyIdLabel, isUsableEnrollmentId, pageEnrollmentId, pageScreeningId } from './utils/enrollmentId';
-import { realCalendarDateYmd, NICU_DAY_GRACE_HOUR } from './utils/datetime';
+import { realCalendarDateYmd, NICU_DAY_GRACE_HOUR, formatDateToDDMMYYYY } from './utils/datetime';
 import './Sidebar.css';
 
 /* All forms unlock after A+B are done */
@@ -238,7 +238,7 @@ export default function Sidebar({ currentForm }) {
       const day = new Date(now.getFullYear(), now.getMonth(), now.getDate());
       if (now.getHours() < NICU_DAY_GRACE_HOUR) day.setDate(day.getDate() - 1);
       const ymd = realCalendarDateYmd(day);
-      const label = day.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+      const label = formatDateToDDMMYYYY(ymd);
       api.get(`/minimal-monitoring/${enrollmentId}/on/${ymd}`)
         .then(res => { if (active) setDmsToday({ state: sheetHasReading(res?.data) ? 'logged' : 'none', label }); })
         .catch(() => { if (active) setDmsToday(null); });

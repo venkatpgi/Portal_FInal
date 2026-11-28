@@ -2052,41 +2052,21 @@ def get_birth_resuscitation(
     # Form B UI must bind to original_* -- never to gestation_weeks/days after overlay.
     record_dict["original_gestation_weeks"] = entry.gestation_weeks
     record_dict["original_gestation_days"] = entry.gestation_days
-    record_dict["gestation_source"] = "Form B"
 
-    # Optional NBS overlay on gestation_weeks/days is for downstream forms only
-    # (when Form D NBS GA differs from Form B by >14 days). Does not change DB.
     form_d = (
         db.query(PostnatalDay1)
         .filter(PostnatalDay1.enrollment_id == enrollment_id)
         .first()
     )
-    # Compare NBS against postnatal day 1 GA (Form B gestation at
-    # randomization / birth). Fall back to screening GA only for legacy
-    # rows that never stored gestation_rand_*.
-    baseline_weeks = (
-        entry.gestation_rand_weeks
-        if entry.gestation_rand_weeks is not None
-        else entry.gestation_weeks
-    )
-    baseline_days = (
-        entry.gestation_rand_days
-        if entry.gestation_rand_weeks is not None
-        else entry.gestation_days
-    )
-    if (
-        form_d
-        and form_d.ga_method == "NBS"
-        and form_d.gestation_weeks is not None
-        and form_d.gestation_days is not None
-        and baseline_weeks is not None
-    ):
-        original_days = int(baseline_weeks) * 7 + int(baseline_days or 0)
-        nbs_days = int(form_d.gestation_weeks) * 7 + int(form_d.gestation_days or 0)
-        if abs(nbs_days - original_days) > 14:
-            record_dict["gestation_weeks"] = form_d.gestation_weeks
-            record_dict["gestation_days"] = form_d.gestation_days
-            record_dict["gestation_source"] = "Form D NBS"
+    from gestation_at_birth import ga_at_birth
+
+    eff_w, eff_d, eff_src = ga_at_birth(entry, form_d)
+    if eff_w is not None:
+        record_dict["gestation_weeks"] = eff_w
+        record_dict["gestation_days"] = eff_d
+        record_dict["gestation_source"] = eff_src
+    else:
+        record_dict["gestation_source"] = "Form B screening"
 
     # Reattach Form A identity for B1 fields 2/3/5 (stored only in participant_pii).
     try:
@@ -4292,10 +4272,18 @@ def get_bpd_suggestion(
         return cache[n]
 
     with db.no_autoflush:
+        from gestation_at_birth import ga_at_birth
+
+        form_d = (
+            db.query(PostnatalDay1)
+            .filter(PostnatalDay1.enrollment_id == enrollment_id)
+            .first()
+        )
+        ga_w, ga_d, _ = ga_at_birth(birth, form_d) if birth else (None, None, "")
         return suggest_bpd(
             dob=dob,
-            ga_weeks=birth.gestation_weeks if birth else None,
-            ga_days=birth.gestation_days if birth else None,
+            ga_weeks=ga_w,
+            ga_days=ga_d,
             today=clinical_today(),
             death_date=death_date,
             outcome=outcome,
@@ -8386,10 +8374,14 @@ def get_cranial_usg_due(
         .first()
     )
     end = _iso(form_h.discharge_date) if form_h else None
-    ga_days = (
-        birth.gestation_weeks * 7 + (birth.gestation_days or 0)
-        if birth.gestation_weeks is not None else None
+    from gestation_at_birth import ga_at_birth_days
+
+    form_d = (
+        db.query(PostnatalDay1)
+        .filter(PostnatalDay1.enrollment_id == enrollment_id)
+        .first()
     )
+    ga_days = ga_at_birth_days(birth, form_d)
     scans = [
         _iso((s or {}).get("scanDate"))
         for s in ((usg.scan_entries if usg else None) or [])

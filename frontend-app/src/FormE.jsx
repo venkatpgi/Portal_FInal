@@ -1233,7 +1233,7 @@ export default function FormE() {
               <div className="form-section-body">
                 <div className="form-grid-2">
                   <div className="form-group">
-                    <label>3. Date &amp; Time <span className="required">*</span> <span className="field-note">(DD/MM/YY; HH:MM)</span></label>
+                    <label>3. Date &amp; Time <span className="required">*</span> <span className="field-note">(DD/MM/YYYY; HH:MM)</span></label>
                     <DatePicker
                       selected={(() => {
                         const v = formData.admission_datetime;
@@ -1295,7 +1295,7 @@ export default function FormE() {
                       maxDate={new Date()}
                       filterTime={time => time.getTime() <= Date.now()}
                       showTimeSelect timeFormat="hh:mm aa" timeIntervals={1}
-                      dateFormat="dd-MM-yyyy | hh:mm aa"
+                      dateFormat="dd/MM/yyyy | hh:mm aa"
                       placeholderText="Select date & time"
                       className={errors.admission_datetime ? "input-error" : ""}
                       disabled={!isFieldEditable} />
@@ -1617,7 +1617,7 @@ export default function FormE() {
                 </div>
                 <div className="form-grid-2">
                   <div className="form-group">
-                    <label>Date (DD/MM/YY) <span className="required">*</span></label>
+                    <label>Date (DD/MM/YYYY) <span className="required">*</span></label>
                     <DatePicker
                       selected={formData.completion_date ? parseDateOnly(formData.completion_date) : null}
                       onChange={date => {
@@ -1632,7 +1632,7 @@ export default function FormE() {
                       }}
                       minDate={dobOnwardMinDate(formData.date_of_birth)}
                       maxDate={dobOnwardMaxDate()}
-                      dateFormat="dd-MM-yyyy"
+                      dateFormat="dd/MM/yyyy"
                       placeholderText={formData.date_of_birth ? "Select date" : "Date of birth required"}
                       disabled={!isFieldEditable || !formData.date_of_birth} />
                     <FieldErr msg={errors.completion_date} />

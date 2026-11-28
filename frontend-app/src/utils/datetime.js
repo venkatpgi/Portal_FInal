@@ -149,16 +149,12 @@ export function parseDateOnly(value) {
 }
 
 /**
- * Format a "YYYY-MM-DD" value as "06 Aug 2026" (always English, never
- * locale-hyphenated). Used by the helper-form Day 1 Date control so the
- * visible label cannot be clipped by a native date widget.
+ * Format a "YYYY-MM-DD" value as DD/MM/YYYY. Used by helper-form Day 1 /
+ * DOB labels so display matches trial-wide date convention.
  * @param {string|null|undefined} iso
  */
 export function formatIsoDateMedium(iso) {
-  const d = parseDateOnly(iso);
-  if (!d) return "";
-  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  return `${pad2(d.getDate())} ${months[d.getMonth()]} ${d.getFullYear()}`;
+  return formatDateToDDMMYYYY(iso);
 }
 
 /**
@@ -224,24 +220,27 @@ const IST_CLOCK = {
 export function formatStampShort(value) {
   const d = parseApiUtcDate(value);
   if (!d) return "";
-  const stamp = d.toLocaleString("en-GB", {
-    ...IST_CLOCK,
-    day: "2-digit",
-    month: "short",
-  });
-  return `${stamp} IST`;
+  const ymd = d.toLocaleDateString("en-CA", { timeZone: IST_TZ });
+  const date = formatDateToDDMMYYYY(ymd);
+  const time = d.toLocaleTimeString("en-GB", IST_CLOCK);
+  return `${date}, ${time} IST`;
 }
 
 /** Full IST timestamp for audit "when" (11 Nov 2026, 15:26 IST). */
 export function formatAuditDateTime(value) {
   const d = parseApiUtcDate(value);
   if (!d) return "";
-  const stamp = d.toLocaleString("en-GB", {
-    ...IST_CLOCK,
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: IST_TZ,
     day: "2-digit",
-    month: "short",
+    month: "2-digit",
     year: "numeric",
-  });
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(d);
+  const get = (type) => parts.find((p) => p.type === type)?.value ?? "";
+  const stamp = `${get("day")}/${get("month")}/${get("year")}, ${get("hour")}:${get("minute")}`;
   return `${stamp} IST`;
 }
 
@@ -257,13 +256,15 @@ export function formatAuditClock(value) {
 export function formatAuditDay(value) {
   const d = parseApiUtcDate(value);
   if (!d) return "Unknown date";
-  return d.toLocaleDateString("en-GB", {
+  const weekday = d.toLocaleDateString("en-GB", { timeZone: IST_TZ, weekday: "short" });
+  const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: IST_TZ,
-    weekday: "short",
     day: "2-digit",
-    month: "short",
+    month: "2-digit",
     year: "numeric",
-  });
+  }).formatToParts(d);
+  const get = (type) => parts.find((p) => p.type === type)?.value ?? "";
+  return `${weekday}, ${get("day")}/${get("month")}/${get("year")}`;
 }
 
 /**
@@ -355,7 +356,7 @@ export function normalizeDateTimeLocalString(value) {
     return toDateTimeLocalValue(d);
   }
 
-  /* Mobile Form A display: "dd-MM-yyyy  |  HH:mm" (hyphens or slashes). */
+  /* Mobile Form A display: "dd/MM/yyyy  |  HH:mm" (hyphens or slashes). */
   m = s.match(
     /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})\s*(?:\|\s*)?(\d{1,2}):(\d{2})/,
   );
@@ -426,7 +427,7 @@ export function parseWallClockDateTime(value) {
 }
 
 /**
- * Display datetime as `DD-MM-YYYY HH:mm` (24-hour, no AM/PM).
+ * Display datetime as `DD/MM/YYYY HH:mm` (24-hour, no AM/PM).
  * @param {string|Date|null|undefined} value
  */
 export function formatDateTimeDisplay24(value) {
@@ -454,7 +455,7 @@ export function formatTimeAmPm(hhmm) {
 }
 
 /**
- * Format a date-like value into "DD-MM-YYYY". Returns "" for empty input.
+ * Format a date-like value into DD/MM/YYYY. Returns "" for empty input.
  * Prefer parseDateOnly for "YYYY-MM-DD" so IST/other TZ never shifts the day.
  * @param {Date|string|number|null|undefined} date
  */
@@ -463,13 +464,16 @@ export function formatDateToDDMMYYYY(date) {
   if (typeof date === "string") {
     const parsed = parseDateOnly(String(date).slice(0, 10));
     if (parsed) {
-      return `${pad2(parsed.getDate())}-${pad2(parsed.getMonth() + 1)}-${parsed.getFullYear()}`;
+      return `${pad2(parsed.getDate())}/${pad2(parsed.getMonth() + 1)}/${parsed.getFullYear()}`;
     }
   }
   const d = date instanceof Date ? date : new Date(date);
   if (Number.isNaN(d.getTime())) return "";
-  return `${pad2(d.getDate())}-${pad2(d.getMonth() + 1)}-${d.getFullYear()}`;
+  return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`;
 }
+
+/** Alias used in a few forms for plain date display. */
+export const formatDateDisplay = formatDateToDDMMYYYY;
 
 /**
  * Whole calendar-day difference (b − a), DST-safe via UTC date components.

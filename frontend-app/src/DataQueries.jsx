@@ -15,6 +15,7 @@ import DashboardWorkspaceLayout from "./components/dashboard/DashboardWorkspaceL
 import { canSeeDataQueries, isCentralReviewer } from "./utils/roles";
 import { siteShortCode } from "./utils/siteNames";
 import "./DataQueries.css";
+import { formatDateToDDMMYYYY } from "./utils/datetime";
 
 const STATUS_LABEL = {
   open: "Open",
@@ -26,8 +27,9 @@ const STATUS_LABEL = {
 
 function fmtDate(iso) {
   if (!iso) return "—";
-  const d = new Date(iso.endsWith("Z") ? iso : `${iso}Z`);
-  return d.toLocaleDateString("en-GB", { day: "2-digit", month: "short" });
+  const ymd = new Date(iso.endsWith("Z") ? iso : `${iso}Z`)
+    .toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+  return formatDateToDDMMYYYY(ymd) || "—";
 }
 
 // ?show= (PI 2026-11-04): the count tiles here and in the daily email link

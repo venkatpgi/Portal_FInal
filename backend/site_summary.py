@@ -497,6 +497,9 @@ def _load(db, sites: list[str], now: datetime) -> list[dict]:
     from models import (AdverseEvents, BirthResuscitation, CranialUSGRecord, InfectGIHemaDayLog, MaternalDetails,
                         MetabRenalVascEyeDayLog, NeonatalMorbidities, NICUAdmission, RespCVNeuroDayLog,
                         ROPScreening, SAEList, SAEReport, Screening, StudyOutcomes)
+    from gestation_at_birth import ga_at_birth, ga_at_birth_days
+    from models import PostnatalDay1 as _PostnatalDay1
+
     rows = (db.query(BirthResuscitation, Screening.site_name)
             .join(Screening, Screening.screening_id == BirthResuscitation.screening_id)
             .filter(Screening.is_deleted.isnot(True), Screening.site_name.in_(sites),
@@ -504,6 +507,12 @@ def _load(db, sites: list[str], now: datetime) -> list[dict]:
                     BirthResuscitation.enrollment_id.isnot(None),
                     BirthResuscitation.date_of_birth >= trial_start())
             .order_by(Screening.site_name, BirthResuscitation.enrollment_id).all())
+    form_d_map = {
+        r.enrollment_id: r
+        for r in db.query(_PostnatalDay1).filter(
+            _PostnatalDay1.enrollment_id.in_([br.enrollment_id for br, _ in rows])
+        )
+    } if rows else {}
     babies = []
     for br, site in rows:
         eid = br.enrollment_id
@@ -531,10 +540,12 @@ def _load(db, sites: list[str], now: datetime) -> list[dict]:
         so = q(StudyOutcomes, StudyOutcomes.id.desc()).first()
         area = _area_of(metab)
         cand = collect_ae_candidates(db, eid)
-        ga_days = (br.gestation_weeks * 7 + (br.gestation_days or 0)) if br.gestation_weeks is not None else None
+        form_d = form_d_map.get(eid)
+        ga_days = ga_at_birth_days(br, form_d)
+        eff_w, eff_d, _ = ga_at_birth(br, form_d)
         helper_days = {2: {l.nicu_day for l in resp}, 4: {l.nicu_day for l in inf}, 5: {l.nicu_day for l in metab}}
-        tasks = baby_tasks({"required_resuscitation": True, "dob": dob, "ga_birth_weeks": br.gestation_weeks,
-                            "ga_birth_days": br.gestation_days,
+        tasks = baby_tasks({"required_resuscitation": True, "dob": dob, "ga_birth_weeks": eff_w,
+                            "ga_birth_days": eff_d,
                             "has_form_c": q(MaternalDetails).first() is not None,
                             "has_form_i": so is not None, "discharge_date": _iso(nm.discharge_date) if nm else None,
                             "death_day": min(death_days) if death_days else None,

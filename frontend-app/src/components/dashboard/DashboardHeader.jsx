@@ -49,7 +49,8 @@ export default function DashboardHeader({
     window.location.href = "/login";
   };
 
-  const clock = `${now.toLocaleDateString("en-IN", { day: "2-digit", month: "short" })} · ${now.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}`;
+  const clockDate = `${String(now.getDate()).padStart(2, "0")}/${String(now.getMonth() + 1).padStart(2, "0")}/${now.getFullYear()}`;
+  const clock = `${clockDate} · ${now.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}`;
 
   return (
     <header className="relative z-40 shrink-0">

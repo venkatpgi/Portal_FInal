@@ -110,6 +110,11 @@ export function ChipMultiSelect({ label, options, value = [], onChange, fieldNum
    at build time since the class names would otherwise be built with a
    template literal). Any accent color not in this table falls back to a
    neutral slate tint rather than breaking. */
+const COMPLETION_ACCENT = {
+  complete: { bar: "#22c55e", chipBg: "#f0fdf4", chipText: "#16a34a" },
+  incomplete: { bar: "#ef4444", chipBg: "#fef2f2", chipText: "#dc2626" },
+};
+
 const ACCENT_CHIP_MAP = {
   "bg-violet-500":  { bar: "#8b5cf6", chipBg: "#f5f3ff", chipText: "#7c3aed" },
   "bg-purple-500":  { bar: "#a855f7", chipBg: "#faf5ff", chipText: "#9333ea" },
@@ -139,7 +144,19 @@ function accentToChip(accentColor = "bg-slate-400") {
  * Stays fully controlled by the parent's existing `openSection` state
  * (pass `open` + `onToggle`, exactly like before).
  */
-export function CollapsibleCard({ code, title, icon, accentColor = "bg-sky-500", summary, statusClass, open, onToggle, headerAction, children }) {
+export function CollapsibleCard({
+  code,
+  title,
+  icon,
+  accentColor = "bg-sky-500",
+  summary,
+  statusClass,
+  completionTone,
+  open,
+  onToggle,
+  headerAction,
+  children,
+}) {
   const statusColorMap = {
     "status-yes": "fh-badge-yes",
     yes: "fh-badge-yes",
@@ -149,8 +166,13 @@ export function CollapsibleCard({ code, title, icon, accentColor = "bg-sky-500",
     empty: "fh-badge-empty",
     "status-warning": "fh-badge-empty",
   };
-  const badgeClass = statusColorMap[statusClass] || "fh-badge-empty";
-  const { chipBg, chipText, bar } = accentToChip(accentColor);
+  const badgeClass = completionTone === "complete"
+    ? "fh-badge-yes"
+    : completionTone === "incomplete"
+      ? "fh-badge-incomplete"
+      : (statusColorMap[statusClass] || "fh-badge-empty");
+  const toneChip = completionTone && COMPLETION_ACCENT[completionTone];
+  const { chipBg, chipText, bar } = toneChip || accentToChip(accentColor);
 
   return (
     <div className={`fh-card${open ? " is-open" : ""}`}>

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useParams, useLocation, useNavigate } from "react-router-dom";
 import api from "./api/axios";
 import "./styles/FormA.css";
+import "./styles/FormC1.css";
 import "./styles/FormD.css";
 import SegmentedToggle from "./components/SegmentedToggle";
 import { usePatient } from "./context/PatientContext";
@@ -246,7 +247,7 @@ function withCrfSubnum(label) {
 }
 
 /* ── Status-aware field wrapper ── */
-function FieldWrap({ name, formData, touched, children, label, required }) {
+function FieldWrap({ name, formData, touched, children, label, required, className = "" }) {
   const result = touched[name] ? validateField(name, formData[name], formData) : null;
   const level  = result?.level;
   let wrapClass = "fv-wrap";
@@ -254,18 +255,24 @@ function FieldWrap({ name, formData, touched, children, label, required }) {
   if (level === "warn")  wrapClass += " fv-warn";
   if (level === "error") wrapClass += " fv-error";
 
+  const toggleError = level === "error";
+  const kids = React.Children.map(children, (child) => {
+    if (!React.isValidElement(child) || child.type !== SegmentedToggle) return child;
+    return React.cloneElement(child, { error: toggleError || child.props.error });
+  });
+
   return (
-    <div className={`form-group ${wrapClass}`}>
+    <div className={`form-group ${wrapClass}${className ? ` ${className}` : ""}`}>
       {label && (
         <label>
-          {withCrfSubnum(label)}
+          {typeof label === "string" ? withCrfSubnum(label) : label}
           {required && <span className="required"> *</span>}
           {level === "ok"    && <CheckCircle   size={12} className="fv-icon fv-icon-ok"   />}
           {level === "warn"  && <AlertTriangle size={12} className="fv-icon fv-icon-warn" />}
           {level === "error" && <XCircle       size={12} className="fv-icon fv-icon-err"  />}
         </label>
       )}
-      {children}
+      {kids}
       {result?.msg && (
         <div className={`fv-msg fv-msg-${level}`}>{result.msg}</div>
       )}
@@ -1089,7 +1096,7 @@ export default function FormD() {
       )}
 
       <form
-        className="screening-form"
+        className="screening-form form-d-page"
         onSubmit={handleSubmit}
       >
         <fieldset>
@@ -1156,8 +1163,20 @@ export default function FormD() {
                 </div>
 
                 <div className="form-grid-2">
-                  <div className="form-group">
-                    <label>5. Is Gestational Age &gt; 2 weeks different by NBS?{isRequired("ga_method") && <span className="required"> *</span>} <FieldLogicBadge type="conditional" title="Yes reveals editable NBS weeks/days; No keeps postnatal day 1 GA" /></label>
+                  <FieldWrap
+                    name="ga_method"
+                    className="fd-field-span-2"
+                    formData={formData}
+                    touched={touched}
+                    required={isRequired("ga_method")}
+                    label={(
+                      <>
+                        5. Is Gestational Age &gt; 2 weeks different by NBS?
+                        {" "}
+                        <FieldLogicBadge type="conditional" title="Yes reveals editable NBS weeks/days; No keeps postnatal day 1 GA" />
+                      </>
+                    )}
+                  >
                     <SegmentedToggle
                       name="ga_method"
                       value={formData.ga_method === "NBS" ? "Yes" : formData.ga_method ? "No" : ""}
@@ -1186,7 +1205,8 @@ export default function FormD() {
                           sga_centile: carried.sga_centile,
                         }));
                       }}
-                      disabled={!isFieldEditable}/>
+                      disabled={!isFieldEditable}
+                    />
                     {formData.ga_method && formData.ga_method !== "NBS" && (
                       <div className="form-grid-2 ga-weeks-days-row" style={{ marginTop: 8 }}>
                         <div className="form-group">
@@ -1250,7 +1270,9 @@ export default function FormD() {
                         })()}
                       </>
                     )}
-                  </div>
+                  </FieldWrap>
+                </div>
+                <div className="form-grid-2">
                   <div className="form-group">
                     <label>6. Gender <span className="field-note">(from Form B)</span></label>
                     <input value={formData.gender || ""} readOnly className="readonly-input" placeholder="Auto-filled" />
@@ -1768,7 +1790,7 @@ export default function FormD() {
                     </div>
                     <div className="form-grid-2" style={{ marginTop:12 }}>
                       <FieldWrap name="caffeine_date"
-                    formData={formData} touched={touched} label="16 (d) Date of Administration (DD/MM/YY)" required={isRequired("caffeine_date")}>
+                    formData={formData} touched={touched} label="16 (d) Date of Administration (DD/MM/YYYY)" required={isRequired("caffeine_date")}>
                         <DatePicker
                           selected={formData.caffeine_date ? parseDateOnly(formData.caffeine_date) : null}
                           onChange={date => {
@@ -1777,7 +1799,7 @@ export default function FormD() {
                           }}
                           minDate={dobOnwardMinDate(formData.date_of_birth)}
                           maxDate={dobOnwardMaxDate()}
-                          dateFormat="dd-MM-yyyy"
+                          dateFormat="dd/MM/yyyy"
                           placeholderText={formData.date_of_birth ? "Select date" : "Date of birth required"}
                           disabled={!formData.date_of_birth}
                           readOnly={!isFieldEditable || !formData.date_of_birth} />
@@ -1911,7 +1933,7 @@ export default function FormD() {
                 </div>
                 <div className="form-grid-2">
                   <FieldWrap name="date"
-                    formData={formData} touched={touched} label="Date (DD/MM/YY)" required={isRequired("date")}>
+                    formData={formData} touched={touched} label="Date (DD/MM/YYYY)" required={isRequired("date")}>
                     <DatePicker
                       selected={formData.date ? parseDateOnly(formData.date) : null}
                       onChange={date => {
@@ -1920,7 +1942,7 @@ export default function FormD() {
                       }}
                       minDate={dobOnwardMinDate(formData.date_of_birth)}
                       maxDate={dobOnwardMaxDate()}
-                      dateFormat="dd-MM-yyyy"
+                      dateFormat="dd/MM/yyyy"
                       placeholderText={formData.date_of_birth ? "Select date" : "Date of birth required"}
                       disabled={!formData.date_of_birth}
                       readOnly={!isFieldEditable || !formData.date_of_birth} />

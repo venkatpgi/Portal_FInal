@@ -2132,7 +2132,7 @@ export default function FormC() {
                             touchField("mgso4_date");
                             setErrors(p => ({ ...p, mgso4_date: validateField("mgso4_date", day, formData) }));
                           }}
-                          dateFormat="dd-MM-yyyy" placeholderText="DD-MM-YYYY"
+                          dateFormat="dd/MM/yyyy" placeholderText="dd/MM/yyyy"
                           className={E("mgso4_date")?"input-error":""}
                           readOnly={!isFieldEditable}/>
                         <FieldError msg={E("mgso4_date")}/>

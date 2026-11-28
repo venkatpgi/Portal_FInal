@@ -13,10 +13,10 @@ test("naive ISO timestamps from the API are treated as UTC", () => {
 
 test("audit timestamps are shown in IST", () => {
   expect(formatAuditDateTime("2026-09-26T04:26:17Z")).toMatch(
-    /26 Sept? 2026.*09:56 IST/,
+    /26\/09\/2026.*09:56 IST/,
   );
   expect(formatAuditClock("2026-09-26T04:26:17Z")).toBe("09:56 IST");
-  expect(formatAuditDay("2026-09-26T04:26:17Z")).toMatch(/Sat.*26 Sept? 2026/);
+  expect(formatAuditDay("2026-09-26T04:26:17Z")).toMatch(/Sat.*26\/09\/2026/);
 });
 
 test("DMS day-1 slots before birth are floored at time of birth", () => {

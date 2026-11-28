@@ -256,7 +256,9 @@ Below the babies, **Follow-up coming up**: Form I checkpoints within 14 days
 ## Follow-up due (PI 2026-11-17)
 
 `backend/followup_due.py`. Form I is due at 36, 40 and 44 weeks PMA; the
-checkpoint date is DOB + (weeks × 7 − Form B gestation in days) and the
+checkpoint date is DOB + (weeks × 7 − GA-at-birth in days) — randomization
+GA when saved (`gestation_rand_*`), else screening; Form D NBS when it
+differs from that baseline by more than 14 days (`gestation_at_birth.py`) — and the
 allowed **window is the date ± 2 days**. A checkpoint is done when Form I has
 the method of encounter, a death at that checkpoint, or a reason for loss to
 follow-up; a death on or before it (Form H, Helper 5 or Form I) or "Consent
@@ -402,7 +404,7 @@ unlocks, data queries and emails were audited.
 | **Site code** | PGIMER 01, GMCH 02, IOG 03, AFMC 04, GMCH-A 05, AMC 06 (`main.CANONICAL_SITE_ID_MAP`). |
 | **DOB / Day 1** | NICU Day 1 = date of birth. Day N = DOB + (N − 1). Form E also stores a nurse-entered "Day 1 Date" (`nicu_admission.day1_date`), which should equal DOB. |
 | **NICU working day** | The current NICU day, where **before 08:00 counts as the previous day** (`frontend utils/datetime.nicuDayNumberFromDay1`, `backend form_completion.nicu_day_today`). Clinical time is **IST** (`backend clinical_time.py`); the server clock is UTC. |
-| **PMA checkpoint** | Date the baby reaches 36+0 / 40+0 / 44+0 weeks PMA = DOB + (weeks×7 − GA-at-birth days) (`main._pma_target_date`). |
+| **PMA checkpoint** | Date the baby reaches 36+0 / 40+0 / 44+0 weeks PMA = DOB + (weeks×7 − GA-at-birth days) (`main._pma_target_date`). **GA-at-birth** = randomization GA on Form B when present, else screening GA; use Form D NBS only when \|NBS − baseline\| > 14 days (`gestation_at_birth.py`, web `utils/gestation.js`, mobile `form_f_logic.dart`). |
 | **DMS** | Daily Monitoring Sheet (`minimal_monitoring_day_logs`), the bedside scratchpad — was "Helper 1". |
 | **Helper 2 / 3 / 4 / 5** | Resp-CV-Neuro daily log / FiO₂ AUC / Infect-GI-Hema daily log / Metab-Renal-Vasc-Eye daily log. **Some backend names still use older numbering** — e.g. `mml_helper5_autofill.py` is Helper 5 today; always check the route, not the name. |
 | **Suggestion** | A value the system proposes from other forms. Either fills a blank field (Form H / Form I prefill) or waits for an **Apply** click (BPD, NEC stage, Form L composites, Form G item 18). Never overwrites a saved answer except via an explicit "Force refill". |

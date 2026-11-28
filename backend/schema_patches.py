@@ -1305,6 +1305,10 @@ BIRTH_LOG_GA_LOG_MISSING_PATCHES = [
 
 # 2026-09-26 — strict "complete" flag behind the Forms A–E green tick. Name
 # must end in _PATCHES (auto-discovered by apply_schema_patches()).
+FOLLOWUP_BOOKING_NICU_PATCHES = [
+    "ALTER TABLE followup_bookings ADD COLUMN IF NOT EXISTS nicu_status VARCHAR",
+]
+
 FORM_IS_COMPLETE_PATCHES = [
     "ALTER TABLE screenings ADD COLUMN IF NOT EXISTS is_complete BOOLEAN",
     "ALTER TABLE birth_resuscitation ADD COLUMN IF NOT EXISTS is_complete BOOLEAN",

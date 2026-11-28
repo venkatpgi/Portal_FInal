@@ -1,11 +1,11 @@
 /**
- * Effective gestational age for forms AFTER Form D.
+ * Effective gestational age at birth for PMA, follow-up, and forms after Form B.
  *
- * Rules:
- * - Form B stores the screening/birth GA (also returned as original_gestation_*).
- * - If Form D NBS differs from that by more than 2 weeks (>14 days),
- *   downstream forms must use the NBS GA.
- * - Form B itself must keep showing/saving original Form B GA.
+ * Rules (lockstep with backend gestation_at_birth.py):
+ * - Baseline = Form B gestation at randomization (gestation_rand_*) when saved,
+ *   else screening GA (original_gestation_* / gestation_weeks on record).
+ * - If Form D NBS differs from that baseline by more than 14 days, use NBS GA.
+ * - Form B UI must bind to original_* only — not this helper.
  *
  * @param {object} birth  GET /birth-resuscitation/{id} payload
  * @param {object|null} formD  GET /postnatal-day1/{id} payload, or null
@@ -19,19 +19,25 @@ export function totalGestationDays(weeks, days) {
 }
 
 export function resolveEffectiveGestation(birth = {}, formD = null) {
-  const originalWeeks =
+  const screeningWeeks =
     birth?.original_gestation_weeks != null
       ? birth.original_gestation_weeks
       : (birth?.gestation_weeks ?? null);
-  const originalDays =
+  const screeningDays =
     birth?.original_gestation_weeks != null
       ? (birth.original_gestation_days ?? 0)
       : (birth?.gestation_days ?? 0);
 
+  const hasRand =
+    birth?.gestation_rand_weeks != null && birth.gestation_rand_weeks !== "";
+  const baselineWeeks = hasRand ? birth.gestation_rand_weeks : screeningWeeks;
+  const baselineDays = hasRand ? (birth.gestation_rand_days ?? 0) : screeningDays;
+  const baselineSource = hasRand ? "Form B randomization" : "Form B screening";
+
   if (formD?.ga_method === "NBS") {
-    const originalTotal = totalGestationDays(originalWeeks, originalDays);
+    const baselineTotal = totalGestationDays(baselineWeeks, baselineDays);
     const nbsTotal = totalGestationDays(formD.gestation_weeks, formD.gestation_days);
-    if (nbsTotal !== null && (originalTotal === null || Math.abs(nbsTotal - originalTotal) > 14)) {
+    if (nbsTotal !== null && (baselineTotal === null || Math.abs(nbsTotal - baselineTotal) > 14)) {
       return {
         weeks: formD.gestation_weeks,
         days: formD.gestation_days ?? 0,
@@ -41,8 +47,6 @@ export function resolveEffectiveGestation(birth = {}, formD = null) {
     }
   }
 
-  // Birth endpoint may already overlay NBS onto gestation_weeks when Form D
-  // was not fetched by the caller.
   if (!formD && birth?.gestation_source === "Form D NBS") {
     return {
       weeks: birth.gestation_weeks ?? null,
@@ -52,10 +56,24 @@ export function resolveEffectiveGestation(birth = {}, formD = null) {
     };
   }
 
+  if (
+    !formD &&
+    birth?.gestation_source &&
+    String(birth.gestation_source).includes("randomization") &&
+    birth.gestation_weeks != null
+  ) {
+    return {
+      weeks: birth.gestation_weeks,
+      days: birth.gestation_days ?? 0,
+      source: birth.gestation_source,
+      usedNbs: false,
+    };
+  }
+
   return {
-    weeks: originalWeeks,
-    days: originalDays,
-    source: "Form B",
+    weeks: baselineWeeks,
+    days: baselineDays,
+    source: baselineSource,
     usedNbs: false,
   };
 }

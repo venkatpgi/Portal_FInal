@@ -1,6 +1,6 @@
 /** Compare audit old/new snapshots so reviewers can see what actually changed. */
 
-import { formatAuditDateTime, formatAuditDay, parseApiUtcDate } from "./datetime";
+import { formatAuditDateTime, formatAuditDay, formatDateToDDMMYYYY, parseApiUtcDate } from "./datetime";
 
 export const AUDIT_NOISE_KEYS = new Set([
   "id",
@@ -220,15 +220,8 @@ function looksLikeReading(row) {
 }
 
 function formatDay(ymd) {
-  if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return ymd || "";
-  const [y, m, d] = ymd.split("-").map(Number);
-  const local = new Date(y, m - 1, d);
-  if (Number.isNaN(local.getTime())) return ymd;
-  return local.toLocaleDateString("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+  if (!ymd) return "";
+  return formatDateToDDMMYYYY(String(ymd).slice(0, 10)) || ymd;
 }
 
 function formatReadingRow(row) {
@@ -310,15 +303,8 @@ export function formatAuditValue(value) {
     if (formatted) return formatted;
   }
   if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
-    const [y, m, d] = str.split("-").map(Number);
-    const local = new Date(y, m - 1, d);
-    if (!Number.isNaN(local.getTime())) {
-      return local.toLocaleDateString("en-GB", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-      });
-    }
+    const formatted = formatDateToDDMMYYYY(str);
+    if (formatted) return formatted;
   }
   return str;
 }
