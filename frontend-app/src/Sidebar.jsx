@@ -60,7 +60,7 @@ const SECTIONS = [
     key: 'helpers',
     title: 'Monitoring Logs',
     items: [
-      { id: 'minimal_monitoring',   label: 'Daily Monitoring Sheet (DMS)', sub: 'Minimal Monitoring',  path: '/minimal-monitoring',      Icon: Activity   },
+      { id: 'minimal_monitoring',   label: 'Helper 1', sub: 'Daily Monitoring Sheet (DMS)', path: '/minimal-monitoring',      Icon: Activity   },
       { id: 'vs6_1',                label: 'Helper 2', sub: 'Resp / CV / Neuro',   path: '/vs6-1',                   Icon: HeartPulse },
       { id: 'fio2_auc',             label: 'Helper 3', sub: 'FiO₂ Logging',        path: '/fio2-auc',                Icon: FileHeart  },
       { id: 'infect_gi_hema',       label: 'Helper 4', sub: 'Infect / GI / Hema',  path: '/infect-gi-hema-log',      Icon: Microscope },
@@ -74,7 +74,7 @@ const SECTIONS = [
       { id: 'form_f', label: 'Form F', sub: 'Cranial Ultrasonography', path: '/form-f', Icon: Activity    },
       { id: 'form_g', label: 'Form G', sub: 'ROP Screening Record',    path: '/form-g', Icon: Eye         },
       { id: 'form_h', label: 'Form H', sub: 'Neonatal Morbidities',    path: '/form-h', Icon: Stethoscope },
-      { id: 'form_h12', label: 'Form H12', sub: 'Hospital Course',    path: '/form-h12', Icon: ClipboardList },
+      { id: 'form_h12', label: 'Hospital Course', sub: '', path: '/form-h12', Icon: ClipboardList },
     ],
   },
   {
@@ -680,7 +680,9 @@ export default function Sidebar({ currentForm }) {
                         guardedNavigate(e, path);
                       }}
                       className={({ isActive }) =>
-                        `sidebar-item ${stateClass}${isActive && !locked ? ' nav-active' : ''}`
+                        `sidebar-item ${stateClass}${
+                          form.id === 'minimal_monitoring' ? ' sidebar-item--dms' : ''
+                        }${isActive && !locked ? ' nav-active' : ''}`
                       }
                     >
                       {isCurrent && !locked && <div className="item-accent" />}
@@ -689,13 +691,25 @@ export default function Sidebar({ currentForm }) {
                          completed ? <Check size={12} strokeWidth={3}   /> :
                                      <Icon  size={12} strokeWidth={2}   />}
                       </div>
-                      <div className="item-text">
-                        <span className="item-label">{form.label}</span>
-                        <span className="item-sub">
-                          {form.id === 'minimal_monitoring' && enrollmentId && dmsToday
-                            ? `Today (${dmsToday.label}): ${dmsToday.state === 'logged' ? 'logged' : 'not yet logged'}`
-                            : form.sub}
-                        </span>
+                      <div className={`item-text${form.id === 'minimal_monitoring' ? ' item-text--dms' : ''}`}>
+                        {form.id === 'minimal_monitoring' ? (
+                          <>
+                            <span className="item-label">Helper 1</span>
+                            <span className="item-sub">Daily Monitoring Sheet (DMS)</span>
+                            {enrollmentId && dmsToday ? (
+                              <span className="item-sub">
+                                {`Today (${dmsToday.label}): ${
+                                  dmsToday.state === 'logged' ? 'logged' : 'not yet logged'
+                                }`}
+                              </span>
+                            ) : null}
+                          </>
+                        ) : (
+                          <>
+                            <span className="item-label">{form.label}</span>
+                            {form.sub ? <span className="item-sub">{form.sub}</span> : null}
+                          </>
+                        )}
                       </div>
                       <div className="item-right">
                         {completed ? (

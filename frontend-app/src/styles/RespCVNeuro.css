@@ -2823,11 +2823,15 @@
   }
 }
 /* Helper day header: day of life from date + time of birth (PI 2026-11-03) */
-.rcn-dol-note {
-  margin: 4px 0 6px;
+.rcn-dol-note-block .rcn-dol-note {
+  margin: 4px 0 0;
   font-size: 13px;
   font-weight: 700;
   color: #065F46;
+}
+.rcn-dol-note-block .rcn-pma-note {
+  margin: 2px 0 6px;
+  font-weight: 600;
 }
 
 /* Plausible-range warning under a number (value_ranges.py, PI 2026-11-11) */

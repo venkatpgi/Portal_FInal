@@ -12,6 +12,34 @@ from sqlalchemy.orm import Session
 from mml_resp_a_autofill import parse_resp_a_entries
 
 
+def _normalize_hhmm(value: Any) -> str:
+    s = str(value or "").strip()
+    m = re.match(r"^(\d{1,2}):(\d{2})", s)
+    if not m:
+        return ""
+    h, mi = int(m.group(1)), int(m.group(2))
+    if h < 0 or h > 23 or mi < 0 or mi > 59:
+        return ""
+    return f"{h:02d}:{mi:02d}"
+
+
+def _add_hours_hhmm(hhmm: str, hours: int) -> str:
+    base = _normalize_hhmm(hhmm)
+    if not base:
+        return ""
+    h, mi = (int(base[:2]), int(base[3:5]))
+    total = (h * 60 + mi + hours * 60) % (24 * 60)
+    return f"{total // 60:02d}:{total % 60:02d}"
+
+
+def default_fio2_start_times(nicu_day: int, birth_time: Any) -> Tuple[str, str]:
+    del nicu_day  # same TOB clock each Helper calendar day
+    tob = _normalize_hhmm(birth_time)
+    if tob:
+        return tob, _add_hours_hhmm(tob, 12)
+    return "00:00", "12:00"
+
+
 def _hhmm_to_minutes(hhmm: str) -> Optional[int]:
     m = re.match(r"^(\d{1,2}):(\d{2})$", str(hhmm or "").strip())
     if not m:
@@ -179,19 +207,30 @@ def merge_dms_fio2_logs(
     nicu_day: int,
     w1: List[Dict[str, Any]],
     w2: List[Dict[str, Any]],
+    birth_time: Any = None,
 ) -> List[Dict[str, Any]]:
     logs = [dict(x) for x in (existing_logs or []) if isinstance(x, dict)]
     index = {(int(l.get("day") or 0), str(l.get("block") or "")): i for i, l in enumerate(logs)}
+
+    s1, s2 = default_fio2_start_times(nicu_day, birth_time)
 
     def apply(block: str, rows: List[Dict[str, Any]]) -> None:
         if not rows:
             return
         key = (nicu_day, block)
+        start_default = s1 if block == "0-12h" else s2
         if key not in index:
-            logs.append({"day": nicu_day, "block": block, "start_time": "", "entries": rows})
+            logs.append({
+                "day": nicu_day,
+                "block": block,
+                "start_time": start_default,
+                "entries": rows,
+            })
             index[key] = len(logs) - 1
             return
         cur = logs[index[key]]
+        if not str(cur.get("start_time") or "").strip() and start_default:
+            cur["start_time"] = start_default
         entries = list(cur.get("entries") or [])
         if _window_nurse_edited(entries):
             return
@@ -254,4 +293,7 @@ def sync_fio2_auc_from_minimal_monitoring(
         record = FiO2AUC(enrollment_id=enrollment_id, fio2_logs=[])
         db.add(record)
 
-    record.fio2_logs = merge_dms_fio2_logs(record.fio2_logs, nicu_day, w1, w2)
+    tob = birth.time_of_birth if birth else None
+    record.fio2_logs = merge_dms_fio2_logs(
+        record.fio2_logs, nicu_day, w1, w2, birth_time=tob
+    )

@@ -11,7 +11,7 @@ helpers (and, separately, Form H — chapter 04).
 | NICU day | Day 1 = date of birth; Day N = DOB + (N − 1) | `mml_resp_a_autofill.calendar_date_for_nicu_day_from_birth` |
 | Working day | before **08:00 IST** = previous day | `clinical_time.py`, `form_completion.nicu_day_today`, frontend `nicuDayNumberFromDay1` |
 | DMS sheet date | new readings: today; or **yesterday until 08:00**. Earlier sheets, from the date of birth to the end of stay, open for **corrections only** (edit or remove a saved reading; a save that adds one is refused, 422) until any of that day's Helper 2 / 4 / 5 days is locked (then view only, 403; an active Override & Unlock reopens it) (PI 2026-11-03) | `main._mml_sheet_date`, `dms_sheets.py` (`GET /minimal-monitoring/{id}/sheet-dates`: open / correction / closed + reason) |
-| Day of life | from Form B date **and time** of birth: birth to < 24 h = Day 1 of life. Display only: the DMS shows it under the sheet date with a divider row in the hourly tables where it changes; Helpers 2, 4, 5 show it under "Day N" for that 08:00-to-08:00 day (Day 1 from birth). Helper day numbers and DMS dates are unchanged (PI 2026-11-03) | `utils/dayOfLife.js`, `components/helper/DayOfLifeNote.jsx` |
+| Day of life | from Form B date **and time** of birth: birth to < 24 h = Day 1 of life. Display only: the DMS shows it under the sheet date with a divider row in the hourly tables where it changes; Helpers 2–5 show DOL and **PMA** (effective GA at birth + DOL, Form F formula) under the active Helper day via `DayOfLifeNote` (PI 2026-11-03) | `utils/dayOfLife.js`, `utils/pma.js`, `components/helper/DayOfLifeNote.jsx` |
 | Helper "today" | the working day; future days are not editable; past days stay editable until someone presses Lock (any site staff, day 100% filled) | helper pages (`useNicuWorkingDay`) |
 | End-of-stay lock | DMS and Helpers 2, 4, 5 take **nothing after the end of stay**: the earliest of the Form H discharge date and the first Helper 5 "did not survive" day (PI 2026-10-31). That day itself stays open. Enforced on the server (422), so an old tablet app cannot get round it; helper pages and the DMS go read-only. `GET /birth-resuscitation/{id}` returns the end as `discharge_date`, plus `died`. Form H outcome Died with no date locks nothing | `stay_end.py`, `get_birth_resuscitation`, helper `setDischargeDay`, DMS `stayClosed` |
 
@@ -84,7 +84,8 @@ database row may show blank while the page shows a value.
 - **Helper 2** (`main._overlay_resp_cv_from_mml`, module `mml_resp_a_autofill.py`):
   - 5.2.A → support modes (union of the day), respiratory support = Yes,
     endotracheal intubation = Yes if any invasive mode (SIMV/AC/PSV/HFOV),
-    max FiO₂, max MAP / CPAP (both when both used).
+    max FiO₂, max MAP / CPAP (both when both used),
+    supplemental O₂ >21% = Yes when any 5.2.A or hourly max FiO₂ > 21%.
     **DMS wins** unless the field's "Not Recorded / Not Done" status is set.
   - 5.2.B → pH / PaO₂ / PaCO₂ low–high; 5.2.C → apnea / desaturation /
     severe desaturation totals.
@@ -113,11 +114,12 @@ database row may show blank while the page shows a value.
     own Yes/No stays; the DMS only clears a Yes it set **in this page session**
     (the marker isn't saved — see PR #49 comment).
 - **Helper 5** `applyGlucoseAutofill` mirrors the server overlay on the page.
-- **FiO₂ AUC**: "Prefill from DMS" per day converts hourly 5.2.A FiO₂
-  (`resp_a_hourly`) when present, else legacy 5.2.A time ranges, into (FiO₂,
-  hours) rows split at the 12-h boundary
-  (`utils/mmlRespASync.buildFio2AucRowsFromMmlPayload`); fills empty windows
-  only. Empty hours are skipped — no assumed room air.
+- **FiO₂ AUC**: DMS hourly `resp_a_hourly` (else 5.2.A time ranges) → Helper 3
+  (FiO₂, hours) at the 12 h boundary (`mmlRespASync.buildFio2AucRowsFromMmlPayload`).
+  Fill-if-blank only. Window **start times** (each Helper day): Form B **TOB** and
+  TOB+12 h when still blank; `00:00` / `12:00` only if TOB missing (`fio2StartTimes.js`).
+  Auto on Helper 3 load, after DMS save (`portal-mml-saved` / write-through), and
+  via **Prefill from DMS**. No assumed room air for empty hours.
 
 ### (c) Write-through on DMS save — actually saved into the helper
 - `main._sync_helper3_transfusions_from_minimal_monitoring`: after a DMS save,

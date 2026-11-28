@@ -30,6 +30,7 @@ import { apiDetailMessage, expectedUpdatedAtConfig, isStaleWrite, STALE_WRITE_ME
 import { BLANK_HELPER_DAY_CLIENT_MESSAGE, isBlankHelperDay, isBlankHelperDayRefusal } from "./utils/blankHelperDay";
 import { helperDayDisplayStatus, helperDaySaveStatus } from "./utils/helperDayStatus";
 import { useDefaultToWorkingNicuDay, useNicuWorkingDay } from "./hooks/useNicuWorkingDay";
+import { helper4DayHasResultAwaited } from "./utils/helperAwaitedLock";
 import { isOversightUser, isReadOnlyUser } from "./utils/roles";
 import {
   ArrowLeft, ArrowRight, Save, ChevronDown,
@@ -843,6 +844,8 @@ export default function InfectGIHemaLog() {
   // Day 1 date — Form B date_of_birth only (read-only in UI).
   const [day1Date, setDay1Date] = useState("");
   const [birthTime, setBirthTime] = useState("");
+  const [gaWeeks, setGaWeeks] = useState(null);
+  const [gaDays, setGaDays] = useState(0);
   const [completedDays, setCompletedDays] = useState([]);
   const [dayStatuses, setDayStatuses]     = useState({});
   const [dayMeta, setDayMeta]             = useState({});
@@ -1351,7 +1354,10 @@ export default function InfectGIHemaLog() {
   // check here canSubmit was permanently false during any override —
   // the footer always fell to "Save Correction" and the day could never
   // be re-locked. Allow re-locking while the override window is open.
-  const canSubmit = completionPct === 100 && (!isSubmitted || isOverrideActiveDay);
+  const lockBlockedByAwaited = helper4DayHasResultAwaited(infData, hemaData);
+  const canSubmit = completionPct === 100
+    && (!isSubmitted || isOverrideActiveDay)
+    && !lockBlockedByAwaited;
 
   /* ── Setters ── */
   const setInf  = (k, v) => isFieldEditable && setInfData(p => ({ ...p, [k]: v }));
@@ -1419,6 +1425,8 @@ export default function InfectGIHemaLog() {
         } catch (_) {}
 
         const ga = formatGestation(gestWeeks, gestDays);
+        setGaWeeks(gestWeeks ?? null);
+        setGaDays(gestDays ?? 0);
 
         const dob = normalizeHelperDob(b.date_of_birth);
         const dischDay = nicuDayForCalendarYmd(dob, b.discharge_date);
@@ -1774,6 +1782,12 @@ export default function InfectGIHemaLog() {
 
   /* ── Submit ── */
   const handleSubmit = async () => {
+    if (lockBlockedByAwaited) {
+      setMessage('Cannot lock — replace every "Result Awaited" with a real value first');
+      setTimeout(() => setMessage(""), 5000);
+      setShowModal(false);
+      return;
+    }
     setSubmitting(true);
     try {
       // Always save fresh state before locking — `isSaved` only means "this
@@ -2233,7 +2247,7 @@ export default function InfectGIHemaLog() {
                 </span>
               )}
             </h2>
-            <DayOfLifeNote dob={day1Date} tob={birthTime} day={activeDay} />
+            <DayOfLifeNote dob={day1Date} tob={birthTime} day={activeDay} gaWeeks={gaWeeks} gaDays={gaDays} />
             <div className="rcn-summary-meta">
               <Clock size={13} />
               <span>{isSaved ? "Completed" : "Not yet started"}</span>
@@ -2323,6 +2337,15 @@ export default function InfectGIHemaLog() {
                   <span>Fill all fields to unlock the Submit button and lock this day's data</span>
                 </div>
                 <span className="rcn-status-banner-badge">{totalFields - totalAnswered} remaining</span>
+              </div>
+            )}
+            {isSaved && !isSubmitted && completionPct === 100 && lockBlockedByAwaited && (
+              <div className="rcn-status-banner rcn-status-banner--pending">
+                <AlertTriangle size={15} />
+                <div className="rcn-status-banner-text">
+                  <strong>Result still awaited</strong>
+                  <span>Replace every &quot;Result Awaited&quot; with an actual value before you can lock this day.</span>
+                </div>
               </div>
             )}
 

@@ -267,6 +267,21 @@
   text-overflow: ellipsis;
   line-height: 1.2;
 }
+.sidebar-item--dms {
+  align-items: flex-start;
+  min-height: auto;
+  padding-top: 7px;
+  padding-bottom: 7px;
+}
+.sidebar-item--dms .item-icon {
+  margin-top: 2px;
+}
+.item-text--dms .item-label,
+.item-text--dms .item-sub {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
 .sidebar-item.state-done .item-sub  { color: #86efac; }
 .sidebar-item.state-active .item-sub { color: #93c5fd; }
 

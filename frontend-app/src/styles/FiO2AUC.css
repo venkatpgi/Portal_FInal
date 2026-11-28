@@ -640,3 +640,15 @@
   .day-metrics-footer { grid-template-columns: 1fr; }
   .fio2-action-bar { padding: 10px 16px; }
 }
+
+/* Helper day DOL / PMA (DayOfLifeNote) */
+.rcn-dol-note-block .rcn-dol-note {
+  margin: 4px 0 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: #065F46;
+}
+.rcn-dol-note-block .rcn-pma-note {
+  margin: 2px 0 10px;
+  font-weight: 600;
+}

@@ -6206,12 +6206,14 @@ const peripheralStatus= getPeripheralStatus();
          <div className="form-header-title-area">
            <div className="form-breadcrumb">
              <Home size={12}/>
-             {hospitalCourseOnly ? "FORM H · H12 HOSPITAL COURSE" : "FORM H"}
+             {hospitalCourseOnly ? "Hospital Course" : "FORM H"}
            </div>
            <h2 className="form-main-title fh-page-title">
              <span className="fh-page-title-icon"><activeCategoryMeta.Icon size={20} /></span>
-             {activeCategoryMeta.code && <span className="fh-page-title-badge">{activeCategoryMeta.code}</span>}
-             {hospitalCourseOnly ? "HOSPITAL COURSE" : activeCategoryMeta.label.toUpperCase()}
+             {activeCategoryMeta.code && !hospitalCourseOnly && (
+               <span className="fh-page-title-badge">{activeCategoryMeta.code}</span>
+             )}
+             {hospitalCourseOnly ? "Hospital Course" : activeCategoryMeta.label.toUpperCase()}
            </h2>
            <p className="form-main-subtitle">
              {hospitalCourseOnly

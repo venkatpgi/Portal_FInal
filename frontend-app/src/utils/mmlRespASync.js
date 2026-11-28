@@ -155,6 +155,7 @@ export function computeRespAAutofillFromMml(rows, fmtNum) {
 
   const fmt = (n) => (n == null ? null : fmtNum(n));
 
+  const allFio2 = [...fio2Vals];
   return {
     modesUnion,
     aggregateMode,
@@ -165,7 +166,22 @@ export function computeRespAAutofillFromMml(rows, fmtNum) {
     map_cpap: fmt(mapCpap),
     map_cpap_secondary: fmt(mapCpapSecondary),
     hasRows: rows.length > 0,
+    suggestSuppO2: mmlSuppO2GreaterThan21(allFio2),
   };
+}
+
+/** Helper 2 #7 — supplemental O₂ >21% when any DMS 5.2.A / hourly max FiO₂ > 21. */
+export function mmlSuppO2GreaterThan21(fio2Vals) {
+  if (!fio2Vals?.length) return false;
+  return Math.max(...fio2Vals) > 21;
+}
+
+export function mergeMmlRespHourlyFio2Vals(hourlyRows) {
+  const out = [];
+  for (const row of hourlyRows || []) {
+    pushNum(out, row?.max_fio2);
+  }
+  return out;
 }
 
 export function respNumericLooksMmlSourced(current, values) {

@@ -77,6 +77,12 @@ from concurrent_writes import (
     merge_mml_entries_json,
 )
 from mml_fio2_auc_sync import sync_fio2_auc_from_minimal_monitoring
+from helper_awaited_lock import (
+    infect_gi_hema_awaited_labels,
+    metab_renal_vasc_eye_awaited_labels,
+    refuse_lock_if_awaited,
+    resp_cv_neuro_awaited_labels,
+)
 from models import (
     Screening, BirthResuscitation, MaternalDetails, PostnatalDay1,
     NICUAdmission, NeonatalMorbidities, StudyOutcomes,
@@ -8256,6 +8262,8 @@ def submit_resp_cv_neuro_day(
     if not record:
         raise HTTPException(status_code=404, detail="Day record not found")
 
+    refuse_lock_if_awaited(resp_cv_neuro_awaited_labels(record))
+
     record.submission_status = "submitted"
     record.submitted_at      = data.submitted_at
     record.submitted_by      = data.submitted_by
@@ -8825,6 +8833,8 @@ def submit_infect_gi_hema_day(
     if not record:
         raise HTTPException(status_code=404, detail="Day record not found")
 
+    refuse_lock_if_awaited(infect_gi_hema_awaited_labels(record))
+
     record.submission_status = "submitted"
     record.submitted_at      = data.submitted_at
     record.submitted_by      = data.submitted_by
@@ -9135,6 +9145,7 @@ def submit_metab_renal_vasc_eye_day(
     ).first()
     if not record:
         raise HTTPException(status_code=404, detail="Day record not found")
+    refuse_lock_if_awaited(metab_renal_vasc_eye_awaited_labels(record))
     record.submission_status = "submitted"
     record.submitted_at      = data.submitted_at
     record.submitted_by      = data.submitted_by

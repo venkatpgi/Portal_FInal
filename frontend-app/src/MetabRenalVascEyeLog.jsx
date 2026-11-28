@@ -35,6 +35,7 @@ import { BLANK_HELPER_DAY_CLIENT_MESSAGE, isBlankHelperDay, isBlankHelperDayRefu
 import { helperLocationOptions, locationLabel, normalizeHelperLocations } from "./utils/helperLocation";
 import { helperDayDisplayStatus, helperDaySaveStatus } from "./utils/helperDayStatus";
 import { useDefaultToWorkingNicuDay, useNicuWorkingDay } from "./hooks/useNicuWorkingDay";
+import { helper5DayHasResultAwaited } from "./utils/helperAwaitedLock";
 import { isOversightUser, isReadOnlyUser } from "./utils/roles";
 import {
   ArrowLeft, ArrowRight, Save, ChevronDown,
@@ -731,6 +732,8 @@ export default function MetabRenalVascEyeLog() {
   // Day 1 date — Form B date_of_birth only (read-only in UI).
   const [day1Date, setDay1Date] = useState("");
   const [birthTime, setBirthTime] = useState("");
+  const [gaWeeks, setGaWeeks] = useState(null);
+  const [gaDays, setGaDays] = useState(0);
   const [completedDays, setCompletedDays] = useState([]);
   const [dayStatuses, setDayStatuses]     = useState({});
   const [dayMeta, setDayMeta]             = useState({});
@@ -1135,7 +1138,10 @@ export default function MetabRenalVascEyeLog() {
   }, [patientInfo.status, activeDay, dischargeDay, tailData.survived_the_day]);
   const laterDaysSaved = Object.keys(dayMeta).map(Number).filter(d => d > activeDay).sort((a, b) => a - b);
 
-  const canSubmit     = completionPct === 100 && (!isSubmitted || isOverrideActiveDay);
+  const lockBlockedByAwaited = helper5DayHasResultAwaited(metabData, renalData);
+  const canSubmit     = completionPct === 100
+    && (!isSubmitted || isOverrideActiveDay)
+    && !lockBlockedByAwaited;
 
   /* ── Setters ── */
   const setMetab = (k, v) => {
@@ -1453,6 +1459,8 @@ export default function MetabRenalVascEyeLog() {
         } catch (_) {}
 
         const ga = formatGestation(gestWeeks, gestDays);
+        setGaWeeks(gestWeeks ?? null);
+        setGaDays(gestDays ?? 0);
 
         const dob = normalizeHelperDob(b.date_of_birth);
         const dischDay = nicuDayForCalendarYmd(dob, b.discharge_date);
@@ -1910,6 +1918,12 @@ export default function MetabRenalVascEyeLog() {
 
   /* ── Submit ── */
   const handleSubmit = async () => {
+    if (lockBlockedByAwaited) {
+      setMessage('Cannot lock — replace every "Result Awaited" with a real value first');
+      setTimeout(() => setMessage(""), 5000);
+      setShowModal(false);
+      return;
+    }
     setSubmitting(true);
     try {
       // Always save fresh state before locking — `isSaved` only means "this
@@ -2369,7 +2383,7 @@ export default function MetabRenalVascEyeLog() {
                 </span>
               )}
             </h2>
-            <DayOfLifeNote dob={day1Date} tob={birthTime} day={activeDay} />
+            <DayOfLifeNote dob={day1Date} tob={birthTime} day={activeDay} gaWeeks={gaWeeks} gaDays={gaDays} />
             <div className="rcn-summary-meta">
               <Clock size={13}/>
               <span>{isSaved?"Completed":"Not yet started"}</span>
@@ -2448,6 +2462,15 @@ export default function MetabRenalVascEyeLog() {
                 <div className="rcn-status-banner-text">
                   <strong>Day {activeDay} Submitted &amp; Locked</strong>
                   <span>Submitted by {submittedBy||"Site User"}{submittedAt?` · ${new Date(submittedAt).toLocaleString("en-GB",{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"})}`:""}</span>
+                </div>
+              </div>
+            )}
+            {isSaved && !isSubmitted && completionPct === 100 && lockBlockedByAwaited && (
+              <div className="rcn-status-banner rcn-status-banner--pending">
+                <AlertTriangle size={15} />
+                <div className="rcn-status-banner-text">
+                  <strong>Result still awaited</strong>
+                  <span>Replace every &quot;Result Awaited&quot; with an actual value before you can lock this day.</span>
                 </div>
               </div>
             )}

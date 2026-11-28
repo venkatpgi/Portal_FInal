@@ -197,7 +197,7 @@ def compute_resp_a_autofill(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
     elif aggregate == "MAP":
         map_cpap = max_map
 
-    return {
+    out = {
         "has_rows": len(rows) > 0,
         "modes_union": modes_union,
         "aggregate_mode": aggregate,
@@ -205,6 +205,9 @@ def compute_resp_a_autofill(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
         "map_cpap": _fmt_num(map_cpap),
         "map_cpap_secondary": _fmt_num(map_cpap_secondary),
     }
+    if max_fio2 is not None and max_fio2 > 21:
+        out["supp_o2"] = True
+    return out
 
 
 def mml_resp_a_autofill_for_sheet(mml_row: Any, helper_calendar_date: str) -> Dict[str, Any]:
@@ -212,9 +215,49 @@ def mml_resp_a_autofill_for_sheet(mml_row: Any, helper_calendar_date: str) -> Di
     return compute_resp_a_autofill(rows)
 
 
+def _fio2_vals_from_resp_a_hourly(payload: Any, helper_calendar_date: str) -> List[float]:
+    if payload is None:
+        return []
+    if hasattr(payload, "__dict__"):
+        data = {
+            k: getattr(payload, k)
+            for k in ("record_date", "entries_json")
+            if hasattr(payload, k)
+        }
+    else:
+        data = dict(payload)
+    entries = data.get("entries_json")
+    if isinstance(entries, str):
+        try:
+            entries = json.loads(entries)
+        except (TypeError, ValueError):
+            entries = None
+    hourly = (entries or {}).get("resp_a_hourly") if isinstance(entries, dict) else None
+    if not isinstance(hourly, list):
+        return []
+    sheet_date = _normalize_ymd(data.get("record_date")) or _normalize_ymd(helper_calendar_date)
+    effective = _normalize_ymd(helper_calendar_date) or sheet_date
+    sheet_is_helper = bool(
+        effective and data.get("record_date")
+        and _normalize_ymd(data.get("record_date")) == effective
+    )
+    vals: List[float] = []
+    for row in hourly:
+        if not isinstance(row, dict):
+            continue
+        if not sheet_is_helper:
+            raw_d = row.get("date")
+            ds = _normalize_ymd(raw_d) if raw_d not in (None, "") else sheet_date
+            if effective and ds and ds != effective:
+                continue
+        _push_num(vals, row.get("max_fio2"))
+    return vals
+
+
 def autofill_from_mml_rows(*mml_rows: Any, helper_calendar_date: str) -> Dict[str, Any]:
     """Merge 5.2.A from one or more MML day rows for a helper calendar date."""
     rows: List[Dict[str, Any]] = []
+    hourly_fio2: List[float] = []
     seen_ids = set()
     for mml in mml_rows:
         if mml is None:
@@ -225,7 +268,11 @@ def autofill_from_mml_rows(*mml_rows: Any, helper_calendar_date: str) -> Dict[st
         if mid is not None:
             seen_ids.add(mid)
         rows.extend(parse_resp_a_entries(mml, helper_calendar_date))
-    return compute_resp_a_autofill(rows)
+        hourly_fio2.extend(_fio2_vals_from_resp_a_hourly(mml, helper_calendar_date))
+    out = compute_resp_a_autofill(rows)
+    if out.get("supp_o2") is not True and any(v > 21 for v in hourly_fio2):
+        out["supp_o2"] = True
+    return out
 
 
 def calendar_date_for_nicu_day_from_birth(birth_date, nicu_day: int) -> Optional[str]:
@@ -284,6 +331,9 @@ def overlay_resp_cv_day_from_autofill(record, autofill: Dict[str, Any]) -> None:
         set_float_field("map_cpap_secondary", autofill.get("map_cpap_secondary"), map2_blocked)
     elif agg in ("CPAP", "MAP"):
         set_float_field("map_cpap", autofill.get("map_cpap"), map_blocked)
+
+    if autofill.get("supp_o2") is True:
+        record.supp_o2 = True
 
 
 NOT_RECORDED_LABEL = "Not Recorded / Not Done"

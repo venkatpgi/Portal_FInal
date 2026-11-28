@@ -164,7 +164,7 @@ function getNextAction(entry, enrollStatus) {
   }
   if (enrollStatus.resus_failure) {
     if (!enrollStatus.form_c) return { label: "Open Form C", variant: "primary", key: "form_c" };
-    return { label: "Open Form H12", variant: "primary", key: "form_h12" };
+    return { label: "Open Hospital Course", variant: "primary", key: "form_h12" };
   }
   if (!enrollStatus.form_c)                  return { label: "Open Form C",  variant: "primary", key: "form_c" };
   if (!enrollStatus.form_d)                  return { label: "Open Form D",  variant: "primary", key: "form_d" };

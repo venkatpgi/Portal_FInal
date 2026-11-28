@@ -33,6 +33,9 @@ import { getMapCpapMode, validateMapCpap } from "./utils/mapCpapMode";
 import { isOversightUser, isReadOnlyUser } from "./utils/roles";
 import {
   computeRespAAutofillFromMml,
+  mergeMmlRespHourlyFio2Vals,
+  mmlSuppO2GreaterThan21,
+  parseRespAHourlyEntries,
   mergeMmlListFieldAutofill,
   modesArraysEqual,
   normalizeHelperSupportModes,
@@ -328,37 +331,52 @@ function mapRespAComputedShape(computed) {
     fio2Vals: computed.fio2Vals || [],
     cpapVals: computed.cpapVals || [],
     mapVals: computed.mapVals || [],
+    suggestSuppO2: computed.suggestSuppO2 === true,
   };
 }
 
-async function loadMmlRespAEntriesLegacy(enrollmentId, recordDate, { bustCache = false } = {}) {
-  const rows = [];
+/** Same sheets as backend `_mml_on_and_today` — parse per-row dates, do not drop by sheet date. */
+async function loadMmlRespAPayloadsForHelperDay(enrollmentId, recordDate, { bustCache = false } = {}) {
   const helperYmd = recordDate ? String(recordDate).slice(0, 10) : null;
-  const ingest = (payload) => {
-    if (!payload || !helperYmd) return;
-    const sheetYmd = payload.record_date
-      ? String(payload.record_date).slice(0, 10)
-      : null;
-    if (sheetYmd && sheetYmd !== helperYmd) return;
-    rows.push(...parseRespAEntries(payload, helperYmd));
-  };
+  if (!enrollmentId || !helperYmd) return [];
   const cacheQ = bustCache ? `?_=${Date.now()}` : "";
-  const datesToFetch = new Set();
-  if (recordDate) datesToFetch.add(String(recordDate).slice(0, 10));
+  const payloads = [];
+  const seenKeys = new Set();
+  const push = (payload) => {
+    if (!payload || typeof payload !== "object") return;
+    const rd = payload.record_date ? String(payload.record_date).slice(0, 10) : "";
+    const key = rd || `_noid_${payloads.length}`;
+    if (!seenKeys.add(key)) return;
+    payloads.push(payload);
+  };
+  const datesToFetch = new Set([helperYmd]);
   const remembered = readRememberedMmlSheetDate(enrollmentId);
   if (remembered) datesToFetch.add(remembered);
   for (const ymd of datesToFetch) {
-    const res = await getMmlSheet(
-      `/minimal-monitoring/${enrollmentId}/on/${ymd}${cacheQ}`,
-    );
-    ingest(res?.data);
+    try {
+      const res = await getMmlSheet(
+        `/minimal-monitoring/${enrollmentId}/on/${ymd}${cacheQ}`,
+      );
+      push(res?.data);
+    } catch (_) { /* optional sheet */ }
   }
-  const res = await getMmlSheet(
-    `/minimal-monitoring/${enrollmentId}/today${cacheQ}`,
-    { params: { boundary_hour: NICU_DAY_GRACE_HOUR } },
-  );
-  const today = res?.data || {};
-  if (today.record_date) ingest(today);
+  try {
+    const res = await getMmlSheet(
+      `/minimal-monitoring/${enrollmentId}/today${cacheQ}`,
+      { params: { boundary_hour: NICU_DAY_GRACE_HOUR } },
+    );
+    push(res?.data);
+  } catch (_) { /* optional */ }
+  return payloads;
+}
+
+async function loadMmlRespAEntriesLegacy(enrollmentId, recordDate, { bustCache = false } = {}) {
+  const helperYmd = recordDate ? String(recordDate).slice(0, 10) : null;
+  const rows = [];
+  const payloads = await loadMmlRespAPayloadsForHelperDay(enrollmentId, recordDate, { bustCache });
+  for (const payload of payloads) {
+    rows.push(...parseRespAEntries(payload, helperYmd));
+  }
   return rows;
 }
 
@@ -374,11 +392,20 @@ async function loadMmlRespAAutofillForHelperDay(enrollmentId, recordDate, { bust
   });
   if (!enrollmentId || !recordDate) return empty;
   try {
-    const rows = await loadMmlRespAEntriesLegacy(enrollmentId, recordDate, {
+    const helperYmd = String(recordDate).slice(0, 10);
+    const payloads = await loadMmlRespAPayloadsForHelperDay(enrollmentId, recordDate, {
       bustCache: bustCache !== false,
     });
+    const rows = [];
+    const hourlyRows = [];
+    for (const payload of payloads) {
+      rows.push(...parseRespAEntries(payload, helperYmd));
+      hourlyRows.push(...parseRespAHourlyEntries(payload, helperYmd));
+    }
     const computed = computeRespAAutofillFromMml(rows, mmlFmtAutofillNum);
-    return mapRespAComputedShape(computed);
+    const hourlyFio2 = mergeMmlRespHourlyFio2Vals(hourlyRows);
+    const suggestSuppO2 = computed.suggestSuppO2 || mmlSuppO2GreaterThan21(hourlyFio2);
+    return mapRespAComputedShape({ ...computed, suggestSuppO2 });
   } catch (_) {
     return empty;
   }
@@ -965,6 +992,8 @@ export default function RespCVNeuroLog() {
   // Day 1 date — Form B date_of_birth only (read-only in UI).
   const [day1Date, setDay1Date] = useState("");
   const [birthTime, setBirthTime] = useState("");
+  const [gaWeeks, setGaWeeks] = useState(null);
+  const [gaDays, setGaDays] = useState(0);
   const [completedDays, setCompletedDays] = useState([]);
   const [dayStatuses, setDayStatuses]     = useState({}); // { [day]: STATUS.* }
   const [dayMeta, setDayMeta]             = useState({}); // { [day]: { pct, savedAt } }
@@ -1473,6 +1502,10 @@ export default function RespCVNeuroLog() {
         if (union.length > 0) {
           lastMmlAutoComputedRef.current.support_modes_union = union;
         }
+        if (respComputed.suggestSuppO2 && respEventsRef.current.supp_o2 !== true) {
+          setResp("supp_o2", true);
+          anyBgChanged = true;
+        }
       } else if (resp.supportModes.length > 0 && (af.supportModes || af.maxFio2)) {
         setSupportModes([]);
         afNext.supportModes = false;
@@ -1538,6 +1571,8 @@ export default function RespCVNeuroLog() {
 
         const ga = gestWeeks != null
           ? `${gestWeeks}+${gestDays} wks` : "";
+        setGaWeeks(gestWeeks ?? null);
+        setGaDays(gestDays ?? 0);
 
         const dob = normalizeHelperDob(b.date_of_birth);
         const dischDay = nicuDayForCalendarYmd(dob, b.discharge_date);
@@ -2054,12 +2089,22 @@ export default function RespCVNeuroLog() {
     if (isSubmitted && !isOverrideActiveDay) return silent;
     if (isFutureActiveDay) return silent;
     const now = new Date().toISOString();
+    let saveIntub = endotrachealIntubation;
+    let saveRespEvents = { ...respEvents };
+    if (respiratorySupport === false) {
+      saveIntub = false;
+      saveRespEvents.extub_attempted = false;
+      saveRespEvents.extub_failure = null;
+    } else if (saveIntub === false) {
+      saveRespEvents.extub_attempted = false;
+      saveRespEvents.extub_failure = null;
+    }
     const payload = {
       enrollment_id:       enrollmentId,
       nicu_day:            activeDay,
       support_modes:       supportModes.join(", "),
       respiratory_support: respiratorySupport,
-      endotracheal_intubation: endotrachealIntubation,
+      endotracheal_intubation: saveIntub,
       map_cpap:            mapCpap !== "" ? Number(mapCpap) : null,
       map_cpap_status:     mapCpapStatus,
       map_cpap_secondary:  mapCpapSecondary !== "" ? Number(mapCpapSecondary) : null,
@@ -2074,7 +2119,7 @@ export default function RespCVNeuroLog() {
       apnea_count:              combineSingleField(apneaCount, apneaCountNotDone),
       desaturation_count:       combineSingleField(desatCount, desatCountNotDone),
       severe_desaturation_count: combineSingleField(severeDesatCount, severeDesatCountNotDone),
-      ...respEvents,
+      ...saveRespEvents,
       ...cvData,
       vasoactive_drugs:    vasoactiveDrugs.join(", "),
       ...neuroData,
@@ -2658,7 +2703,7 @@ export default function RespCVNeuroLog() {
                 </span>
               )}
             </h2>
-            <DayOfLifeNote dob={day1Date} tob={birthTime} day={activeDay} />
+            <DayOfLifeNote dob={day1Date} tob={birthTime} day={activeDay} gaWeeks={gaWeeks} gaDays={gaDays} />
             <div className="rcn-summary-meta">
               <Clock size={13} />
               <span>
@@ -2792,6 +2837,15 @@ export default function RespCVNeuroLog() {
                       setMaxFio2("");
                       setMaxFlow("");
                       setResp("supp_o2", null);
+                    }
+                    if (v === false) {
+                      setEndotrachealIntubation(false);
+                      setRespEvents(p => ({
+                        ...p,
+                        extub_attempted: false,
+                        extub_failure: null,
+                      }));
+                    } else if (v !== true) {
                       setEndotrachealIntubation(prev => (prev === true ? null : prev));
                     }
                   }} disabled={!isFieldEditable} />
@@ -2802,9 +2856,16 @@ export default function RespCVNeuroLog() {
                     if (v !== true) {
                       setSupportModes(prev => prev.filter(m => !INVASIVE_MODES.includes(m)));
                     }
+                    if (v === false) {
+                      setRespEvents(p => ({
+                        ...p,
+                        extub_attempted: false,
+                        extub_failure: null,
+                      }));
+                    }
                   }}
-                  disabled={!isFieldEditable}
-                  disabledValue={respiratorySupport === false ? true : undefined} />
+                  disabled={!isFieldEditable || respiratorySupport === false}
+                  hint={respiratorySupport === false ? "No when Respiratory support (#1) is No" : null} />
               </div>
 
               {/* #3 Mode Pills — only relevant once Respiratory support = Yes */}
@@ -3327,7 +3388,11 @@ export default function RespCVNeuroLog() {
                       if (!isFieldEditable) return;
                       setResp("extub_attempted", v);
                       if (v !== true) setResp("extub_failure", null);
-                    }} disabled={!isFieldEditable} />
+                    }}
+                    disabled={!isFieldEditable || endotrachealIntubation !== true}
+                    hint={endotrachealIntubation !== true
+                      ? "Enabled once Endotracheally intubated (#2) is Yes"
+                      : null} />
                   <YNRow label="16 (a) Extubation failure (<72h from extubation)" value={respEvents.extub_failure}
                     onChange={v => isExtubAttemptedYes && setResp("extub_failure", v)}
                     disabled={!isFieldEditable || !isExtubAttemptedYes}

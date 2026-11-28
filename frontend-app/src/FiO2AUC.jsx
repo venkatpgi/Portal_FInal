@@ -1,17 +1,20 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import { flushSync } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
 import { usePatient } from "./context/PatientContext";
 import { useFormProgress } from "./context/FormProgressContext";
 import { useRegisterActiveFormSession } from "./context/ActiveFormSessionContext";
 import api from "./api/axios";
 import { ArrowLeft, ArrowRight, Save, RefreshCw } from "lucide-react";
-import { calendarDateForNicuDay, formatDateDisplay } from "./utils/datetime";
+import { calendarDateForNicuDay, formatDateDisplay, nicuDayForCalendarYmd } from "./utils/datetime";
+import { applyFio2StartTimesIfBlank } from "./utils/fio2StartTimes";
 import { normalizeHelperDob } from "./hooks/useHelperDobSyncDay1";
 import { buildFio2AucRowsFromMmlPayload } from "./utils/mmlRespASync";
 import { printPatientPdf } from "./utils/printPatientPdf";
 import { useNicuWorkingDay } from "./hooks/useNicuWorkingDay";
 import { fio2WindowHours, helperLastRequiredDay, isFio2AucComplete } from "./utils/formCompletion";
 import { resolveEffectiveGestation } from "./utils/gestation";
+import DayOfLifeNote from "./components/helper/DayOfLifeNote";
 import "./styles/global.css";
 import "./styles/FormC.css";
 import "./styles/FiO2AUC.css";
@@ -50,16 +53,17 @@ const restoreEntriesFromLog = (log) => {
   }));
 };
 
-const dayFromLogs = (dayNum, logs, expand) => {
+const dayFromLogs = (dayNum, logs, expand, birthTimeHhmm = "") => {
   const w1Log = logs.find(l => l.day === dayNum && String(l.block || "").startsWith("0"));
   const w2Log = logs.find(l => l.day === dayNum && String(l.block || "").startsWith("12"));
-  return {
+  const base = {
     ...mkDay(dayNum, expand),
     start1: w1Log?.start_time || "",
     start2: w2Log?.start_time || "",
     w1: restoreEntriesFromLog(w1Log),
     w2: restoreEntriesFromLog(w2Log),
   };
+  return applyFio2StartTimesIfBlank(base, dayNum, birthTimeHhmm);
 };
 
 /** Saved fio2_logs often stub every day 1–7 from the old form — only keep days with real values. */
@@ -192,6 +196,9 @@ export default function Fio2AUCForm() {
   // needed to convert a NICU day number into the calendar date DMS is keyed
   // by, same as RespCVNeuroLog's own day1Date usage.
   const [day1Date, setDay1Date] = useState("");
+  const [birthTime, setBirthTime] = useState("");
+  const [gaWeeks, setGaWeeks] = useState(null);
+  const [gaDays, setGaDays] = useState(0);
   const todayNicuDay = useNicuWorkingDay(day1Date);
 
   /*  Per-day state — built from Helper 2 Supplemental O₂=Yes days (not a fixed 1–7) */
@@ -224,6 +231,7 @@ export default function Fio2AUCForm() {
   /*  Auto-save refs  */
   const autoSaveTimer = useRef(null);
   const daysRef = useRef(null);
+  const applyDmsPrefillRef = useRef(null);
   /** Last loaded server fio2_logs — merged into saves so hidden days aren't wiped. */
   const lastServerLogsRef = useRef([]);
 
@@ -272,6 +280,9 @@ export default function Fio2AUCForm() {
         maternal_uid:  b?.baby_uid || b?.maternal_uid || "",
       }));
       setDay1Date(normalizeHelperDob(b?.date_of_birth));
+      setBirthTime(b?.time_of_birth ? String(b.time_of_birth).slice(0, 5) : "");
+      setGaWeeks(gestWeeks ?? null);
+      setGaDays(gestDays ?? 0);
     }).catch(() => {});
   }, [enrollmentId]);
 
@@ -323,20 +334,32 @@ export default function Fio2AUCForm() {
       }
       const dayNums = [...dayNumsSet].sort((a, b) => a - b);
 
-      setDays(prev => {
-        if (!dayNums.length) return [];
-
-        const earliest = dayNums[0];
-        return dayNums.map(n => {
-          const prevDay = prev.find(d => d.day === n);
+      const prevDays = daysRef.current || [];
+      const earliest = dayNums[0];
+      const nextDays = dayNums.length
+        ? dayNums.map(n => {
+          const prevDay = prevDays.find(d => d.day === n);
           if (preserveLocal && prevDay && dayHasEnteredData(prevDay)) {
-            return { ...prevDay }; // keep expand/collapse state
+            return { ...prevDay };
           }
           const hasLog = logs.some(l => Number(l.day) === n);
-          if (hasLog) return dayFromLogs(n, logs, n === earliest);
-          return mkDay(n, n === earliest);
-        });
+          if (hasLog) return dayFromLogs(n, logs, n === earliest, birthTime);
+          return applyFio2StartTimesIfBlank(mkDay(n, n === earliest), n, birthTime);
+        })
+        : [];
+
+      flushSync(() => {
+        setDays(nextDays);
       });
+      daysRef.current = nextDays;
+
+      for (const n of dayNums) {
+        const prefill = applyDmsPrefillRef.current;
+        if (prefill) {
+          // eslint-disable-next-line no-await-in-loop
+          await prefill(n, { silent: true });
+        }
+      }
 
       // A successful sync — however many days it found — means the fetch
       // itself is healthy, so clear any previously shown load-failure banner.
@@ -372,7 +395,7 @@ export default function Fio2AUCForm() {
       setDaysLoading(false);
       setHelper2Refreshing(false);
     }
-  }, [enrollmentId]);
+  }, [enrollmentId, birthTime]);
 
   /*  Initial load: Helper 2 Supplemental O₂ days + saved FiO2 AUC  */
   useEffect(() => {
@@ -496,49 +519,83 @@ export default function Fio2AUCForm() {
    * codebase: computes rows, only writes into windows that are still blank,
    * never touches a window the nurse has already started filling in.
    */
-  const prefillDayFromDms = async (dayNum) => {
+  const applyDmsPrefillToDay = useCallback(async (dayNum, { silent = false } = {}) => {
     if (!enrollmentId || !day1Date) {
-      setMessage("Need the baby's Date of Birth (Form B) before prefilling from DMS");
-      setTimeout(() => setMessage(""), 3500);
+      if (!silent) {
+        setMessage("Need the baby's Date of Birth (Form B) before prefilling from DMS");
+        setTimeout(() => setMessage(""), 3500);
+      }
       return;
     }
     const calendarYmd = calendarDateForNicuDay(day1Date, dayNum);
     if (!calendarYmd) return;
-    setDmsPrefillingDay(dayNum);
+    if (!silent) setDmsPrefillingDay(dayNum);
     try {
       const res = await api.get(`/minimal-monitoring/${enrollmentId}/on/${calendarYmd}`);
-      const { w1, w2 } = buildFio2AucRowsFromMmlPayload(res?.data, calendarYmd);
+      const { w1, w2 } = buildFio2AucRowsFromMmlPayload(res?.data, calendarYmd, { tagDms: true });
 
-      const currentDay = daysRef.current
-        ? daysRef.current.find(x => x.day === dayNum)
-        : days.find(x => x.day === dayNum);
+      const currentDay = daysRef.current?.find(x => x.day === dayNum)
+        ?? days.find(x => x.day === dayNum);
       const canFillW1 = w1.length > 0 && windowIsBlank(currentDay?.w1);
       const canFillW2 = w2.length > 0 && windowIsBlank(currentDay?.w2);
+      const withStarts = applyFio2StartTimesIfBlank(
+        currentDay || { start1: "", start2: "" },
+        dayNum,
+        birthTime,
+      );
+      const needsStart1 = !currentDay?.start1 && withStarts.start1;
+      const needsStart2 = !currentDay?.start2 && withStarts.start2;
 
-      if (!canFillW1 && !canFillW2) {
-        setMessage(
-          (w1.length || w2.length)
-            ? "That window already has entries \u2014 clear it first to prefill from DMS"
-            : "No Daily Monitoring Sheet respiratory readings found for this day"
-        );
-        setTimeout(() => setMessage(""), 3500);
+      if (!canFillW1 && !canFillW2 && !needsStart1 && !needsStart2) {
+        if (!silent) {
+          setMessage(
+            (w1.length || w2.length)
+              ? "That window already has entries — clear it first to prefill from DMS"
+              : "No Daily Monitoring Sheet respiratory readings found for this day"
+          );
+          setTimeout(() => setMessage(""), 3500);
+        }
         return;
       }
 
       setHasUnsavedChanges(true);
-      setDay(dayNum, () => ({
+      setDay(dayNum, (x) => ({
+        ...applyFio2StartTimesIfBlank(x, dayNum, birthTime),
         ...(canFillW1 ? { w1: w1.map(r => ({ id: Date.now() + Math.random(), ...r })) } : {}),
         ...(canFillW2 ? { w2: w2.map(r => ({ id: Date.now() + Math.random(), ...r })) } : {}),
       }));
-      setMessage("\u2705 Prefilled from Daily Monitoring Sheet \u2014 review and adjust as needed");
-      setTimeout(() => setMessage(""), 3500);
+      if (!silent) {
+        setMessage("\u2705 Prefilled from Daily Monitoring Sheet \u2014 review and adjust as needed");
+        setTimeout(() => setMessage(""), 3500);
+      }
     } catch (err) {
-      setMessage("Could not load Daily Monitoring Sheet for this day");
-      setTimeout(() => setMessage(""), 3500);
+      if (!silent) {
+        setMessage("Could not load Daily Monitoring Sheet for this day");
+        setTimeout(() => setMessage(""), 3500);
+      }
     } finally {
-      setDmsPrefillingDay(null);
+      if (!silent) setDmsPrefillingDay(null);
     }
-  };
+  }, [enrollmentId, day1Date, birthTime, days, setDay]);
+
+  useEffect(() => {
+    applyDmsPrefillRef.current = applyDmsPrefillToDay;
+  }, [applyDmsPrefillToDay]);
+
+  const prefillDayFromDms = (dayNum) => applyDmsPrefillToDay(dayNum, { silent: false });
+
+  useEffect(() => {
+    const onMmlSaved = (e) => {
+      const eid = e?.detail?.enrollmentId;
+      const sheetDate = e?.detail?.sheetDate;
+      if (!eid || eid !== enrollmentId || !sheetDate || !day1Date) return;
+      const nicuDay = nicuDayForCalendarYmd(day1Date, sheetDate);
+      if (!nicuDay) return;
+      applyDmsPrefillRef.current?.(nicuDay, { silent: true });
+    };
+    window.addEventListener("portal-mml-saved", onMmlSaved);
+    return () => window.removeEventListener("portal-mml-saved", onMmlSaved);
+  }, [enrollmentId, day1Date]);
 
   /*  Totals  */
   const grandTotal   = days.reduce((s, d) => s + dayAUC(d.w1, d.w2), 0);
@@ -775,14 +832,14 @@ export default function Fio2AUCForm() {
   // "/resp-cv-neuro/..." which does not exist and previously led to a blank page.
   const handleNext = async () => {
     const ok = await handleSubmit();
-    if (ok) navigate(`/vs6-1/${enrollmentId}`);
+    if (ok) navigate(`/infect-gi-hema-log/${enrollmentId}`);
   };
 
   const handlePrevious = async () => {
     if (hasUnsavedChanges) {
       try { await autoSave(); } catch (err) { console.error("Save before back failed:", err); }
     }
-    navigate(`/form-e/${enrollmentId}`);
+    navigate(`/vs6-1/${enrollmentId}`);
   };
 
   // FIX (Export PDF): previously just called window.print() directly, which
@@ -993,6 +1050,13 @@ export default function Fio2AUCForm() {
                 {/* Day body  only shown if unlocked and expanded */}
                 {d.expanded && !isLocked && (
                   <div className="day-body">
+                    <DayOfLifeNote
+                      dob={day1Date}
+                      tob={birthTime}
+                      day={d.day}
+                      gaWeeks={gaWeeks}
+                      gaDays={gaDays}
+                    />
                     <div className="start-time-grid">
                       <div className="start-time-field">
                         <label>1. Start timing hour of life - 1-12hr</label>
@@ -1090,7 +1154,7 @@ export default function Fio2AUCForm() {
       <div className="form-navigation">
         <button type="button" className="btn btn-secondary btn-outline"
           onClick={handlePrevious}>
-          <ArrowLeft size={15} /> Admission
+          <ArrowLeft size={15} /> Resp / CV / Neuro
         </button>
         <button type="button" className="btn btn-save btn-outline-blue"
           onClick={handleSubmit}>
@@ -1101,17 +1165,18 @@ export default function Fio2AUCForm() {
           <Save size={15} /> Save for Later
         </button>
         <div className="footer-step-indicator">
-          <span className="step-text">HELPER 2 OF 4</span>
+          <span className="step-text">HELPER 3 OF 5</span>
           <div className="step-progress-line">
             <div className="progress-segment active" />
-            <div className="progress-segment" />
+            <div className="progress-segment active" />
+            <div className="progress-segment active" />
             <div className="progress-segment" />
             <div className="progress-segment" />
           </div>
         </div>
         <button type="button" className="btn btn-primary"
           onClick={handleNext} disabled={!isSaved}>
-          Resp-CV-Neuro <ArrowRight size={15} />
+          Infect / GI / Hema <ArrowRight size={15} />
         </button>
       </div>
 

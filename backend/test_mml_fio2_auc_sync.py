@@ -40,8 +40,9 @@ def test_spans_split_at_noon():
 def test_merge_fill_blank_only():
     existing = [{"day": 1, "block": "0-12h", "start_time": "", "entries": [{"fio2": "", "dur": "12"}]}]
     w1 = [{"fio2": "30", "dur": "1", "source": "dms"}]
-    merged = merge_dms_fio2_logs(existing, 1, w1, [])
+    merged = merge_dms_fio2_logs(existing, 1, w1, [], birth_time="15:30")
     assert merged[0]["entries"] == w1
+    assert merged[0]["start_time"] == "15:30"
 
 
 def test_merge_skips_nurse_edited_window():
