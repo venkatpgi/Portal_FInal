@@ -86,7 +86,7 @@ const rowFilled = (it, r) => {
   return true;
 };
 
-export default function FollowupCalendar({ enrollmentId, outcome, dischargeDate, saveFormH, onStatus }) {
+export default function FollowupCalendar({ enrollmentId, outcome, dischargeDate, saveFormH, savedCount, onStatus }) {
   const { user } = useAuth() || {};
   const [cal, setCal] = useState(null);
   const [items, setItems] = useState({});
@@ -110,10 +110,14 @@ export default function FollowupCalendar({ enrollmentId, outcome, dischargeDate,
     }
   }, [enrollmentId]);
 
-  useEffect(() => { load(); }, [load]);
+  // Reload after every Form H save (main Save button too), so the
+  // "not saved yet" banner clears once the outcome / discharge date is saved.
+  useEffect(() => { load(); }, [load, savedCount]);
 
   // Saved Form H differs from what is on screen: the calendar is stale.
-  const stale = alive && cal && (cal.outcome !== outcome
+  // Not randomised (or born before the trial start): no calendar, never "stale".
+  const notTrialBaby = !!(cal && cal.randomised === false);
+  const stale = alive && cal && !notTrialBaby && (cal.outcome !== outcome
     || String(cal.left_on || "").slice(0, 10) !== String(dischargeDate || "").slice(0, 10));
 
   const savableRows = (cal?.rows || []).filter((r) => r.state === "bookable" || r.state === "in_nicu");
@@ -122,9 +126,9 @@ export default function FollowupCalendar({ enrollmentId, outcome, dischargeDate,
 
   useEffect(() => {
     if (!onStatus) return;
-    if (!alive) onStatus(true);
+    if (!alive || notTrialBaby) onStatus(true);
     else onStatus(!!(cal && cal.applies && !stale && savedComplete));
-  }, [alive, cal, stale, savedComplete, onStatus]);
+  }, [alive, notTrialBaby, cal, stale, savedComplete, onStatus]);
 
   if (!alive) return null;
 

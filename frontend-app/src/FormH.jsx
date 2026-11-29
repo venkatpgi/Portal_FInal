@@ -253,6 +253,7 @@ export default function FormH({ hospitalCourseOnly = false }) {
   const [errors, setErrors] = useState({});
   const [isSaved, setIsSaved] = useState(false);
   const [followupBooked, setFollowupBooked] = useState(true); // H12.6 calendar (FollowupCalendar)
+  const [formHSaveCount, setFormHSaveCount] = useState(0); // H12.6 calendar reloads after every save
   const [saveMessage, setSaveMessage] = useState("");
   const { enrollmentId } = useParams();
   const [formHBootstrapping, setFormHBootstrapping] = useState(() => !!enrollmentId);
@@ -3291,6 +3292,41 @@ const runConfirmedForceRefill = () => {
 };
 const cancelForceRefill = () => setForceRefillConfirm(null);
 
+// Boxed "Daily-log answers" panel at the top of a Form H section (PI
+// 2026-11-28): the Force refill used to sit inside a closed card for some
+// sections (Respiratory H2.2), so the save warning pointed at a button the
+// nurse could not find. Same buttons as the in-card notices.
+const renderSectionRefillBox = (domainLabel, prefill, fetchFn, stale, note = null) => {
+  if (!prefill?.has_data) return null;
+  const staleFields = Object.keys(stale || {});
+  const days = prefill.log_days_count;
+  return (
+    <div className="fh-refill-box" role="group" aria-label={`${domainLabel} answers from the daily logs`}>
+      <div className="fh-refill-box-text">
+        <strong>Answers from the daily logs</strong>
+        {days ? ` (${days} day${days === 1 ? "" : "s"} recorded)` : ""}. Empty fields are filled
+        automatically; verify before saving.{note ? ` ${note}` : ""}
+        {staleFields.length > 0 && (
+          <div className="fh-refill-box-stale">
+            ⚠ The daily logs now disagree with the saved answer for:{" "}
+            {staleFields.map((f) => PREFILL_FIELD_LABELS[f] || f).join(", ")}.
+            If the daily logs are correct, press <strong>Force refill</strong>, then Save.
+          </div>
+        )}
+      </div>
+      <div className="fh-refill-box-actions">
+        <button type="button" className="fh-refill-btn" onClick={() => fetchFn()}>
+          Refill empty fields
+        </button>
+        <button type="button" className="fh-refill-btn fh-refill-btn-force"
+          onClick={() => confirmForceRefill(domainLabel, fetchFn)}>
+          Force refill (overwrite answers)
+        </button>
+      </div>
+    </div>
+  );
+};
+
 const renderRopThermoFieldStaleBanner = (field, phrase) => {
   if (!ropThermoStale[field]) return null;
   const fromLogs = ropThermoPrefill?.[field] || "Yes";
@@ -3439,6 +3475,15 @@ const CRANIAL_USG_STALE_CHECK_FIELDS = [
 // same-day after a production report; esbuild's syntax check and the
 // actual CRA build both passed cleanly beforehand because this is a
 // runtime execution-order bug, not a syntax error — neither catches it.
+// Where each domain's Force refill lives (named in the save warning).
+const FORM_H_DOMAIN_PLACE = {
+  "Vascular Access": "H10 Vascular Access", Metabolic: "H4 Metabolic", Renal: "H7 Renal",
+  Hematology: "H6 Hematology", Neurological: "H1 Neurological", Gastrointestinal: "H3 Gastrointestinal",
+  "ROP / Thermoregulation": "H8 Ophthalmology / H9 Thermoregulation", Cardiovascular: "H5 Cardiovascular",
+  Respiratory: "H2 Respiratory",
+  "IVH / PVL / PVHI / PHH / Ventriculomegaly (Form F)": "H1 Neurological (IVH / cPVL cards, from Form F)",
+};
+
 const FORM_H_CONFLICT_DOMAINS = [
   { label: "Vascular Access", endpoint: "vascular-access-prefill", fields: VASCULAR_STALE_CHECK_FIELDS },
   { label: "Metabolic", endpoint: "metabolic-prefill", fields: METABOLIC_STALE_CHECK_FIELDS },
@@ -3452,8 +3497,12 @@ const FORM_H_CONFLICT_DOMAINS = [
   { label: "IVH / PVL / PVHI / PHH / Ventriculomegaly (Form F)", endpoint: "cranial-usg-prefill", fields: CRANIAL_USG_STALE_CHECK_FIELDS },
 ];
 
+// Show true / false as Yes / No in the save warning (never raw codes).
+const conflictWord = (v) => (v === true || v === "true" ? "Yes" : v === false || v === "false" ? "No" : String(v));
+
 const confirmFormHConflicts = async () => {
   const conflicts = [];
+  const places = new Set();
   await Promise.all(
     FORM_H_CONFLICT_DOMAINS.map(async ({ label, endpoint, fields }) => {
       let live;
@@ -3469,16 +3518,20 @@ const confirmFormHConflicts = async () => {
         if (isBlank(liveValue)) return;
         const savedValue = formData[field];
         if (!isBlank(savedValue) && String(savedValue) !== String(liveValue)) {
-          conflicts.push(`${label} — ${PREFILL_FIELD_LABELS[field] || field}: saved "${savedValue}", source data now says "${liveValue}"`);
+          conflicts.push(`• ${label} — ${PREFILL_FIELD_LABELS[field] || field}: saved "${conflictWord(savedValue)}", source data now says "${conflictWord(liveValue)}"`);
+          places.add(FORM_H_DOMAIN_PLACE[label] || label);
         }
       });
     })
   );
   if (conflicts.length === 0) return true;
+  const where = hospitalCourseOnly ? "go to Form H (Neonatal Morbidities), " : "";
   return window.confirm(
-    "The following answers disagree with the current source data (daily logs / Form F):\n\n" +
+    "These answers disagree with the current source data (daily logs / Form F):\n\n" +
     conflicts.join("\n") +
-    '\n\nSave anyway? (Use the relevant section\'s "Force refill" below instead if the source data is correct.)'
+    `\n\nIf the source data is correct: press Cancel, ${where}open ${[...places].join(", ")} and press ` +
+    '"Force refill" in the box at the top of the section, then Save.' +
+    "\n\nOK = save with the answers as they are now.\nCancel = nothing is saved."
   );
 };
 
@@ -5170,6 +5223,7 @@ useEffect(() => {
       fetchCoursePrefill(); // H12 once the discharge date is saved
       fetchNecStageSuggestion();
       setIsSaved(true);
+      setFormHSaveCount((n) => n + 1);
       setSaveMessage("✅ Saved");
       return true;
     } catch (err) {
@@ -6314,6 +6368,7 @@ const peripheralStatus= getPeripheralStatus();
 <div id="cat-neuro" className={`form-section soft-blue${activeCategory === "neuro" ? "" : " cat-hidden"}`}>
 
   <h3><Brain size={17} className="sec-icon" /> <span className="sec-num">H1</span> NEUROLOGICAL</h3>
+  {renderSectionRefillBox("Neurological", neuroPrefill, fetchNeuroPrefill, neuroStale)}
 
   {/* ================= IVH ================= */}
   <CollapsibleCard
@@ -6339,7 +6394,7 @@ const peripheralStatus= getPeripheralStatus();
       onClick={() => fetchCranialUsgPrefill({ scope: "ivh", autoFillBlanks: true })}>
       Refill empty fields from Form F
     </button>
-    {" · "}
+    
     <button type="button" className="link-button link-button-danger"
       onClick={() => confirmForceRefill("IVH (Form F)", (opts) => fetchCranialUsgPrefill({ ...opts, scope: "ivh" }), "Form F's latest scan data")}>
       Force refill (overwrite existing answers)
@@ -6549,7 +6604,7 @@ const peripheralStatus= getPeripheralStatus();
       onClick={() => fetchCranialUsgPrefill({ scope: "pvl", autoFillBlanks: true })}>
       Refill empty fields from Form F
     </button>
-    {" · "}
+    
     <button type="button" className="link-button link-button-danger"
       onClick={() => confirmForceRefill("cPVL (Form F)", (opts) => fetchCranialUsgPrefill({ ...opts, scope: "pvl" }), "Form F's latest scan data")}>
       Force refill (overwrite existing answers)
@@ -6743,7 +6798,7 @@ const peripheralStatus= getPeripheralStatus();
     <button type="button" className="link-button" onClick={() => fetchNeuroPrefill()}>
       Refill empty fields from daily logs
     </button>
-    {" · "}
+    
     <button type="button" className="link-button link-button-danger"
       onClick={() => confirmForceRefill("Neurological", fetchNeuroPrefill)}>
       Force refill (overwrite existing answers)
@@ -6767,7 +6822,7 @@ const peripheralStatus= getPeripheralStatus();
       onClick={() => fetchCranialUsgPrefill({ scope: "other", autoFillBlanks: true })}>
       Refill empty fields from Form F
     </button>
-    {" · "}
+    
     <button type="button" className="link-button link-button-danger"
       onClick={() => confirmForceRefill("Ventriculomegaly (Form F)", (opts) => fetchCranialUsgPrefill({ ...opts, scope: "other" }), "Form F's Other Findings section")}>
       Force refill (overwrite existing answers)
@@ -6950,7 +7005,7 @@ const peripheralStatus= getPeripheralStatus();
     <button type="button" className="link-button" onClick={() => fetchNeuroPrefill()}>
       Refill empty fields from daily logs
     </button>
-    {" · "}
+    
     <button type="button" className="link-button link-button-danger"
       onClick={() => confirmForceRefill("Neurological", fetchNeuroPrefill)}>
       Force refill (overwrite existing answers)
@@ -7122,6 +7177,7 @@ const peripheralStatus= getPeripheralStatus();
 {/* ================= RESPIRATORY ================= */}
 <div id="cat-resp" className={`form-section soft-blue${activeCategory === "resp" ? "" : " cat-hidden"}`}>
   <h3><Wind size={17} className="sec-icon" /> <span className="sec-num">H2</span> RESPIRATORY</h3>
+  {renderSectionRefillBox("Respiratory", respPrefill, fetchRespPrefill, respStale)}
 
  {/* ================= BPD ================= */}
   <CollapsibleCard
@@ -7229,7 +7285,7 @@ const peripheralStatus= getPeripheralStatus();
     <button type="button" className="link-button" onClick={() => fetchRespPrefill()}>
       Refill empty fields from daily logs
     </button>
-    {" · "}
+    
     <button type="button" className="link-button link-button-danger"
       onClick={() => confirmForceRefill("Respiratory", fetchRespPrefill)}>
       Force refill (overwrite existing answers)
@@ -7680,7 +7736,7 @@ const peripheralStatus= getPeripheralStatus();
     <button type="button" className="link-button" onClick={() => fetchRespPrefill()}>
       Refill empty fields from daily logs
     </button>
-    {" · "}
+    
     <button type="button" className="link-button link-button-danger"
       onClick={() => confirmForceRefill("Respiratory", fetchRespPrefill)}>
       Force refill (overwrite existing answers)
@@ -7842,7 +7898,7 @@ const peripheralStatus= getPeripheralStatus();
     <button type="button" className="link-button" onClick={() => fetchRespPrefill()}>
       Refill empty fields from daily logs
     </button>
-    {" · "}
+    
     <button type="button" className="link-button link-button-danger"
       onClick={() => confirmForceRefill("Respiratory", fetchRespPrefill)}>
       Force refill (overwrite existing answers)
@@ -7931,6 +7987,7 @@ const peripheralStatus= getPeripheralStatus();
 {/* ================= GASTROINTESTINAL ================= */}
 <div id="cat-gi" className={`form-section soft-blue${activeCategory === "gi" ? "" : " cat-hidden"}`}>
   <h3><Utensils size={17} className="sec-icon" /> <span className="sec-num">H3</span> GASTROINTESTINAL</h3>
+  {renderSectionRefillBox("Gastrointestinal", giPrefill, fetchGiPrefill, giStale)}
   
   <CollapsibleCard
     title="Feed Intolerance"
@@ -7950,7 +8007,7 @@ const peripheralStatus= getPeripheralStatus();
     <button type="button" className="link-button" onClick={() => fetchGiPrefill()}>
       Refill empty fields from daily logs
     </button>
-    {" · "}
+    
     <button type="button" className="link-button link-button-danger"
       onClick={() => confirmForceRefill("Gastrointestinal", fetchGiPrefill)}>
       Force refill (overwrite existing answers)
@@ -8025,7 +8082,7 @@ const peripheralStatus= getPeripheralStatus();
     <button type="button" className="link-button" onClick={() => fetchGiPrefill()}>
       Refill empty fields from daily logs
     </button>
-    {" · "}
+    
     <button type="button" className="link-button link-button-danger"
       onClick={() => confirmForceRefill("Gastrointestinal", fetchGiPrefill)}>
       Force refill (overwrite existing answers)
@@ -8229,7 +8286,7 @@ const peripheralStatus= getPeripheralStatus();
     <button type="button" className="link-button" onClick={() => fetchGiPrefill()}>
       Refill empty fields from daily logs
     </button>
-    {" · "}
+    
     <button type="button" className="link-button link-button-danger"
       onClick={() => confirmForceRefill("Gastrointestinal", fetchGiPrefill)}>
       Force refill (overwrite existing answers)
@@ -8458,32 +8515,7 @@ const peripheralStatus= getPeripheralStatus();
 {/* ================= METABOLIC ================= */}
 <div id="cat-metabolic" className={`form-section soft-blue${activeCategory === "metabolic" ? "" : " cat-hidden"}`}>
   <h3><Activity size={17} className="sec-icon" /> <span className="sec-num">H4</span> METABOLIC</h3>
-  {metabolicPrefill?.has_data && (
-    <div className="field-hint field-hint-auto" style={{ marginBottom: "10px" }}>
-      Daily logs available ({metabolicPrefill.log_days_count} day{metabolicPrefill.log_days_count === 1 ? "" : "s"} recorded).
-      Empty fields below were filled from them automatically — verify before saving.
-      {" "}
-      <button type="button" className="link-button" onClick={() => fetchMetabolicPrefill()}>
-        Refill empty fields from daily logs
-      </button>
-      {" · "}
-      <button
-        type="button"
-        className="link-button link-button-danger"
-        onClick={() => confirmForceRefill("Metabolic", fetchMetabolicPrefill)}
-      >
-        Force refill (overwrite existing answers)
-      </button>
-    </div>
-  )}
-  {Object.keys(metabolicStale).length > 0 && (
-    <div className="field-hint field-hint-warning">
-      ⚠ The daily logs now disagree with the saved answer for:{" "}
-      {Object.keys(metabolicStale).map((f) => PREFILL_FIELD_LABELS[f] || f).join(", ")}.
-      This can happen if Form H was answered before the daily logs had this
-      data. Use "Force refill" above if the daily logs are correct.
-    </div>
-  )}
+  {renderSectionRefillBox("Metabolic", metabolicPrefill, fetchMetabolicPrefill, metabolicStale)}
 
   {/* ================= METABOLIC DISTURBANCES ================= */}
   <CollapsibleCard
@@ -8845,6 +8877,7 @@ const peripheralStatus= getPeripheralStatus();
 <div id="cat-cvs" className={`form-section soft-blue${activeCategory === "cvs" ? "" : " cat-hidden"}`}>
 
   <h3><HeartPulse size={17} className="sec-icon" /> <span className="sec-num">H5</span> CARDIOVASCULAR</h3>
+  {renderSectionRefillBox("Cardiovascular", cvPrefill, fetchCvPrefill, cvStale)}
 
   {/* ================= STRUCTURAL HEART DISEASE ================= */}
   <CollapsibleCard
@@ -8901,7 +8934,7 @@ const peripheralStatus= getPeripheralStatus();
     <button type="button" className="link-button" onClick={() => fetchCvPrefill()}>
       Refill empty fields from daily logs
     </button>
-    {" · "}
+    
     <button type="button" className="link-button link-button-danger"
       onClick={() => confirmForceRefill("Cardiovascular", fetchCvPrefill)}>
       Force refill (overwrite existing answers)
@@ -9230,7 +9263,7 @@ const peripheralStatus= getPeripheralStatus();
     <button type="button" className="link-button" onClick={() => fetchCvPrefill()}>
       Refill empty fields from daily logs
     </button>
-    {" · "}
+    
     <button type="button" className="link-button link-button-danger"
       onClick={() => confirmForceRefill("Cardiovascular", fetchCvPrefill)}>
       Force refill (overwrite existing answers)
@@ -9550,6 +9583,7 @@ const peripheralStatus= getPeripheralStatus();
 <div id="cat-heme" className={`form-section soft-blue${activeCategory === "heme" ? "" : " cat-hidden"}`}>
 
   <h3><Droplets size={17} className="sec-icon" /> <span className="sec-num">H6</span> HEMATOLOGY</h3>
+  {renderSectionRefillBox("Hematology", hemePrefill, fetchHemePrefill, hemeStale)}
   <CollapsibleCard
     code="H6.1"
     title="Jaundice / Hyperbilirubinemia"
@@ -9569,7 +9603,7 @@ const peripheralStatus= getPeripheralStatus();
     <button type="button" className="link-button" onClick={() => fetchHemePrefill()}>
       Refill empty fields from daily logs
     </button>
-    {" · "}
+    
     <button type="button" className="link-button link-button-danger"
       onClick={() => confirmForceRefill("Hematology", fetchHemePrefill)}>
       Force refill (overwrite existing answers)
@@ -9924,7 +9958,7 @@ const peripheralStatus= getPeripheralStatus();
     <button type="button" className="link-button" onClick={() => fetchHemePrefill()}>
       Refill empty fields from daily logs
     </button>
-    {" · "}
+    
     <button type="button" className="link-button link-button-danger"
       onClick={() => confirmForceRefill("Hematology", fetchHemePrefill)}>
       Force refill (overwrite existing answers)
@@ -10085,33 +10119,7 @@ const peripheralStatus= getPeripheralStatus();
 <div id="cat-renal" className={`form-section soft-blue${activeCategory === "renal" ? "" : " cat-hidden"}`}>
 
 <h3><Droplets size={17} className="sec-icon" /> <span className="sec-num">H7</span> RENAL</h3>
-{renalPrefill?.has_data && (
-  <div className="field-hint field-hint-auto" style={{ marginBottom: "10px" }}>
-    Daily logs available ({renalPrefill.log_days_count} day{renalPrefill.log_days_count === 1 ? "" : "s"} recorded).
-    Empty fields below were filled from them automatically — verify before saving.
-    Oliguria has no daily-log source and always needs manual entry.
-    {" "}
-    <button type="button" className="link-button" onClick={() => fetchRenalPrefill()}>
-      Refill empty fields from daily logs
-    </button>
-    {" · "}
-    <button
-      type="button"
-      className="link-button link-button-danger"
-      onClick={() => confirmForceRefill("Renal", fetchRenalPrefill)}
-    >
-      Force refill (overwrite existing answers)
-    </button>
-  </div>
-)}
-{Object.keys(renalStale).length > 0 && (
-  <div className="field-hint field-hint-warning">
-    ⚠ The daily logs now disagree with the saved answer for:{" "}
-    {Object.keys(renalStale).map((f) => PREFILL_FIELD_LABELS[f] || f).join(", ")}.
-    This can happen if Form H was answered before the daily logs had this
-    data. Use "Force refill" above if the daily logs are correct.
-  </div>
-)}
+{renderSectionRefillBox("Renal", renalPrefill, fetchRenalPrefill, renalStale, "Oliguria has no daily-log source and always needs manual entry.")}
   <CollapsibleCard
     code="H7.1"
     title="Acute Kidney Injury (AKI)"
@@ -10228,6 +10236,7 @@ const peripheralStatus= getPeripheralStatus();
 <div id="cat-eye" className={`form-section soft-blue${activeCategory === "eye" ? "" : " cat-hidden"}`}>
 
 <h3><Eye size={17} className="sec-icon" /> <span className="sec-num">H8</span> OPHTHALMOLOGY</h3>
+  {renderSectionRefillBox("ROP/Thermoregulation", ropThermoPrefill, fetchRopThermoPrefill, ropThermoStale)}
 
   <CollapsibleCard
     code="H8.1"
@@ -10248,7 +10257,7 @@ const peripheralStatus= getPeripheralStatus();
     <button type="button" className="link-button" onClick={() => fetchRopThermoPrefill()}>
       Refill empty fields from daily logs
     </button>
-    {" · "}
+    
     <button type="button" className="link-button link-button-danger"
       onClick={() => confirmForceRefill("ROP/Thermoregulation", fetchRopThermoPrefill)}>
       Force refill (overwrite existing answers)
@@ -10562,6 +10571,7 @@ const peripheralStatus= getPeripheralStatus();
 <div id="cat-thermo" className={`form-section soft-blue${activeCategory === "thermo" ? "" : " cat-hidden"}`}>
 
 <h3><Thermometer size={17} className="sec-icon" /> <span className="sec-num">H9</span> THERMOREGULATION</h3>
+  {renderSectionRefillBox("ROP/Thermoregulation", ropThermoPrefill, fetchRopThermoPrefill, ropThermoStale)}
 
   <CollapsibleCard
     code="H9.1"
@@ -10585,7 +10595,7 @@ const peripheralStatus= getPeripheralStatus();
     <button type="button" className="link-button" onClick={() => fetchRopThermoPrefill()}>
       Refill empty fields from daily logs
     </button>
-    {" · "}
+    
     <button type="button" className="link-button link-button-danger"
       onClick={() => confirmForceRefill("ROP/Thermoregulation", fetchRopThermoPrefill)}>
       Force refill (overwrite existing answers)
@@ -10750,32 +10760,7 @@ const peripheralStatus= getPeripheralStatus();
 <div id="cat-vascular" className={`form-section soft-blue${activeCategory === "vascular" ? "" : " cat-hidden"}`}>
 
 <h3><Syringe size={17} className="sec-icon" /> <span className="sec-num">H10</span> VASCULAR ACCESS</h3>
-{vascularPrefill?.has_data && (
-  <div className="field-hint field-hint-auto" style={{ marginBottom: "10px" }}>
-    Daily logs available ({vascularPrefill.log_days_count} day{vascularPrefill.log_days_count === 1 ? "" : "s"} recorded).
-    Empty fields below were filled from them automatically — verify before saving.
-    {" "}
-    <button type="button" className="link-button" onClick={() => fetchVascularAccessPrefill()}>
-      Refill empty fields from daily logs
-    </button>
-    {" · "}
-    <button
-      type="button"
-      className="link-button link-button-danger"
-      onClick={() => confirmForceRefill("Vascular Access", fetchVascularAccessPrefill)}
-    >
-      Force refill (overwrite existing answers)
-    </button>
-  </div>
-)}
-{Object.keys(vascularStale).length > 0 && (
-  <div className="field-hint field-hint-warning">
-    ⚠ The daily logs now disagree with the saved answer for:{" "}
-    {Object.keys(vascularStale).map((f) => PREFILL_FIELD_LABELS[f] || f).join(", ")}.
-    This can happen if Form H was answered before the daily logs had this
-    data. Use "Force refill" above if the daily logs are correct.
-  </div>
-)}
+{renderSectionRefillBox("Vascular Access", vascularPrefill, fetchVascularAccessPrefill, vascularStale)}
   <CollapsibleCard
     code="H10.1"
     title="Central Lines"
@@ -11699,6 +11684,7 @@ const peripheralStatus= getPeripheralStatus();
     outcome={formData.outcome}
     dischargeDate={formData.discharge_date}
     saveFormH={saveFormH}
+    savedCount={formHSaveCount}
     onStatus={setFollowupBooked}
   />
 

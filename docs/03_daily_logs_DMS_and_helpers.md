@@ -118,6 +118,8 @@ database row may show blank while the page shows a value.
   (FiO₂, hours) at the 12 h boundary (`mmlRespASync.buildFio2AucRowsFromMmlPayload`).
   Fill-if-blank only. Window **start times** (each Helper day): Form B **TOB** and
   TOB+12 h when still blank; `00:00` / `12:00` only if TOB missing (`fio2StartTimes.js`).
+  If the nurse typed one window's start, a blank other window starts 12 h from it
+  (windows never overlap), on the web and in the DMS sync (`mml_fio2_auc_sync.py`).
   Auto on Helper 3 load, after DMS save (`portal-mml-saved` / write-through), and
   via **Prefill from DMS**. No assumed room air for empty hours.
 

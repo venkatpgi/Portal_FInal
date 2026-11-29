@@ -40,8 +40,9 @@ class Rule:
     confirm_hi: Optional[float]
     refuse_lo: Optional[float]
     refuse_hi: Optional[float]
-    kind: str = "col"        # col | text | readings | dms | per_kg
+    kind: str = "col"        # col | text | readings | dms | per_kg | blocks
     field: Optional[str] = None   # key inside a DMS entry or a reading
+    expect: Optional[str] = None  # words for the confirm range when the numbers read badly
 
     @property
     def attr(self) -> str:
@@ -122,6 +123,17 @@ RULES: tuple[Rule, ...] = (
       2.5, 7.5, 1.5, 10, kind="readings", field="value"),
     R("h5_calcium", "Helper 5", "Ionised calcium", "mmol/L", "metab_renal_vasc_eye_day_logs", "calcium_readings_json",
       0.6, 1.5, 0.4, 2.5, kind="readings", field="value"),
+    # Added 2026-11-28 (PI): the glucose boxes hold only abnormal values, so a
+    # normal number typed there is flagged (it made Form H say hypo / hyper).
+    R("h5_lowest_glucose", "Helper 5", "Lowest glucose", "mg/dL", "metab_renal_vasc_eye_day_logs", "lowest_glucose",
+      None, 44.9, 5, 600, kind="text", expect="below 45; on a normal day choose Not Low"),
+    R("h5_highest_glucose", "Helper 5", "Highest glucose", "mg/dL", "metab_renal_vasc_eye_day_logs", "highest_glucose",
+      125.1, None, 5, 600, kind="text", expect="above 125; on a normal day choose Not High"),
+    R("h5_ph", "Helper 5", "pH", "", "metab_renal_vasc_eye_day_logs", "ph_readings_json",
+      6.8, 7.6, 6.5, 7.9, kind="readings", field="ph"),
+    # Helper 3 hourly FiO2 (now also copied from the DMS)
+    R("h3_fio2", "Helper 3", "FiO2", "%", "fio2_auc_logs", "fio2_logs", None, None, 21, 100,
+      kind="blocks", field="fio2"),
     # Form H
     R("h_discharge_weight", "Form H", "Discharge weight", "g", "neonatal_morbidities", "discharge_weight",
       1000, 4000, 800, 8000),
@@ -147,6 +159,8 @@ def level(rule: Rule, v: Optional[float]) -> Optional[str]:
 
 
 def expected(rule: Rule) -> str:
+    if rule.expect:
+        return rule.expect
     lo, hi = rule.confirm_lo, rule.confirm_hi
     if lo is not None and hi is not None:
         return f"{fmt(lo)}-{fmt(hi)}"
@@ -212,6 +226,21 @@ def reading_values(readings_json, field: str) -> list[tuple[str, str, float]]:
     return out
 
 
+def block_values(blocks_json, field: str) -> list[tuple[str, str, float]]:
+    """Helper 3 fio2_logs: [{day, block, entries: [{fio2, ...}]}] -> (day block, "", value)."""
+    out = []
+    for b in _json(blocks_json) or []:
+        if not isinstance(b, dict):
+            continue
+        where = f"day {b.get('day')} {b.get('block') or ''}".strip()
+        for e in b.get("entries") or []:
+            if isinstance(e, dict):
+                n = _num(e.get(field))
+                if n is not None:
+                    out.append((where, "", n))
+    return out
+
+
 def values_of(rule: Rule, raw, weight_kg: Optional[float] = None) -> list[tuple[str, str, float]]:
     """Every number a rule applies to in one stored column value."""
     if rule.kind == "col":
@@ -226,6 +255,8 @@ def values_of(rule: Rule, raw, weight_kg: Optional[float] = None) -> list[tuple[
         return reading_values(raw, rule.field)
     if rule.kind == "dms":
         return dms_values(raw, rule.column, rule.field)
+    if rule.kind == "blocks":
+        return block_values(raw, rule.field)
     return []
 
 

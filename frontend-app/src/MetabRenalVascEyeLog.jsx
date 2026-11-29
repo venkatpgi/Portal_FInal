@@ -2509,6 +2509,7 @@ export default function MetabRenalVascEyeLog() {
                   disabled={!isFieldEditable}
                   unit="mg/dL"
                   autofilled={!!glucoseAutofilled.lowest_glucose}
+                  range="h5_lowest_glucose"
                   placeholder="e.g. 40"
                   allowNotTested={true}
                 />
@@ -2533,6 +2534,7 @@ export default function MetabRenalVascEyeLog() {
                   disabled={!isFieldEditable}
                   unit="mg/dL"
                   autofilled={!!glucoseAutofilled.highest_glucose}
+                  range="h5_highest_glucose"
                   placeholder="e.g. 200"
                   allowNotTested={true}
                 />
@@ -2572,7 +2574,7 @@ export default function MetabRenalVascEyeLog() {
                       <label className="mml-meta-field">
                         <span>pH</span>
                         <div className="rcn-num-input">
-                          <input type="number" step="0.01" value={e.ph ?? ""}
+                          <input type="number" step="0.01" data-range="h5_ph" value={e.ph ?? ""}
                             disabled={!isFieldEditable}
                             onChange={ev => setReadingField("ph_readings", i, "ph",
                               ev.target.value === "" ? "" : Number(ev.target.value), "ph")} />

@@ -2966,8 +2966,12 @@ def get_metabolic_prefill(
                     values.append(legacy_val)
         return values
 
-    glucose_low = numeric_values("lowest_glucose")
-    glucose_high = numeric_values("highest_glucose")
+    # Helper 5's boxes are meant to hold only abnormal values, but a nurse
+    # can type the day's actual lowest / highest reading (e.g. 82 / 106):
+    # apply the same < 45 / > 125 cut-off to them as to DMS readings
+    # (PI 2026-11-28; 06-A-010 on training showed hypo 82, hyper 106).
+    glucose_low = [v for v in numeric_values("lowest_glucose") if v < 45]
+    glucose_high = [v for v in numeric_values("highest_glucose") if v > 125]
     sodium_vals = numeric_values("sodium_value")
     potassium_vals = numeric_values("potassium_value")
     calcium_vals = numeric_values("ionized_calcium_value")

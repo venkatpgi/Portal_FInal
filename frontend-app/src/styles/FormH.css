@@ -1069,3 +1069,65 @@
 .fu-cal-pill--incomplete.is-on { background: #f59e0b; border-color: #f59e0b; color: #fff; }
 .fu-cal-autofill { display: block; margin-top: 6px; color: #16a34a; font-weight: 600; }
 .fu-cal-state { grid-column: 3 / span 2; }
+
+
+/* ============================================================
+   Daily-log refill box + buttons (PI 2026-11-28): Force refill is
+   prominent and boxed; the old text links become real buttons.
+   ============================================================ */
+.formh-modern .fh-refill-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin: 4px 0 14px;
+  padding: 12px 14px;
+  background: #eef2ff;
+  border: 2px solid #6366f1;
+  border-radius: var(--fh-radius-md, 10px);
+  color: #312e81;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.formh-modern .fh-refill-box-text { flex: 1 1 320px; min-width: 0; }
+.formh-modern .fh-refill-box-stale {
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: #fef3c7;
+  border-left: 5px solid #d97706;
+  border-radius: 6px;
+  color: #78350f;
+  font-weight: 600;
+}
+.formh-modern .fh-refill-box-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.formh-modern .fh-refill-btn,
+.formh-modern .field-hint-auto .link-button,
+.formh-modern .field-hint-stale-inline .link-button {
+  display: inline-flex !important;
+  align-items: center;
+  padding: 7px 14px !important;
+  min-height: 36px;
+  border: 2px solid #4f46e5 !important;
+  border-radius: 8px !important;
+  background: #ffffff !important;
+  color: #3730a3 !important;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  text-decoration: none !important;
+  cursor: pointer;
+  white-space: normal;
+}
+.formh-modern .fh-refill-btn:hover,
+.formh-modern .field-hint-auto .link-button:hover,
+.formh-modern .field-hint-stale-inline .link-button:hover { background: #e0e7ff !important; text-decoration: none !important; }
+.formh-modern .fh-refill-btn-force,
+.formh-modern .field-hint-auto .link-button-danger {
+  background: #b91c1c !important;
+  border-color: #b91c1c !important;
+  color: #ffffff !important;
+}
+.formh-modern .fh-refill-btn-force:hover,
+.formh-modern .field-hint-auto .link-button-danger:hover { background: #991b1b !important; border-color: #991b1b !important; }
+.formh-modern .field-hint-auto { border-width: 2px !important; border-color: #6366f1 !important; }
+.formh-modern .field-hint-auto .link-button { margin-left: 0; }

@@ -77,7 +77,7 @@ Ventricular tachycardia, Others + `tachycardia_other`); Bradycardia Yes/No
 
 **Outcome without a date:** H12.4 has "Clear outcome (baby still admitted)" (the outcome buttons cannot be un-ticked). Data query `FORM_H_OUTCOME_NO_DATE` when Form H has an outcome but no discharge date / date of death, with the last DMS date and Helper 5 day (01-B-003, 24 Nov 2026).
 
-**Follow-up calendar H12.6 (PI 2026-11-19):** when the outcome is one where the baby leaves alive, the nurse books a date (Clinic visit / Telephone) for each Form I checkpoint still to come, inside its window, or records why not; Submit waits for it (Save does not). Rules, emails, data queries and the parent slip: README "Follow-up calendar on Form H".
+**Follow-up calendar H12.6 (PI 2026-11-19):** when the outcome is one where the baby leaves alive, the nurse books a date (Clinic visit / Telephone) for each Form I checkpoint still to come, inside its window, or records why not; Submit waits for it (Save does not). Babies not randomised, or born before the trial start, have no calendar: the card shows why and Submit is not held. Rules, emails, data queries and the parent slip: README "Follow-up calendar on Form H".
 
 Sign-off (form completed by, designation, date) is at the end of H12 Hospital Course; the separate Review & Submit tab held nothing else and was removed (PI 2026-10-31). Completed by is a drop-down.
 
@@ -91,7 +91,7 @@ everywhere** (helper cut-off, death/alive checks, suggestions).
 | Domain (CRF) | Source | What is derived | Deliberately manual |
 |---|---|---|---|
 | Vascular access (H10, #206–216) | Helper 5 | line Yes/No + day counts (PICC/UVC/UAC/PV/PA, extravasation) | line complication type |
-| Metabolic (H4.1, #95–115) | Helper 5 + DMS 5.3.A/5.3.B | hypo/hyperglycaemia (DMS readings < 45 / > 125 mg/dL join Helper 5's), acidosis, dyselectrolytaemia split by Na < 135/> 142, K < 3.5/> 6, iCa < 0.9/> 1.2; ALP peak, lowest Ca/P | symptoms/status; osteopenia Yes/No |
+| Metabolic (H4.1, #95–115) | Helper 5 + DMS 5.3.A/5.3.B | hypo/hyperglycaemia (Helper 5 values and DMS readings both counted only if < 45 / > 125 mg/dL; a normal value typed in Helper 5 is ignored), acidosis, dyselectrolytaemia split by Na < 135/> 142, K < 3.5/> 6, iCa < 0.9/> 1.2; ALP peak, lowest Ca/P | symptoms/status; osteopenia Yes/No |
 | Renal (H7.1, #173–178) | Helper 5 | AKI, KDIGO stage (current then legacy column), peak creatinine, dialysis, AKI date (via Form E Day 1 Date) | oliguria (needs weight) |
 | Haematology (H6, #147–172) | Helper 4 + DMS | jaundice intervention, phototherapy, exchange (count = days), PRBC/platelets/FFP (+counts), peak TSB, lowest Hb; max direct bilirubin from DMS 5.4.B | anaemia Yes/No, jaundice type/aetiology, BIND |
 | Neurological (H1, #1–34) | Helper 2 + DMS 5.5 | seizures (+date), ventriculomegaly Yes/No, VI/AHW/TOD/RI maxima | IVH/PVL grades (come from Form F), seizure type/EEG/AEDs |

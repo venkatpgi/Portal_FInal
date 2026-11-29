@@ -212,8 +212,10 @@ def calendar(db, enrollment_id: str, today: date) -> dict:
     """GET /followup-bookings/{eid}: the baby's calendar from the saved Form H."""
     kids = fd.babies(db, None, [enrollment_id])
     if not kids:
-        return {"enrollment_id": enrollment_id, "applies": False,
-                "why": "Only randomised babies have Form I follow-up.", "rows": []}
+        # randomised=False tells the page the calendar never applies here, so it
+        # must not read the missing outcome as "Form H not saved yet".
+        return {"enrollment_id": enrollment_id, "applies": False, "randomised": False,
+                "why": "Only randomised babies born since the trial start have Form I follow-up.", "rows": []}
     baby = kids[0]
     nm = baby["form_h"]
     outcome = nm.outcome if nm is not None else None

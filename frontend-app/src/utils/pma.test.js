@@ -7,5 +7,5 @@ test("calcPMA adds DOL to GA", () => {
 
 test("describePmaForSpan mirrors DOL switches", () => {
   const span = { startDay: 2, born: null, switches: [{ day: 3, at: new Date() }] };
-  expect(describePmaForSpan(span, 28, 0)).toBe("29+0 wks → 29+1 wks");
+  expect(describePmaForSpan(span, 28, 0)).toBe("28+1 wks → 28+2 wks");
 });

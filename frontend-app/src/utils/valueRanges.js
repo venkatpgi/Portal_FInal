@@ -5,8 +5,8 @@
 // `names` are the input name attributes that carry the field; inputs without
 // a name use data-range="<key>" (helpers, DMS).
 
-const R = (key, label, unit, confirmLo, confirmHi, refuseLo, refuseHi, names = []) =>
-  ({ key, label, unit, confirmLo, confirmHi, refuseLo, refuseHi, names });
+const R = (key, label, unit, confirmLo, confirmHi, refuseLo, refuseHi, names = [], expect = null) =>
+  ({ key, label, unit, confirmLo, confirmHi, refuseLo, refuseHi, names, expect });
 
 export const RANGE_RULES = [
   // Form B
@@ -53,6 +53,11 @@ export const RANGE_RULES = [
   R("h5_sodium", "Sodium", "mmol/L", 125, 155, 100, 190),
   R("h5_potassium", "Potassium", "mmol/L", 2.5, 7.5, 1.5, 10),
   R("h5_calcium", "Ionised calcium", "mmol/L", 0.6, 1.5, 0.4, 2.5),
+  // Added 2026-11-28 (PI)
+  R("h5_lowest_glucose", "Lowest glucose", "mg/dL", null, 44.9, 5, 600, [], "below 45; on a normal day choose Not Low"),
+  R("h5_highest_glucose", "Highest glucose", "mg/dL", 125.1, null, 5, 600, [], "above 125; on a normal day choose Not High"),
+  R("h5_ph", "pH", "", 6.8, 7.6, 6.5, 7.9),
+  R("h3_fio2", "FiO₂", "%", null, null, 21, 100),
   // Form H
   R("h_discharge_weight", "Discharge weight", "g", 1000, 4000, 800, 8000, ["discharge_weight"]),
 ];
@@ -88,7 +93,7 @@ export function rangeCheck(rule, value) {
   if (hi || lo) {
     return {
       level: hi ? "high" : "low",
-      text: `${rule.label} ${fmt(v)}${unit} is ${hi ? "high" : "low"} (expected ${span(rule.confirmLo, rule.confirmHi)}${unit}). Check the chart; if it is right, it will be confirmed in Data queries.`,
+      text: `${rule.label} ${fmt(v)}${unit} is ${hi ? "high" : "low"} (expected ${rule.expect || `${span(rule.confirmLo, rule.confirmHi)}${unit}`}). Check the chart; if it is right, it will be confirmed in Data queries.`,
     };
   }
   return null;

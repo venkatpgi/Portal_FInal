@@ -214,11 +214,18 @@ def merge_dms_fio2_logs(
 
     s1, s2 = default_fio2_start_times(nicu_day, birth_time)
 
+    def typed_start(block: str) -> str:
+        i = index.get((nicu_day, block))
+        return _normalize_hhmm(logs[i].get("start_time")) if i is not None else ""
+
     def apply(block: str, rows: List[Dict[str, Any]]) -> None:
         if not rows:
             return
         key = (nicu_day, block)
-        start_default = s1 if block == "0-12h" else s2
+        # A start typed on the other window wins over TOB: the two 12-hour
+        # windows stay 12 h apart (same rule as utils/fio2StartTimes.js).
+        other = typed_start("12-24h" if block == "0-12h" else "0-12h")
+        start_default = _add_hours_hhmm(other, 12) if other else (s1 if block == "0-12h" else s2)
         if key not in index:
             logs.append({
                 "day": nicu_day,
