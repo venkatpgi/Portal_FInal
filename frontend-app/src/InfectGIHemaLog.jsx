@@ -693,7 +693,7 @@ function TextRow({ label, value, onChange, disabled, placeholder = "Enter value"
 }
 
 const GI_FEED_TYPE_OPTIONS = ["PDHM", "EBM", "BM", "FM"];
-const GI_FEED_TYPE_LABELS = { BM: "Breast milk (BM)" };
+const GI_FEED_TYPE_LABELS = {};
 
 /* Multi-select pills (for feed type: PDHM, EBM, BM, FM) */
 function PillMulti({ options, value=[], onChange, disabled, labels = {} }) {
