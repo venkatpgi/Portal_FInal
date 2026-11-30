@@ -113,6 +113,13 @@ export const IG_VP_GIRLS_KG = [
  *   row: number[],           // the exact 7 published values [c3,c5,c10,c50,c90,c95,c97] for this GA+sex, in kg
  * } | null} null if GA/sex is outside what this chart covers.
  */
+export {
+  calculateVeryPretermBirthWeightCentile,
+  classifyBirthWeightCentile,
+  isLegacyBracketCentileFieldValue,
+  isSupportedVeryPretermGestationalAge,
+} from "./intergrowthVeryPretermCalc";
+
 export function classifyVeryPretermCentile(weightKg, weeks, days, sex) {
   if (!Number.isFinite(weightKg) || weightKg <= 0) return null;
   if (sex !== "Male" && sex !== "Female") return null;

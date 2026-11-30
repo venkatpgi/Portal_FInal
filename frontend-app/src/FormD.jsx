@@ -19,7 +19,7 @@ import { designationForCompletedBy, completedByNameOptions, nameWithoutDr } from
 import { helperLocationOptions, locationLabel, normalizeHelperLocation } from "./utils/helperLocation";
 import { printPatientPdf } from "./utils/printPatientPdf";
 import { cloneFormSnapshot } from "./utils/editModeGuard";
-import { classifyVeryPretermCentile } from "./data/intergrowthVeryPreterm";
+import { calculateVeryPretermBirthWeightCentile } from "./data/intergrowthVeryPreterm";
 import {
   ArrowLeft, ArrowRight, Save, Home,
   User, Baby, Wind, Droplets, CheckSquare,
@@ -321,10 +321,15 @@ const growthFromIntergrowth = (weightGrams, weeks, days, gender) => {
   const weightKg = Number(weightGrams) / 1000;
   const w = Number(weeks);
   const d = Number(days);
-  const result = classifyVeryPretermCentile(weightKg, w, d, gender);
-  if (!result) return { growth_status: "", sga_centile: "", unresolvable: true, result: null };
-  const autoValue = result.lowerPoint === 0 ? result.label : String(result.lowerPoint);
-  return { ...deriveGrowthStatus(autoValue), unresolvable: false, result };
+  const calc = calculateVeryPretermBirthWeightCentile({
+    weightGrams: Number(weightGrams),
+    weeks: w,
+    days: d,
+    sex: gender,
+  });
+  if (!calc) return { growth_status: "", sga_centile: "", unresolvable: true, result: null };
+  const autoValue = calc.centileFormatted;
+  return { ...deriveGrowthStatus(autoValue), unresolvable: false, result: calc };
 };
 
 const INTERGROWTH_MANUAL_HINT =

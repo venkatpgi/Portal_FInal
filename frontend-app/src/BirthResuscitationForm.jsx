@@ -17,7 +17,10 @@ import { useRegisterActiveFormSession } from "./context/ActiveFormSessionContext
 import { relativeTime, toDateOnlyValue, parseDateOnly, normalizeClockTimeHms } from "./utils/datetime";
 import { babyIdLabel, isUsableEnrollmentId, nrEnrollmentId } from "./utils/enrollmentId";
 import { isGaGe32Excluded, lockEnrollmentGaGe32 } from "./utils/enrollmentPath";
-import { classifyVeryPretermCentile } from "./data/intergrowthVeryPreterm";
+import {
+  calculateVeryPretermBirthWeightCentile,
+  isLegacyBracketCentileFieldValue,
+} from "./data/intergrowthVeryPreterm";
 import {
   randomisationDateError,
   randomisationDateMaxYmd,
@@ -743,11 +746,19 @@ export default function BirthResuscitationForm() {
     const weeks = Number(formData.gestation_rand_weeks);
     const days  = Number(formData.gestation_rand_days);
     const weightKg = Number(formData.birth_weight) / 1000;
-    const result = classifyVeryPretermCentile(weightKg, weeks, days, chartSex);
+    const calc = calculateVeryPretermBirthWeightCentile({
+      weightGrams: Number(formData.birth_weight),
+      weeks,
+      days,
+      sex: chartSex,
+    });
     const current = formData.intrauterine_centile;
-    const wasUntouchedOrAuto = current === "" || current === lastAutoCentileRef.current;
+    const wasUntouchedOrAuto =
+      current === "" ||
+      current === lastAutoCentileRef.current ||
+      isLegacyBracketCentileFieldValue(current);
 
-    if (!result) {
+    if (!calc) {
       // FIX: out of chart range (or missing inputs) — previously this just
       // returned and left whatever number was auto-filled earlier sitting
       // in the field, which looks like a valid answer even though the GA
@@ -759,8 +770,7 @@ export default function BirthResuscitationForm() {
       return;
     }
 
-    const autoValue =
-      result.lowerPoint === 0 ? result.label : String(result.lowerPoint);
+    const autoValue = calc.centileFormatted;
     if (wasUntouchedOrAuto && current !== autoValue) {
       // Writes via set(), not the input onChange (digits-only regex is for manual entry).
       set({ intrauterine_centile: autoValue });
@@ -2268,31 +2278,6 @@ export default function BirthResuscitationForm() {
                       inputMode="decimal" placeholder="0–100"
                       onChange={e=>{const v=e.target.value;if(/^\d{0,3}(\.\d{0,2})?$/.test(v)&&(v===""||Number(v)<=100))set({intrauterine_centile:v});}}
                       readOnly={!isFieldEditable}/>
-                    <div className="ig-centile-hint">
-                      {(() => {
-                        const weeks = Number(formData.gestation_rand_weeks);
-                        const days  = Number(formData.gestation_rand_days);
-                        const weightKg = Number(formData.birth_weight) / 1000;
-                        const r = classifyVeryPretermCentile(weightKg, weeks, days, chartSex);
-                        if (r) {
-                          const cols = ["3rd","5th","10th","50th","90th","95th","97th"];
-                          return (
-                            <>
-                              <div>Auto (INTERGROWTH-21st Very Preterm) — {r.label}</div>
-                              <div className="ig-centile-ref-row">
-                                {cols.map((c, i) => (
-                                  <span key={c} className="ig-centile-ref-cell">
-                                    <span className="ig-centile-ref-label">{c}</span>
-                                    <span className="ig-centile-ref-value">{r.row[i].toFixed(2)}kg</span>
-                                  </span>
-                                ))}
-                              </div>
-                            </>
-                          );
-                        }
-                        return "Auto-fills once GA at randomization, birth weight and gender (Male/Female) are entered — covers 24+0–32+6 weeks only";
-                      })()}
-                    </div>
                   </div>
                   <div className="form-group">
                     <label>17. Delivery Mode{requiredMark}</label>
