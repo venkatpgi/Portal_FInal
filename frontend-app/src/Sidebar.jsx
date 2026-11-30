@@ -361,6 +361,17 @@ export default function Sidebar({ currentForm }) {
   }, [screeningId, enrollmentId]);
 
   useEffect(() => {
+    if (progress?.ga_ge_32_exclusion) {
+      localStorage.setItem('enrollment_locked', 'true');
+      localStorage.setItem('enrollment_lock_reason', 'ga_ge_32');
+      setEnrollmentLocked(true);
+      return;
+    }
+    if (localStorage.getItem('enrollment_lock_reason') === 'ga_ge_32') {
+      localStorage.removeItem('enrollment_locked');
+      localStorage.removeItem('enrollment_lock_reason');
+      setEnrollmentLocked(false);
+    }
     if (progress?.no_ppv) {
       localStorage.setItem('enrollment_locked', 'true');
       localStorage.setItem('enrollment_lock_reason', 'no_ppv');
@@ -403,7 +414,8 @@ export default function Sidebar({ currentForm }) {
     return eid ? `${form.path}/${eid}` : null;
   };
 
-  const FORMS_ALLOWED_WHEN_NO_PPV = new Set(["form_a", "form_b"]);  // PI 2026-10-16: Form C only for randomised
+  const FORMS_ALLOWED_WHEN_NO_PPV = new Set(["form_a", "form_b", "form_c"]);
+  const FORMS_ALLOWED_WHEN_GA_GE_32 = new Set(["form_a", "form_b"]);
   const FORMS_ALLOWED_WHEN_RESUS_FAILURE = new Set([
     "form_a", "form_b", "form_c", "form_h12", "form_i",
   ]);
@@ -418,6 +430,9 @@ export default function Sidebar({ currentForm }) {
     /* PPV not required: only Forms A and B stay open */
     if (enrollmentLocked && reason === "no_ppv") {
       return FORMS_ALLOWED_WHEN_NO_PPV.has(formId);
+    }
+    if (enrollmentLocked && reason === "ga_ge_32") {
+      return FORMS_ALLOWED_WHEN_GA_GE_32.has(formId);
     }
     if (enrollmentLocked && reason === "resus_failure") {
       return FORMS_ALLOWED_WHEN_RESUS_FAILURE.has(formId);
@@ -438,7 +453,10 @@ export default function Sidebar({ currentForm }) {
       return "Other forms locked — exclusion criteria present.";
     }
     if (reason === "no_ppv") {
-      return "Forms after Form B are locked — the baby did not need PPV. Only Forms A and B are filled.";
+      return "Trial forms after Form C are locked — the baby did not need PPV (not randomised). Complete Forms A, B and C.";
+    }
+    if (reason === "ga_ge_32") {
+      return "GA ≥32 weeks at randomisation — Forms B and C are not required; Forms D and later stay locked.";
     }
     if (reason === "resus_failure") {
       return "Resuscitation failure — only Form C, Form H12 (Hospital Course), and Form I are filled. DMS, helpers, and imaging forms are locked.";

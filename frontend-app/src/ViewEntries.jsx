@@ -14,12 +14,14 @@ import {
 } from "lucide-react";
 import "./ViewEntries.css";
 import { formatMotherFirstName, formatParticipantListName } from "./utils/babyName";
+import { fetchAllScreenings, fetchPiiBatch } from "./utils/screeningList";
 import { resolveConsentSignatureFromRecord } from "./utils/consentSignature";
 import { formatSiteName, formatSiteShort, canonicalSiteKey, isKnownTrialSite } from "./components/dashboard/siteLabels";
 import { SITE_ORDER } from "./utils/siteNames";
 import { babyIdLabel } from "./utils/enrollmentId";
 import { formatDateTimeDisplay24, formatDateToDDMMYYYY } from "./utils/datetime";
 import { SCREENING_TILES, RANDOMISATION_TILES, PARTICIPANT_TILES } from "./utils/participantCounts";
+import { entryMatchesParticipantTile, matchesParticipantTile } from "./utils/participantTileFilter";
 import { useFormProgress } from "./context/FormProgressContext";
 
 /* ─── Form definitions (from formsConfig.js) ────────────────── */
@@ -158,9 +160,14 @@ function getNextAction(entry, enrollStatus) {
   if (s === "Screen Failure")     return { label: "View Screening",     variant: "secondary", key: "form_a" };
   if (s === "Not Eligible")       return { label: "View Screening",     variant: "secondary", key: "form_a" };
   if (!enrollStatus || !enrollStatus.form_b) return { label: "Start Form B", variant: "primary", key: "form_b" };
-  /* PPV not required: Forms A and B only (PI 2026-10-16) */
+  if (enrollStatus.ga_ge_32_exclusion) {
+    return { label: "GA ≥32 — pathway complete", variant: "secondary", key: "form_b" };
+  }
   if (enrollStatus.no_ppv) {
-    return { label: "A–B complete (no PPV)", variant: "secondary", key: "form_b" };
+    if (!enrollStatus.form_c) {
+      return { label: "Open Form C", variant: "primary", key: "form_c" };
+    }
+    return { label: "A–C complete (no PPV)", variant: "secondary", key: "form_c" };
   }
   if (enrollStatus.resus_failure) {
     if (!enrollStatus.form_c) return { label: "Open Form C", variant: "primary", key: "form_c" };
@@ -223,7 +230,7 @@ function entriesInTile(key, entries, summary) {
                    baby_number: b.baby_number, rowKey: `${b.screening_id}/${b.enrollment_id}` }));
   }
   const ids = new Set(summary?.ids?.[key] || []);
-  return entries.filter(e => ids.has(e.screening_id));
+  return entries.filter((e) => ids.has(e.screening_id) || matchesParticipantTile(key, e));
 }
 
 function recordsForKpi(key, entries, saeItems, summary) {
@@ -760,12 +767,11 @@ export default function ViewEntries() {
   const fetchEntries = useCallback(async () => {
     setLoading(true);
     try {
-      const [res, sumRes, stageRes] = await Promise.all([
-        api.get("/screenings/?limit=500"),
+      const [list, sumRes, stageRes] = await Promise.all([
+        fetchAllScreenings(),
         api.get("/screenings/summary").catch(() => ({ data: null })),
         api.get("/screenings/stages").catch(() => ({ data: {} })),
       ]);
-      const list = Array.isArray(res.data) ? res.data : [];
       setEntries(list);
       setSummary(sumRes.data);
       setStageByScreening(stageRes.data || {});
@@ -778,16 +784,7 @@ export default function ViewEntries() {
         setSaeItems([]);
       }
       const sids = list.map(e => e.screening_id).filter(Boolean);
-      if (sids.length) {
-        try {
-          const piiRes = await api.post("/pii/batch", { screening_ids: sids });
-          setPiiByScreening(piiRes.data?.items || {});
-        } catch {
-          setPiiByScreening({});
-        }
-      } else {
-        setPiiByScreening({});
-      }
+      setPiiByScreening(sids.length ? await fetchPiiBatch(sids) : {});
     } catch (err) {
       console.error("Error fetching entries:", err);
     } finally {
@@ -862,17 +859,22 @@ export default function ViewEntries() {
     const baby = listNameForEntry(pii, enr);
     const mother = formatMotherFirstName(pii);
     const surname = (pii?.mother_surname || "").toLowerCase();
+    const stageLabel = (stageByScreening[e.screening_id]?.label || "").toLowerCase();
     const matchQ = !q ||
       (e.screening_id  || "").toLowerCase().includes(q) ||
       (e.enrollment_id || "").toLowerCase().includes(q) ||
       (stageByScreening[e.screening_id]?.babies || []).some(b => (b.enrollment_id || "").toLowerCase().includes(q)) ||
       (e.site_name     || "").toLowerCase().includes(q) ||
       (e.screened_by   || "").toLowerCase().includes(q) ||
+      (e.consent_given || "").toLowerCase().includes(q) ||
+      (e.reason_for_consent_refusal || "").toLowerCase().includes(q) ||
+      (e.screening_status || "").toLowerCase().includes(q) ||
+      stageLabel.includes(q) ||
       baby.toLowerCase().includes(q) ||
       String(mother).toLowerCase().includes(q) ||
       surname.includes(q);
     const matchSite = !siteFilter || canonicalSiteKey(e.site_name) === siteFilter;
-    const matchTile = !tileFilter || tileIds.has(e.screening_id);
+    const matchTile = entryMatchesParticipantTile(tileFilter, e, tileIds);
     return matchQ && matchSite && matchTile;
   }), [entries, search, siteFilter, tileFilter, tileIds, piiByScreening, enrollData, stageByScreening]);
 

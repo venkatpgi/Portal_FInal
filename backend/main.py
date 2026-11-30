@@ -69,6 +69,7 @@ range_rules.install()   # plausible ranges refused on every save (PI 2026-11-12)
 import composite_suggestion as cs
 import randomised_in_error
 import ready_reports
+from enrollment_path import ga_ge_32_excluded
 from brain_injury_suggestion import suggest_brain_injury, grade_rank as bi_grade_rank, record as bi_record
 from nec_suggestion import suggest_nec, stage_rank as nec_stage_rank, finding as nec_finding, highest_stage as nec_highest_stage
 from concurrent_writes import (
@@ -350,6 +351,14 @@ async def mark_explicit_form_save(request: Request, call_next):
             flag = False
     request.state.explicit_save = flag
     return await call_next(request)
+
+
+def _guard_completion_flags_on_partial_update(update_data: dict) -> None:
+    """Draft/autosave PUTs must not clear the sidebar green tick."""
+    if update_data.get("explicitly_saved") is True:
+        return
+    if update_data.get("is_complete") is False:
+        update_data.pop("is_complete", None)
 
 
 @app.middleware("http")
@@ -1530,6 +1539,7 @@ def update_screening(
         old_snapshot = row_snapshot(entry)
         update_data = updated_data.model_dump(exclude_unset=True)
         update_data.pop("screening_id", None)
+        _guard_completion_flags_on_partial_update(update_data)
         refuse_trial_run_consent(update_data.get("consent_given"))
         # Consent rules once Form A is saved (pregnancy_followup.py, PI 2026-10-20)
         if "consent_given" in update_data:
@@ -2179,6 +2189,7 @@ def update_birth_resuscitation(
     try:
         update_data = updated_data.model_dump(exclude_unset=True)
         update_data.pop("enrollment_id", None)
+        _guard_completion_flags_on_partial_update(update_data)
         update_data = split_and_store_pii(
             db,
             update_data,
@@ -2223,19 +2234,9 @@ def update_birth_resuscitation(
 # ============================================================================
 
 def _refuse_form_c_without_ppv(db: Session, enrollment_id: str) -> None:
-    """Form C is only for randomised babies (PI 2026-10-16). A baby whose
-    Form B says PPV was not required stops after Form B, for every caller
-    (web, mobile app, direct API)."""
-    birth = (
-        db.query(BirthResuscitation)
-        .filter(BirthResuscitation.enrollment_id == enrollment_id)
-        .first()
-    )
-    if birth is not None and birth.required_resuscitation is False:
-        raise HTTPException(
-            status_code=422,
-            detail="Form C is only for randomised babies. This baby did not need PPV, so enrolment ended at Form B.",
-        )
+    """Legacy hook — consented babies fill maternal Form C even when not
+    randomised (no PPV / NR- enrollment). Forms D+ stay locked client-side."""
+    return
 
 
 @app.post("/maternal-details/", response_model=MaternalDetailsOut)
@@ -2301,9 +2302,11 @@ def update_maternal_details(
     )
     if not record:
         raise HTTPException(status_code=404, detail="Maternal details not found")
+    update_data = data.model_dump(exclude_unset=True)
+    _guard_completion_flags_on_partial_update(update_data)
     payload = split_and_store_pii(
         db,
-        data.model_dump(exclude_unset=True),
+        update_data,
         MATERNAL_PII_FIELDS,
         enrollment_id=enrollment_id,
         site_name=site_for_enrollment(db, enrollment_id),
@@ -2450,9 +2453,11 @@ def update_postnatal_day1(
         # does not send fields it has no screen for (e.g. transferred_out_*,
         # PI 2026-11-04), and a full dump would blank them. The web form sends
         # every field, so clearing one still saves null.
+        update_data = data.model_dump(exclude_unset=True)
+        _guard_completion_flags_on_partial_update(update_data)
         payload = split_and_store_pii(
             db,
-            data.model_dump(exclude_unset=True),
+            update_data,
             POSTNATAL_PII_FIELDS,
             enrollment_id=enrollment_id,
             site_name=site_for_enrollment(db, enrollment_id),
@@ -2590,9 +2595,11 @@ def update_nicu_admission(
 ):
     require_enrollment_access(enrollment_id, db, current_user)
     _validate_admission_after_birth(db, enrollment_id, data.admission_datetime)
+    update_data = data.model_dump(exclude_unset=True)
+    _guard_completion_flags_on_partial_update(update_data)
     payload = split_and_store_pii(
         db,
-        data.model_dump(exclude_unset=True),
+        update_data,
         NICU_PII_FIELDS,
         enrollment_id=enrollment_id,
         site_name=site_for_enrollment(db, enrollment_id),
@@ -3732,10 +3739,10 @@ def get_cv_prefill(
       every row logged after the helper-form redesign. Using it is safe
       either way (a blank/never-True column just contributes nothing),
       but don't expect it to catch newer entries.
-    - fluid_bolus / fluid_bolus_number: fluid_bolus (the Yes/No) still
-      comes from the Helper Form 2 day log's `fluid_bolus_given` boolean
-      (#29) — "Yes" if any day has fluid_bolus_given is True.
-      fluid_bolus_number, however, is NOT a day-count — it's the sum of
+    - fluid_bolus / fluid_bolus_number: fluid_bolus (Yes/No) is Yes when
+      any RespCVNeuro day has `fluid_bolus_given` is True OR any Minimal
+      Monitoring 5.1.B dose is logged (same signal as fluid_bolus_number).
+      fluid_bolus_number is NOT a day-count — it's the sum of
       every numeric value entered in the Minimal Monitoring form's 5.1.B
       "Fluid Bolus" multi-entry block (`cv_b` in entries_json) across
       every day logged for this enrollment. Each "Log another reading"
@@ -3744,11 +3751,13 @@ def get_cv_prefill(
       for a running total of 29). Rows saved before the multi-entry
       redesign have no entries_json — those fall back to the row's
       legacy flat `fluid_bolus_given` column instead.
+    - inotropes (Yes/No): Yes when any day log has vasoactive_support
+      or any DMS 5.1.C vasoactive drug entry exists.
     - inotrope_duration: day-count of vasoactive_support being true.
     - inotrope_dopa/dobu/adr/nadr/milri/vaso: whether each drug name
-      ("Dopamine"/"Dobutamine"/"Adrenaline"/"Noradrenaline"/"Milrinone"/
-      "Vasopressin") ever appears in the day log's comma-separated
-      `vasoactive_drugs` field — same CSV-token technique as GI's
+      ever appears in Helper 2 `vasoactive_drugs` and/or DMS 5.1.C
+      (DMS "Epinephrine"/"Norepinephrine" mapped to Adrenaline/Noradrenaline).
+      Same CSV-token technique as GI's
       pdhm/ebm/fm_days, applied here to a boolean-per-token instead of a
       day-count.
     - SBP/DBP/MAP: the lowest value ever recorded for each vital across
@@ -3801,9 +3810,10 @@ def get_cv_prefill(
 
     all_drug_tokens = set()
     for l in logs:
-        all_drug_tokens.update(
-            t.strip() for t in (l.vasoactive_drugs or "").split(",") if t.strip()
-        )
+        for t in (l.vasoactive_drugs or "").split(","):
+            p = t.strip()
+            if p:
+                all_drug_tokens.add(VASOACTIVE_DRUG_NAME_ALIASES.get(p, p))
 
     def _lowest_minimal_monitoring_vital(entries_json_key, legacy_attr):
         """Scans every Minimal Monitoring day row's 5.1.A "Vitals" multi-
@@ -3892,6 +3902,56 @@ def get_cv_prefill(
         int(fluid_bolus_total) if fluid_bolus_total == int(fluid_bolus_total) else fluid_bolus_total
     ) if fluid_bolus_any else None
 
+    def _collect_mml_vasoactive_from_dms():
+        """Drugs and/or filled dose in DMS 5.1.C across all day rows."""
+        tokens = set()
+        any_filled = False
+        for row in mml_logs:
+            row_had_entries = False
+            if row.entries_json:
+                try:
+                    parsed = (
+                        json.loads(row.entries_json)
+                        if isinstance(row.entries_json, str)
+                        else row.entries_json
+                    )
+                    for entry in (parsed or {}).get("cv_c", []) or []:
+                        dose = entry.get("vasoactive_dose")
+                        if dose is not None and str(dose).strip():
+                            any_filled = True
+                        vals = entry.get("vasoactive_drugs")
+                        if isinstance(vals, list):
+                            for v in vals:
+                                s = str(v).strip()
+                                if not s:
+                                    continue
+                                row_had_entries = True
+                                any_filled = True
+                                tokens.add(VASOACTIVE_DRUG_NAME_ALIASES.get(s, s))
+                        elif isinstance(vals, str) and vals.strip():
+                            row_had_entries = True
+                            any_filled = True
+                            for part in vals.split(","):
+                                p = part.strip()
+                                if p:
+                                    tokens.add(VASOACTIVE_DRUG_NAME_ALIASES.get(p, p))
+                except (TypeError, ValueError):
+                    pass
+            if not row_had_entries and getattr(row, "vasoactive_drugs", None):
+                any_filled = True
+                for part in str(row.vasoactive_drugs).split(","):
+                    p = part.strip()
+                    if p:
+                        tokens.add(VASOACTIVE_DRUG_NAME_ALIASES.get(p, p))
+            if not row_had_entries and getattr(row, "vasoactive_dose", None):
+                if str(row.vasoactive_dose).strip():
+                    any_filled = True
+        return tokens, any_filled
+
+    mml_vaso_tokens, mml_vaso_any = _collect_mml_vasoactive_from_dms()
+    all_drug_tokens.update(mml_vaso_tokens)
+    cv_has_signal = bool(logs) or mml_vaso_any or fluid_bolus_any
+
     return {
         "has_data": True,
         "log_days_count": len(logs),
@@ -3903,16 +3963,20 @@ def get_cv_prefill(
         "hs_pda": ("Yes" if any_day("hs_pda") else "No") if logs else None,
         "pda_medical_rx": ("Yes" if any_day("pda_medical_rx") else "No") if logs else None,
         "shock": ("Yes" if any_day("shock") else "No") if logs else None,
-        "fluid_bolus": ("Yes" if bolus_days else "No") if logs else None,
+        "fluid_bolus": (
+            "Yes" if (bolus_days or fluid_bolus_any) else "No"
+        ) if (logs or fluid_bolus_any) else None,
         "fluid_bolus_number": fluid_bolus_number_value,
-        "inotropes": ("Yes" if any_day("vasoactive_support") else "No") if logs else None,
+        "inotropes": (
+            "Yes" if (any_day("vasoactive_support") or mml_vaso_any) else "No"
+        ) if cv_has_signal else None,
         "inotrope_duration": (count_days("vasoactive_support") or None) if logs else None,
-        "inotrope_dopa": ("Dopamine" in all_drug_tokens) if logs else None,
-        "inotrope_dobu": ("Dobutamine" in all_drug_tokens) if logs else None,
-        "inotrope_adr": ("Adrenaline" in all_drug_tokens) if logs else None,
-        "inotrope_nadr": ("Noradrenaline" in all_drug_tokens) if logs else None,
-        "inotrope_milri": ("Milrinone" in all_drug_tokens) if logs else None,
-        "inotrope_vaso": ("Vasopressin" in all_drug_tokens) if logs else None,
+        "inotrope_dopa": ("Dopamine" in all_drug_tokens) if cv_has_signal else None,
+        "inotrope_dobu": ("Dobutamine" in all_drug_tokens) if cv_has_signal else None,
+        "inotrope_adr": ("Adrenaline" in all_drug_tokens) if cv_has_signal else None,
+        "inotrope_nadr": ("Noradrenaline" in all_drug_tokens) if cv_has_signal else None,
+        "inotrope_milri": ("Milrinone" in all_drug_tokens) if cv_has_signal else None,
+        "inotrope_vaso": ("Vasopressin" in all_drug_tokens) if cv_has_signal else None,
         "sbp": lowest_sbp,
         "dbp": lowest_dbp,
         "map": lowest_map,
@@ -4326,37 +4390,103 @@ def get_bpd_suggestion(
         )
 
 
-def _mml_any_postnatal_steroids(db: Session, enrollment_id: str) -> bool:
-    """True if DMS 5.2.D has a steroid name or dose on any sheet."""
+POSTNATAL_STEROID_MML_DRUGS = (
+    "Hydrocortisone",
+    "Dexamethasone",
+    "Budesonide",
+    "Other",
+)
+
+
+def _mml_steroid_drug_from_entry(entry):
+    if not isinstance(entry, dict):
+        return None
+    steroids = entry.get("postnatal_steroids")
+    if isinstance(steroids, list):
+        for v in steroids:
+            s = str(v).strip()
+            if s:
+                return s
+    elif isinstance(steroids, str) and steroids.strip():
+        return steroids.strip().split(",")[0].strip()
+    return None
+
+
+def _parse_mml_steroid_dose(raw):
+    if raw is None or raw == "":
+        return None
+    m = re.match(r"^\s*(\d+(?:\.\d+)?)", str(raw))
+    return float(m.group(1)) if m else None
+
+
+def _sum_mml_postnatal_steroid_cumulative(db: Session, enrollment_id: str):
+    """Sum every DMS 5.2.D dose (mg/kg) by steroid drug name across all sheets."""
+    totals = {drug: 0.0 for drug in POSTNATAL_STEROID_MML_DRUGS}
+    any_filled = False
+    other_texts = []
     rows = (
         db.query(MinimalMonitoringDayLog)
         .filter(MinimalMonitoringDayLog.enrollment_id == enrollment_id)
         .all()
     )
     for row in rows:
+        row_had_entries = False
         data = getattr(row, "entries_json", None)
         if isinstance(data, str):
             try:
                 data = json.loads(data)
             except (TypeError, ValueError):
-                continue
-        if not isinstance(data, dict):
-            continue
-        block = data.get("resp_d")
-        if not isinstance(block, list):
-            continue
-        for entry in block:
-            if not isinstance(entry, dict):
-                continue
-            steroids = entry.get("postnatal_steroids")
-            if isinstance(steroids, list) and any(str(v).strip() for v in steroids):
-                return True
-            if isinstance(steroids, str) and steroids.strip():
-                return True
-            dose = entry.get("steroid_dose")
-            if dose not in (None, ""):
-                return True
-    return False
+                data = None
+        if isinstance(data, dict):
+            block = data.get("resp_d")
+            if isinstance(block, list):
+                for entry in block:
+                    drug = _mml_steroid_drug_from_entry(entry)
+                    dose = _parse_mml_steroid_dose(entry.get("steroid_dose"))
+                    if drug in totals:
+                        row_had_entries = True
+                        any_filled = True
+                        if dose is not None:
+                            totals[drug] += dose
+                        if drug == "Other":
+                            other = (entry.get("steroid_other") or "").strip()
+                            if other:
+                                other_texts.append(other)
+        if not row_had_entries:
+            legacy_drug = (getattr(row, "postnatal_steroids", None) or "").strip()
+            if legacy_drug:
+                legacy_drug = legacy_drug.split(",")[0].strip()
+            dose = _parse_mml_steroid_dose(getattr(row, "steroid_dose", None))
+            if legacy_drug in totals or dose is not None:
+                any_filled = True
+            if legacy_drug in totals and dose is not None:
+                totals[legacy_drug] += dose
+            legacy_other = (getattr(row, "steroid_other", None) or "").strip()
+            if legacy_other:
+                other_texts.append(legacy_other)
+
+    def _fmt(total):
+        if not total:
+            return None
+        return int(total) if total == int(total) else round(total, 2)
+
+    steroid_drug_other = None
+    if other_texts:
+        steroid_drug_other = "; ".join(dict.fromkeys(other_texts))
+
+    return {
+        "any_filled": any_filled,
+        "steroid_cum_hydrocortisone": _fmt(totals["Hydrocortisone"]),
+        "steroid_cum_dexamethasone": _fmt(totals["Dexamethasone"]),
+        "steroid_cum_budesonide": _fmt(totals["Budesonide"]),
+        "steroid_cum_other": _fmt(totals["Other"]),
+        "steroid_drug_other": steroid_drug_other,
+    }
+
+
+def _mml_any_postnatal_steroids(db: Session, enrollment_id: str) -> bool:
+    """True if DMS 5.2.D has a steroid name or dose on any sheet."""
+    return _sum_mml_postnatal_steroid_cumulative(db, enrollment_id)["any_filled"]
 
 
 @app.get("/neonatal-morbidities/resp-prefill/{enrollment_id}")
@@ -4415,9 +4545,12 @@ def get_resp_prefill(
     - pneumothorax_side: no laterality in the day log.
     - rx_sildenafil/rx_ino/rx_miliri/rx_vaso/rx_other(_text): no
       specific PPHN treatment drug tracked in the day log.
-    - steroid_age_days/steroid_drug(_other)/steroid_dose/steroid_dose_2/
-      steroid_indication(_other): the day log only has a flat
-      postnatal_steroids boolean, no drug/dose/indication/age detail.
+    - steroid_cum_hydrocortisone / steroid_cum_dexamethasone /
+      steroid_cum_budesonide / steroid_cum_other: running sum of every
+      DMS 5.2.D dose (mg/kg) for that drug name across all sheets.
+      steroid_drug_other: merged unique "Other" names from DMS when present.
+    - steroid_age_days/steroid_drug/steroid_dose/steroid_dose_2/
+      steroid_indication(_other): not derived from DMS (manual Form H).
     """
     require_enrollment_access(enrollment_id, db, current_user)
 
@@ -4426,7 +4559,18 @@ def get_resp_prefill(
         .filter(RespCVNeuroDayLog.enrollment_id == enrollment_id)
         .all()
     )
-    mml_steroids = _mml_any_postnatal_steroids(db, enrollment_id)
+    mml_steroid = _sum_mml_postnatal_steroid_cumulative(db, enrollment_id)
+    mml_steroids = mml_steroid["any_filled"]
+    steroid_cum_prefill = {
+        k: mml_steroid[k]
+        for k in (
+            "steroid_cum_hydrocortisone",
+            "steroid_cum_dexamethasone",
+            "steroid_cum_budesonide",
+            "steroid_cum_other",
+            "steroid_drug_other",
+        )
+    }
     if not logs:
         if not mml_steroids:
             return {"has_data": False}
@@ -4434,6 +4578,7 @@ def get_resp_prefill(
             "has_data": True,
             "log_days_count": 0,
             "postnatal_steroids": "Yes",
+            **steroid_cum_prefill,
         }
 
     birth = (
@@ -4499,6 +4644,7 @@ def get_resp_prefill(
         "apnea_onset_age": (min(apnea_days) - 1) if apnea_days else None,
         "caffeine_used": "Yes" if any_day("caffeine") else "No",
         "caffeine_duration": count_days("caffeine") or None,
+        **steroid_cum_prefill,
     }
 
 
@@ -7544,8 +7690,10 @@ def get_enrollment_status(
             )
         )
     )
-    # PPV / resuscitation not required -> stop after Forms A and B (PI 2026-10-16)
+    # PPV / resuscitation not required -> stop after Forms A–C (PI 2026-10-16)
     no_ppv = form_b and birth.required_resuscitation is False
+    # GA ≥32 at randomisation: consented but not trial follow-up — B/C not required
+    ga_ge_32 = bool(form_b and birth and ga_ge_32_excluded(birth))
     # Resuscitation failure (Form B Q43) -> Forms C, H12, I only (PI 2026-11-28)
     resus_failure = bool(form_b and birth and birth.resus_failure is True)
 
@@ -7611,10 +7759,13 @@ def get_enrollment_status(
 
     if not form_b:
         next_form = "form-b"
-    elif no_ppv:
-        # PI 2026-10-16: Form C is only for randomised babies; a baby who did
-        # not need PPV stops after Form B.
+    elif ga_ge_32:
         next_form = "completed"
+    elif no_ppv:
+        if not form_c:
+            next_form = "form-c"
+        else:
+            next_form = "completed"
     elif resus_failure:
         if not form_c:
             next_form = "form-c"
@@ -7663,6 +7814,7 @@ def get_enrollment_status(
         "form_e": form_e,
         "form_e_started": nicu is not None,
         "no_ppv": no_ppv,
+        "ga_ge_32_exclusion": ga_ge_32,
         "resus_failure": resus_failure,
         "randomised_in_error": randomised_in_error.is_in_error(birth),
         "next_form": next_form,

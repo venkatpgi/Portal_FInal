@@ -16,6 +16,7 @@ import SaveSuccessModal from "./components/SaveSuccessModal";
 import { useRegisterActiveFormSession } from "./context/ActiveFormSessionContext";
 import { relativeTime, toDateOnlyValue, parseDateOnly, normalizeClockTimeHms } from "./utils/datetime";
 import { babyIdLabel, isUsableEnrollmentId, nrEnrollmentId } from "./utils/enrollmentId";
+import { isGaGe32Excluded, lockEnrollmentGaGe32 } from "./utils/enrollmentPath";
 import { classifyVeryPretermCentile } from "./data/intergrowthVeryPreterm";
 import {
   randomisationDateError,
@@ -383,6 +384,8 @@ export default function BirthResuscitationForm() {
   const lastSavedTimer = useRef(null);
   const isInitialRender = useRef(true);
   const formDataRef = useRef(null);
+  /** Snapshot when entering Edit on a saved form — restored on Done Editing. */
+  const editBaselineRef = useRef(null);
   const buildPayloadRef = useRef(null);
   const isFormBLoadedRef = useRef(false);
   const autoSaveRef = useRef(null);
@@ -1054,9 +1057,11 @@ export default function BirthResuscitationForm() {
         cpap: fd.interventions?.cpap || {},
         apgar: fd.interventions?.apgar || {},
       },
-      ...(explicitlySaved ? { explicitly_saved: true } : {}),
-      // Green tick: this form's own Save validation passes (see validate()).
-      is_complete: formCompleteRef.current,
+      // Green tick + audit flag only on explicit Save — autosave/draft must not
+      // clear the sidebar tick when a nurse toggles a field in Edit mode.
+      ...(explicitlySaved
+        ? { explicitly_saved: true, is_complete: formCompleteRef.current }
+        : {}),
     };
   }, []);
 
@@ -1343,6 +1348,7 @@ export default function BirthResuscitationForm() {
       setMessage("✅ Form B saved successfully");
       setShowSaveSuccess(true);
       setIsSaved(true); setIsEditing(false);
+      editBaselineRef.current = null;
       api.get(`/screenings/${payload.screening_id || screeningId}/babies`)
         .then(r => setBabies(r.data?.babies || [])).catch(() => {});
       setLastSaved(new Date()); setIsDirty(false);
@@ -1442,9 +1448,10 @@ export default function BirthResuscitationForm() {
   useEffect(() => { isEditingRef.current = isEditing; }, [isEditing]);
 
   /* ── Auto-save every 10 seconds (silent, no modals, no validation) ──
-     Only while editable + dirty — never while viewing a saved form. */
+     Only while the form has never been explicitly saved. Once Form B was
+     saved, edits require Save / Save for Later (no background PUT). */
   const autoSave = useCallback(async () => {
-    if (isSavedRef.current && !isEditingRef.current) return;
+    if (isSavedRef.current) return;
     if (!isDirtyRef.current) return;
 
     const fd = formDataRef.current;
@@ -1579,11 +1586,18 @@ export default function BirthResuscitationForm() {
     const key = `completedForms_${eid}`;
     const ex  = JSON.parse(localStorage.getItem(key)||"[]");
     if(!ex.includes("form_b")) localStorage.setItem(key,JSON.stringify([...ex,"form_b"]));
-    /* PI 2026-10-16: Form C is only for randomised babies — a baby who did
-       not need PPV stops after Form B (server refuses Form C too). */
-    if (fdNext.required_resuscitation === "No" || allNormalNext) {
-      setMessage("✅ Form B saved. Enrolment ends here — the baby did not need PPV, so no further forms are filled.");
+    const noPpvPath = fdNext.required_resuscitation === "No" || allNormalNext;
+    const gaGe32 = fdNext.randomised === "No" && isGaGe32Excluded(fdNext);
+    if (gaGe32) {
+      lockEnrollmentGaGe32();
+      setMessage("Form B saved. GA ≥32 weeks at randomisation — Forms B and C are not required; trial forms stay locked.");
+      navigate(`/view-entries`);
       return;
+    }
+    if (noPpvPath) {
+      localStorage.setItem("enrollment_locked", "true");
+      localStorage.setItem("enrollment_lock_reason", "no_ppv");
+      window.dispatchEvent(new Event("storage"));
     }
     navigate(`/form-c/${eid}`);
   };
@@ -1699,12 +1713,15 @@ export default function BirthResuscitationForm() {
         }));
         if (d.resus_failure === true) {
           lockEnrollmentResusFailure();
+        } else if (isGaGe32Excluded(d)) {
+          lockEnrollmentGaGe32();
         } else if (d.required_resuscitation === false) {
           localStorage.setItem("enrollment_locked", "true");
           localStorage.setItem("enrollment_lock_reason", "no_ppv");
           window.dispatchEvent(new Event("storage"));
         } else if (d.required_resuscitation === true
-                   && localStorage.getItem("enrollment_lock_reason") === "no_ppv") {
+                   && (localStorage.getItem("enrollment_lock_reason") === "no_ppv"
+                     || localStorage.getItem("enrollment_lock_reason") === "ga_ge_32")) {
           localStorage.removeItem("enrollment_locked");
           localStorage.removeItem("enrollment_lock_reason");
           window.dispatchEvent(new Event("storage"));
@@ -1945,7 +1962,7 @@ export default function BirthResuscitationForm() {
           </span>
           <div className="editing-mode-copy">
             <span className="editing-mode-label">Editing mode</span>
-            <span className="editing-mode-hint">Unsaved changes will be lost if you navigate away</span>
+            <span className="editing-mode-hint">Changes are not auto-saved — use Save, or Done Editing to discard</span>
           </div>
         </div>
       )}
@@ -1970,11 +1987,25 @@ export default function BirthResuscitationForm() {
                 {isSaved && (
                   <button type="button"
                     className={`btn-edit-form-header${isEditing?" editing-active":""}`}
-                    onClick={()=>setIsEditing(p=>{
-                      const next = !p;
-                      if (!next) setIsDirty(false);
-                      return next;
-                    })}>
+                    onClick={() => {
+                      if (!isEditing) {
+                        editBaselineRef.current = JSON.parse(
+                          JSON.stringify(formDataRef.current || formData),
+                        );
+                        setIsEditing(true);
+                        return;
+                      }
+                      if (isDirty && editBaselineRef.current) {
+                        setFormData(editBaselineRef.current);
+                        setErrors({});
+                        setIsDirty(false);
+                        setMessage("");
+                      } else {
+                        setIsDirty(false);
+                      }
+                      editBaselineRef.current = null;
+                      setIsEditing(false);
+                    }}>
                     {isEditing?"✓ Done Editing":"Edit Form"}
                   </button>
                 )}
@@ -2146,7 +2177,7 @@ export default function BirthResuscitationForm() {
                       }}
                       minDate={screeningDateOnly || undefined}
                       maxDate={todayEnd}
-                      dateFormat="dd/MM/yyyy" placeholderText="dd/MM/yyyy"
+                      dateFormat="dd/MM/yyyy" placeholderText="DD/MM/YYYY"
                       readOnly={!isFieldEditable}/>
                     {errors.date_of_birth && <div className="field-error">{errors.date_of_birth}</div>}
                   </div>
@@ -2524,7 +2555,7 @@ export default function BirthResuscitationForm() {
                             minDate={parseDateOnly(formData.date_of_birth) || undefined}
                             maxDate={parseDateOnly(randomisationDateMaxYmd(formData.date_of_birth)) || undefined}
                             dateFormat="dd/MM/yyyy"
-                            placeholderText={formData.date_of_birth ? "dd/MM/yyyy" : "Select date of birth first"}
+                            placeholderText={formData.date_of_birth ? "DD/MM/YYYY" : "Select date of birth first"}
                             disabled={!formData.date_of_birth}
                             readOnly={!isFieldEditable || !formData.date_of_birth}/>
                           {errors.randomisation_date && <div className="field-error">{errors.randomisation_date}</div>}
@@ -3267,7 +3298,7 @@ export default function BirthResuscitationForm() {
         </div>
         <button type="button" className="btn btn-primary"
           onClick={handleNext} disabled={!isSaved}>
-          {(formData.required_resuscitation === "No" || birthConditionAllNormal) ? "Finish (A–B only)" : "Maternal Details"} <ArrowRight size={15}/>
+          {(formData.required_resuscitation === "No" || birthConditionAllNormal) ? "Maternal Details (A–C)" : "Maternal Details"} <ArrowRight size={15}/>
         </button>
       </div>
 

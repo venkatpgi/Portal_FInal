@@ -169,7 +169,7 @@ function DateField({ value, onChange, disabled = false, className = "ae-input", 
           onChange(date ? toDateOnlyValue(date) : "");
         }}
         dateFormat="dd/MM/yyyy"
-        placeholderText="dd/mm/yyyy"
+        placeholderText="DD/MM/YYYY"
         className={className}
         disabled={disabled}
         minDate={minDate ? parseDateOnly(minDate) : null}

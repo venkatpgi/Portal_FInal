@@ -8,6 +8,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { Search } from "lucide-react";
 import api from "../api/axios";
+import { fetchAllScreenings, fetchPiiBatch } from "../utils/screeningList";
 import { formatMotherFirstName } from "../utils/babyName";
 
 // form path prefix -> needs an enrolment number (true) or a screening id (false)
@@ -28,13 +29,9 @@ export default function QuickSwitch({ go }) {
   const load = async () => {
     if (cache && Date.now() - cache.at < 5 * 60 * 1000) { setRows(cache.rows); return; }
     try {
-      const res = await api.get("/screenings/?limit=500");
-      const list = (Array.isArray(res.data) ? res.data : []).filter((s) => s.screening_id);
-      let pii = {};
-      try {
-        const sids = list.map((s) => s.screening_id);
-        if (sids.length) pii = (await api.post("/pii/batch", { screening_ids: sids })).data?.items || {};
-      } catch { pii = {}; }
+      const list = (await fetchAllScreenings()).filter((s) => s.screening_id);
+      const sids = list.map((s) => s.screening_id);
+      const pii = sids.length ? await fetchPiiBatch(sids) : {};
       let stages = {};
       try { stages = (await api.get("/screenings/stages")).data || {}; } catch { stages = {}; }
       // twins / triplets: one item per baby, so twin 2 opens twin 2 (PI 2026-11-26)

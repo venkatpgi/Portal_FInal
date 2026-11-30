@@ -16,6 +16,7 @@ import FormNavBar    from "./components/FormNavBar";
 import FormModals    from "./components/FormModals";
 import SaveSuccessModal from "./components/SaveSuccessModal";
 import useFormSession from "./hooks/useFormSession";
+import { cloneFormSnapshot } from "./utils/editModeGuard";
 import { Home, User, Heart, Activity, Shield, AlertTriangle, Zap, Pencil } from "lucide-react";
 import FieldLogicBadge, { FieldLogicLegend } from "./components/FieldLogicBadge";
 import { printPatientPdf } from "./utils/printPatientPdf";
@@ -408,6 +409,7 @@ export default function FormC() {
   /* ── State ── */
   const [isSaved,        setIsSaved]        = useState(false);
   const [isEditing,      setIsEditing]      = useState(false);
+  const editBaselineRef = useRef(null);
   const [message,        setMessage]        = useState("");
   const [showSaveSuccess, setShowSaveSuccess] = useState(false);
   const [isFormCLoaded,  setIsFormCLoaded]  = useState(false);
@@ -536,7 +538,7 @@ export default function FormC() {
     endpoint:     "/maternal-details",
     // Block draft/autosave until this enrollment's load finishes — otherwise
     // a previous patient's in-memory fields can be written under the new id.
-    enabled:      !!(formData.enrollment_id) && isFormCFetchDone && (!isSaved || isEditing),
+    enabled:      !!(formData.enrollment_id) && isFormCFetchDone && !isSaved,
   });
   const { markDirty, resetInitialRender } = session;
 
@@ -1431,9 +1433,9 @@ export default function FormC() {
     fetal_tachycardia_intrapartum: formData.fetal_tachycardia_intrapartum||null,
     duration_rom: formData.duration_rom||null,
     uterotonic: formData.uterotonic||null, uterotonic_timing: formData.uterotonic_timing||null,
-    ...(explicitlySaved ? { explicitly_saved: true } : {}),
-    // Green tick: this form's own Save validation passes (see validate()).
-    is_complete: formCompleteRef.current,
+    ...(explicitlySaved
+      ? { explicitly_saved: true, is_complete: formCompleteRef.current }
+      : {}),
   }), [formData]); // eslint-disable-line
 
   /* ── Save form ── */
@@ -1464,6 +1466,7 @@ export default function FormC() {
       setMessage("✅ Form C saved successfully");
       setShowSaveSuccess(true);
       setIsSaved(true); setIsEditing(false);
+      editBaselineRef.current = null;
       if (formCompleteRef.current) markFormCompleted("form_c");
       else unmarkFormCompleted("form_c");
       setTimeout(() => setMessage(""), 3000);
@@ -1549,7 +1552,7 @@ export default function FormC() {
           </span>
           <div className="editing-mode-copy">
             <span className="editing-mode-label">Editing mode</span>
-            <span className="editing-mode-hint">Unsaved changes will be lost if you navigate away</span>
+            <span className="editing-mode-hint">Changes are not auto-saved — use Save, or Done Editing to discard</span>
           </div>
         </div>
       )}
@@ -1571,11 +1574,20 @@ export default function FormC() {
                 {isSaved && (
                   <button type="button"
                     className={`btn-edit-form-header${isEditing?" editing-active":""}`}
-                    onClick={() => setIsEditing(p => {
-                      const next = !p;
-                      if (!next) resetInitialRender();
-                      return next;
-                    })}>
+                    onClick={() => {
+                      if (!isEditing) {
+                        editBaselineRef.current = cloneFormSnapshot(formData);
+                        setIsEditing(true);
+                        return;
+                      }
+                      if (session.isDirty && editBaselineRef.current) {
+                        setFormData(editBaselineRef.current);
+                        setErrors({});
+                        session.resetInitialRender();
+                      }
+                      editBaselineRef.current = null;
+                      setIsEditing(false);
+                    }}>
                     {isEditing ? "✓ Done Editing" : "Edit Form"}
                   </button>
                 )}
@@ -2136,7 +2148,7 @@ export default function FormC() {
                             touchField("mgso4_date");
                             setErrors(p => ({ ...p, mgso4_date: validateField("mgso4_date", day, formData) }));
                           }}
-                          dateFormat="dd/MM/yyyy" placeholderText="dd/MM/yyyy"
+                          dateFormat="dd/MM/yyyy" placeholderText="DD/MM/YYYY"
                           className={E("mgso4_date")?"input-error":""}
                           readOnly={!isFieldEditable}/>
                         <FieldError msg={E("mgso4_date")}/>

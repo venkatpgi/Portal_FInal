@@ -593,6 +593,11 @@ NEONATAL_MORBIDITIES_COLUMN_PATCHES = [
     "ALTER TABLE neonatal_morbidities ADD COLUMN IF NOT EXISTS steroid_dose DOUBLE PRECISION",
     # New field 54: cumulative dose (mg/kg) for a second steroid drug.
     "ALTER TABLE neonatal_morbidities ADD COLUMN IF NOT EXISTS steroid_dose_2 DOUBLE PRECISION",
+    # Per-drug postnatal steroid cumulative (mg/kg) from DMS 5.2.D + manual Form H
+    "ALTER TABLE neonatal_morbidities ADD COLUMN IF NOT EXISTS steroid_cum_hydrocortisone DOUBLE PRECISION",
+    "ALTER TABLE neonatal_morbidities ADD COLUMN IF NOT EXISTS steroid_cum_dexamethasone DOUBLE PRECISION",
+    "ALTER TABLE neonatal_morbidities ADD COLUMN IF NOT EXISTS steroid_cum_budesonide DOUBLE PRECISION",
+    "ALTER TABLE neonatal_morbidities ADD COLUMN IF NOT EXISTS steroid_cum_other DOUBLE PRECISION",
     "ALTER TABLE neonatal_morbidities ADD COLUMN IF NOT EXISTS steroid_drug_other VARCHAR",
     "ALTER TABLE neonatal_morbidities ADD COLUMN IF NOT EXISTS steroid_indication_other VARCHAR",
     "ALTER TABLE neonatal_morbidities ADD COLUMN IF NOT EXISTS age_first_feed INTEGER",
@@ -842,6 +847,7 @@ NEONATAL_MORBIDITIES_COLUMN_PATCHES = [
     "ALTER TABLE neonatal_morbidities ADD COLUMN IF NOT EXISTS vap_episodes INTEGER",
     "ALTER TABLE neonatal_morbidities ADD COLUMN IF NOT EXISTS back_referral_hospital VARCHAR",
     "ALTER TABLE neonatal_morbidities ADD COLUMN IF NOT EXISTS back_referral_other VARCHAR",
+    "ALTER TABLE neonatal_morbidities ADD COLUMN IF NOT EXISTS back_referral_state VARCHAR",
     "ALTER TABLE neonatal_morbidities ADD COLUMN IF NOT EXISTS designation VARCHAR",
     "ALTER TABLE neonatal_morbidities ADD COLUMN IF NOT EXISTS discharge_hc DOUBLE PRECISION",
     "ALTER TABLE neonatal_morbidities ADD COLUMN IF NOT EXISTS total_los INTEGER",

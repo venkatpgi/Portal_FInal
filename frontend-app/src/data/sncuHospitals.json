@@ -1,0 +1,326 @@
+{
+  "states": [
+    "Chandigarh",
+    "Haryana",
+    "Himachal Pradesh",
+    "Punjab"
+  ],
+  "hospitals": [
+    {
+      "id": 1,
+      "name": "Sector 6 Panchkula",
+      "state": "Haryana"
+    },
+    {
+      "id": 2,
+      "name": "Sector-16 Chandigarh",
+      "state": "Chandigarh"
+    },
+    {
+      "id": 3,
+      "name": "Rajendra Hospital, Patiala",
+      "state": "Punjab"
+    },
+    {
+      "id": 4,
+      "name": "Patiala (Mata Kaushalya Hospital)",
+      "state": "Punjab"
+    },
+    {
+      "id": 5,
+      "name": "Bebe Nanaki mother child care hospital, Amritsar",
+      "state": "Punjab"
+    },
+    {
+      "id": 6,
+      "name": "District Hospital, Amritsar",
+      "state": "Punjab"
+    },
+    {
+      "id": 7,
+      "name": "SNCU GMC, Amritsar",
+      "state": "Punjab"
+    },
+    {
+      "id": 8,
+      "name": "Women & Child hospital Bathinda",
+      "state": "Punjab"
+    },
+    {
+      "id": 9,
+      "name": "District Hospital MCH wing, Hoshiarpur",
+      "state": "Punjab"
+    },
+    {
+      "id": 10,
+      "name": "Civil Hospital, Jalandhar",
+      "state": "Punjab"
+    },
+    {
+      "id": 11,
+      "name": "District hospital, Ludhiana",
+      "state": "Punjab"
+    },
+    {
+      "id": 12,
+      "name": "District Hospital, Gurdaspur",
+      "state": "Punjab"
+    },
+    {
+      "id": 13,
+      "name": "District Hospital Sangrur",
+      "state": "Punjab"
+    },
+    {
+      "id": 14,
+      "name": "District hospital Barnala",
+      "state": "Punjab"
+    },
+    {
+      "id": 15,
+      "name": "GGS Faridkot",
+      "state": "Punjab"
+    },
+    {
+      "id": 16,
+      "name": "District Hospital Nawanshahar",
+      "state": "Punjab"
+    },
+    {
+      "id": 17,
+      "name": "District Hospital Moga",
+      "state": "Punjab"
+    },
+    {
+      "id": 18,
+      "name": "District Hospital Ropar",
+      "state": "Punjab"
+    },
+    {
+      "id": 19,
+      "name": "District Hospital Fazilka",
+      "state": "Punjab"
+    },
+    {
+      "id": 20,
+      "name": "District Hospital Firozpur",
+      "state": "Punjab"
+    },
+    {
+      "id": 21,
+      "name": "District Hospital Mohali",
+      "state": "Punjab"
+    },
+    {
+      "id": 22,
+      "name": "District Hospital Pathankot",
+      "state": "Punjab"
+    },
+    {
+      "id": 23,
+      "name": "District hospital Tarntaran",
+      "state": "Punjab"
+    },
+    {
+      "id": 24,
+      "name": "District Hospital SBS Nagar",
+      "state": "Punjab"
+    },
+    {
+      "id": 25,
+      "name": "District Hospital Kharar",
+      "state": "Punjab"
+    },
+    {
+      "id": 26,
+      "name": "District Hospital Fatehgarh Sahib",
+      "state": "Punjab"
+    },
+    {
+      "id": 27,
+      "name": "Civil Hospital Karnal",
+      "state": "Haryana"
+    },
+    {
+      "id": 28,
+      "name": "L.N.J.P Kurukshetra",
+      "state": "Haryana"
+    },
+    {
+      "id": 29,
+      "name": "Civil Hospital Ambala",
+      "state": "Haryana"
+    },
+    {
+      "id": 30,
+      "name": "Civil Hospital Ambala Cantt",
+      "state": "Haryana"
+    },
+    {
+      "id": 31,
+      "name": "Civil Hospital Yamunanagar",
+      "state": "Haryana"
+    },
+    {
+      "id": 32,
+      "name": "District Hospital Jagadhari",
+      "state": "Haryana"
+    },
+    {
+      "id": 33,
+      "name": "District Hospital Kaithal",
+      "state": "Haryana"
+    },
+    {
+      "id": 34,
+      "name": "Civil hospital Bhiwani",
+      "state": "Haryana"
+    },
+    {
+      "id": 35,
+      "name": "District Hospital Hisar",
+      "state": "Haryana"
+    },
+    {
+      "id": 36,
+      "name": "District Hospital Gurugram",
+      "state": "Haryana"
+    },
+    {
+      "id": 37,
+      "name": "District Hospital Jhajhar",
+      "state": "Haryana"
+    },
+    {
+      "id": 38,
+      "name": "District Hospital Una",
+      "state": "Himachal Pradesh"
+    },
+    {
+      "id": 39,
+      "name": "I.G.M.C Shimla",
+      "state": "Himachal Pradesh"
+    },
+    {
+      "id": 40,
+      "name": "K.N.H Shimla",
+      "state": "Himachal Pradesh"
+    },
+    {
+      "id": 41,
+      "name": "M.G.M.S.C Khaneri Shimla",
+      "state": "Himachal Pradesh"
+    },
+    {
+      "id": 42,
+      "name": "RPGMC Tanbda Kangra",
+      "state": "Himachal Pradesh"
+    },
+    {
+      "id": 43,
+      "name": "District Hospital Bilaspur",
+      "state": "Himachal Pradesh"
+    },
+    {
+      "id": 44,
+      "name": "District Hospital Hamirpur",
+      "state": "Himachal Pradesh"
+    },
+    {
+      "id": 45,
+      "name": "Nahan, Painta Sahib, Sirmaur",
+      "state": "Himachal Pradesh"
+    },
+    {
+      "id": 46,
+      "name": "District Hospital Kullu",
+      "state": "Himachal Pradesh"
+    },
+    {
+      "id": 47,
+      "name": "District Hospital Mandi",
+      "state": "Himachal Pradesh"
+    },
+    {
+      "id": 48,
+      "name": "Distrcit hospital Rampur Kinnaur",
+      "state": "Himachal Pradesh"
+    },
+    {
+      "id": 49,
+      "name": "District Hospital Sundernagar",
+      "state": "Himachal Pradesh"
+    },
+    {
+      "id": 50,
+      "name": "District Hospital Solan",
+      "state": "Himachal Pradesh"
+    },
+    {
+      "id": 51,
+      "name": "District Hospital Chamba",
+      "state": "Himachal Pradesh"
+    }
+  ],
+  "byState": {
+    "Haryana": [
+      "Sector 6 Panchkula",
+      "Civil Hospital Karnal",
+      "L.N.J.P Kurukshetra",
+      "Civil Hospital Ambala",
+      "Civil Hospital Ambala Cantt",
+      "Civil Hospital Yamunanagar",
+      "District Hospital Jagadhari",
+      "District Hospital Kaithal",
+      "Civil hospital Bhiwani",
+      "District Hospital Hisar",
+      "District Hospital Gurugram",
+      "District Hospital Jhajhar"
+    ],
+    "Chandigarh": [
+      "Sector-16 Chandigarh"
+    ],
+    "Punjab": [
+      "Rajendra Hospital, Patiala",
+      "Patiala (Mata Kaushalya Hospital)",
+      "Bebe Nanaki mother child care hospital, Amritsar",
+      "District Hospital, Amritsar",
+      "SNCU GMC, Amritsar",
+      "Women & Child hospital Bathinda",
+      "District Hospital MCH wing, Hoshiarpur",
+      "Civil Hospital, Jalandhar",
+      "District hospital, Ludhiana",
+      "District Hospital, Gurdaspur",
+      "District Hospital Sangrur",
+      "District hospital Barnala",
+      "GGS Faridkot",
+      "District Hospital Nawanshahar",
+      "District Hospital Moga",
+      "District Hospital Ropar",
+      "District Hospital Fazilka",
+      "District Hospital Firozpur",
+      "District Hospital Mohali",
+      "District Hospital Pathankot",
+      "District hospital Tarntaran",
+      "District Hospital SBS Nagar",
+      "District Hospital Kharar",
+      "District Hospital Fatehgarh Sahib"
+    ],
+    "Himachal Pradesh": [
+      "District Hospital Una",
+      "I.G.M.C Shimla",
+      "K.N.H Shimla",
+      "M.G.M.S.C Khaneri Shimla",
+      "RPGMC Tanbda Kangra",
+      "District Hospital Bilaspur",
+      "District Hospital Hamirpur",
+      "Nahan, Painta Sahib, Sirmaur",
+      "District Hospital Kullu",
+      "District Hospital Mandi",
+      "Distrcit hospital Rampur Kinnaur",
+      "District Hospital Sundernagar",
+      "District Hospital Solan",
+      "District Hospital Chamba"
+    ]
+  }
+}

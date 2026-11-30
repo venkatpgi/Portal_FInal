@@ -264,7 +264,44 @@
 }
 .gac-table th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; color: var(--gac-muted); font-weight: 700; }
 .gac-row--gap { background: #fffaf0; }
+/* 25w0d–31w6d at check (eligible) vs outside inclusion window */
+.gac-row--inclusion { background: #ecfdf5; }
+.gac-table tr.gac-row--inclusion td:first-child { box-shadow: inset 4px 0 0 #0f9d73; }
+.gac-row--gap.gac-row--inclusion { background: #fffaf0; }
+.gac-table tr.gac-row--gap.gac-row--inclusion td:first-child { box-shadow: inset 4px 0 0 #d69e2e; }
+.gac-row--outside { background: #f1f5f9; }
+.gac-table tr.gac-row--outside td { color: #64748b; }
+.gac-table tr.gac-row--outside td:first-child { box-shadow: inset 4px 0 0 #94a3b8; }
 .gac-empty { color: var(--gac-muted); text-align: center !important; padding: 24px !important; }
+
+/* Filled Form A — prominent tappable screening id (View Entries). */
+.gac-form-a-link {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  padding: 4px 6px 4px 0;
+  margin: -2px 0;
+  text-align: left;
+  border-radius: 8px;
+  max-width: 100%;
+}
+.gac-form-a-link:hover { background: rgba(8, 126, 139, 0.06); }
+.gac-form-a-link:focus-visible { outline: 2px solid var(--gac-sky); outline-offset: 2px; }
+.gac-form-a-link svg { color: var(--gac-green); flex-shrink: 0; margin-top: 2px; }
+.gac-form-a-link__text { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.gac-form-a-link__label { font-size: 11px; font-weight: 700; color: var(--gac-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.gac-form-a-link__sid {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--gac-sky);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  line-height: 1.2;
+  word-break: break-all;
+}
 
 .gac-badge {
   display: inline-flex;

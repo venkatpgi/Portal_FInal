@@ -799,6 +799,10 @@ class NeonatalMorbidities(Base):
     # New field 54: cumulative dose for a second steroid drug, when the
     # baby received more than one course/drug during their stay.
     steroid_dose_2 = Column(Float)
+    steroid_cum_hydrocortisone = Column(Float)
+    steroid_cum_dexamethasone = Column(Float)
+    steroid_cum_budesonide = Column(Float)
+    steroid_cum_other = Column(Float)
     steroid_drug_other = Column(String)
     steroid_indication_other = Column(String)
 
@@ -1090,6 +1094,7 @@ class NeonatalMorbidities(Base):
     # ---------------- HOSPITAL COURSE (H12) — extended ----------------
     back_referral_hospital = Column(String)
     back_referral_other = Column(String)
+    back_referral_state = Column(String)
     designation = Column(String)
     discharge_hc = Column(Float)
     total_los = Column(Integer)
@@ -1991,7 +1996,7 @@ class InfectGIHemaDayLog(Base):
     npo                        = Column(Boolean, nullable=True)  # #10
     men                        = Column(Boolean, nullable=True)  # #11 Minimal Enteral Nutrition
     enteral_feeds_received     = Column(Boolean, nullable=True)  # #12
-    feed_type                  = Column(String,  nullable=True)  # #13 "PDHM,EBM,FM"
+    feed_type                  = Column(String,  nullable=True)  # #13 "PDHM,EBM,BM,FM"
     cumulative_feed_volume     = Column(Float,   nullable=True)  # #14 ml/kg/day
     cumulative_feed_volume_status = Column(String, nullable=True)
     feed_volume                = Column(Float,   nullable=True)  # #15 ml/kg/day

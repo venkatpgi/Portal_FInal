@@ -124,7 +124,7 @@ function DateField({ value, onChange, disabled = false, minDate, maxDate }) {
       minDate={minDate}
       maxDate={maxDate}
       dateFormat="dd/MM/yyyy"
-      placeholderText="dd/mm/yyyy"
+      placeholderText="DD/MM/YYYY"
       className="fk-input"
       disabled={disabled}
     />

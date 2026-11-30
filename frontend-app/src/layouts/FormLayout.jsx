@@ -20,9 +20,10 @@ const FormLayout = ({ children, currentForm, headerProps }) => {
 
   /* Block deep-links past allowed forms when enrollment is locked.
      - Screen failure / consent / GA: only Form A
-     - PPV not required (no_ppv): Forms A and B only (PI 2026-10-16)
+     - PPV not required (no_ppv): Forms A, B and C only
      - Resuscitation failure: Forms A, B, C, H12, I only */
-  const FORMS_ALLOWED_NO_PPV = new Set(["form_a", "form_b"]);
+  const FORMS_ALLOWED_NO_PPV = new Set(["form_a", "form_b", "form_c"]);
+  const FORMS_ALLOWED_GA_GE_32 = new Set(["form_a", "form_b"]);
   const FORMS_ALLOWED_RESUS_FAILURE = new Set([
     "form_a", "form_b", "form_c", "form_h12", "form_i",
   ]);
@@ -35,6 +36,9 @@ const FormLayout = ({ children, currentForm, headerProps }) => {
     if (reason === "no_ppv") {
       if (FORMS_ALLOWED_NO_PPV.has(currentForm)) return;
     }
+    if (reason === "ga_ge_32") {
+      if (FORMS_ALLOWED_GA_GE_32.has(currentForm)) return;
+    }
     if (reason === "resus_failure") {
       if (FORMS_ALLOWED_RESUS_FAILURE.has(currentForm)) return;
     }
@@ -43,8 +47,11 @@ const FormLayout = ({ children, currentForm, headerProps }) => {
     const eid = localStorage.getItem("current_enrollment_id");
     const usableEid = eid && eid !== "undefined" && eid !== "null" ? eid : null;
     let target;
-    if (reason === "no_ppv") {
+    if (reason === "ga_ge_32") {
       target = sid && sid !== "undefined" && sid !== "null" ? `/form-b/${sid}` : "/form-b";
+    } else if (reason === "no_ppv") {
+      target = usableEid ? `/form-c/${usableEid}`
+        : (sid && sid !== "undefined" && sid !== "null" ? `/form-b/${sid}` : "/form-b");
     } else if (reason === "resus_failure") {
       target = usableEid ? `/form-c/${usableEid}` : (sid ? `/form-b/${sid}` : "/form-b");
     } else {

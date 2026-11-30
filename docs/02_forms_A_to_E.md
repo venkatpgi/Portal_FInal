@@ -106,9 +106,8 @@ The sidebar shows the same switcher on every form of a twin.
 - "Does baby require ventilation (PPV)?" = No → **not randomised, locked**
   (`applyInitialStepsNotRequired`, `lockEnrollmentNoPpv`); server assigns
   `NR-<screening id>`.
-  **Enrolment ends at Form B** (PI 2026-10-16): Form C and later are not filled; the
-  sidebar opens only Forms A and B and the server refuses Form C
-  (`main._refuse_form_c_without_ppv`). A baby who needed PPV but was not
+  **Enrolment ends after Form C** (maternal details): sidebar `no_ppv` lock keeps
+  Forms D and later closed; Forms A–C are filled. A baby who needed PPV but was not
   randomised keeps all forms (followed for major outcomes).
 - **Randomised in error** (PI 2026-11-11, `randomised_in_error.py`): with PPV
   not required, Form B asks "Was the PORTAL blender activated (allocation
@@ -123,7 +122,7 @@ The sidebar shows the same switcher on every form of a twin.
   or answering No once saved (the Global PI corrects a wrong entry), and lets
   only the site PI or Global PI (`site_pi`, `superadmin`) reclassify to PPV
   Yes (a baby who needed PPV at activation, then breathed, is not an error).
-  Enrolment ends at Form B (sidebar no_ppv lock, Form C refused). Data query
+  Enrolment ends at Form C (sidebar `no_ppv` lock; Forms D+ locked). Data query
   `RANDOMISED_IN_ERROR` (site confirms, Global PI / Project Scientist signs
   off; resolves itself on reclassification) and one email per baby to the site
   and all-site recipients (run from `data_checks.run_checks`). Analysis plan:

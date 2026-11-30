@@ -1482,6 +1482,10 @@ class NeonatalMorbiditiesCreate(BaseModel):
     rx_vaso: Optional[bool] = None
     steroid_dose: Optional[float] = None
     steroid_dose_2: Optional[float] = None
+    steroid_cum_hydrocortisone: Optional[float] = None
+    steroid_cum_dexamethasone: Optional[float] = None
+    steroid_cum_budesonide: Optional[float] = None
+    steroid_cum_other: Optional[float] = None
     steroid_drug_other: Optional[str] = None
     steroid_indication_other: Optional[str] = None
 
@@ -1752,6 +1756,7 @@ class NeonatalMorbiditiesCreate(BaseModel):
     # ---------------- HOSPITAL COURSE (H12) — extended ----------------
     back_referral_hospital: Optional[str] = None
     back_referral_other: Optional[str] = None
+    back_referral_state: Optional[str] = None
     designation: Optional[str] = None
     discharge_hc: Optional[float] = None
     total_los: Optional[int] = None
@@ -2672,7 +2677,7 @@ class InfectGIHemaDayCreate(BaseModel):
     npo:                     Optional[bool]  = None  # #10
     men:                     Optional[bool]  = None  # #11 Minimal Enteral Nutrition
     enteral_feeds_received:  Optional[bool]  = None  # #12
-    feed_type:               Optional[str]   = None  # #13 "PDHM,EBM,FM"
+    feed_type:               Optional[str]   = None  # #13 "PDHM,EBM,BM,FM"
     cumulative_feed_volume:  Optional[float] = None  # #14 ml/kg/day
     cumulative_feed_volume_status: Optional[str] = None
     feed_volume:             Optional[float] = None  # #15 ml/kg/day

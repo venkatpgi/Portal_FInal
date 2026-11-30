@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
-  ArrowLeft, ChevronDown, ChevronRight, Plus, Save, Trash2, CheckCircle2, Pencil,
+  ArrowLeft, ChevronRight, Plus, Save, Trash2, CheckCircle2, Pencil,
   Heart, Wind, Beaker, Utensils, Brain, Droplet, Clock, Info, Scale, Activity,
+  History,
 } from "lucide-react";
 import api from "./api/axios";
 import { useAuth } from "./context/AuthContext";
@@ -30,6 +31,12 @@ import {
 import { getMapCpapMode, validateMapCpap } from "./utils/mapCpapMode";
 import { birthMoment, dayOfLifeSpan, dayOfLifeSwitchOn, describeDayOfLife } from "./utils/dayOfLife";
 import { isDateTimeBeforeBirth } from "./utils/clinicalDateBounds";
+import {
+  mmlEntriesFromSheet,
+  mmlSheetHasSavedData,
+  mmlTableDrillBlock,
+} from "./utils/mmlTableView";
+import MmlTableViewModal from "./MmlTableViewModal";
 import "./styles/RespCVNeuro.css";
 import "./styles/MinimalMonitoring.css";
 
@@ -1095,15 +1102,18 @@ const COVERAGE_HOUR_MARKS = [0, 4, 8, 12, 16, 20, 24];
  *  is obvious at a glance without implying every hour needs an entry — DMS
  *  is event-driven ("jot spot values as they occur"), not a fixed schedule,
  *  so this is a coverage reference, not a must-fill grid. */
-function CoverageTimeline({ tableRows, blockKey }) {
+function CoverageTimeline({ tableRows, blockKey, sheetDateYmd = "" }) {
   const spans = tableRows
     .map(({ entry, idx }) => ({ idx, ...coverageSpanForEntry(entry, blockKey) }))
     .filter(s => s.from != null);
+  const coverageLabel = sheetDateYmd && sheetDateYmd !== realCalendarDateYmd()
+    ? `this sheet (${formatDateToDDMMYYYY(sheetDateYmd)})`
+    : "today";
 
   if (!spans.length) {
     return (
       <div className="mml-coverage">
-        <div className="mml-coverage-empty">No readings logged yet today</div>
+        <div className="mml-coverage-empty">No readings logged yet for {coverageLabel}</div>
       </div>
     );
   }
@@ -1156,7 +1166,8 @@ function CoverageTimeline({ tableRows, blockKey }) {
    readings (the generic ScheduledFlowsheet, further below) — both share
    the same expectedSlots/buildFlowsheetRows row-building. */
 
-const GI_MILK_TYPES = ["FM", "EBM", "PDHM"];
+const GI_MILK_TYPES = ["FM", "EBM", "BM", "PDHM"];
+const GI_MILK_LABELS = { BM: "BM — Breast milk" };
 // "Log every" cadences for the hourly flowsheets (feeds, glucose, vitals);
 // 6/8/12 h added for stable babies (PI 2026-10-20).
 const HOURLY_FREQUENCY_OPTIONS = [1, 2, 3, 6, 8, 12];
@@ -1186,23 +1197,44 @@ function expectedSlots(frequencyHours) {
  *  slot_time doesn't match the current frequency's own boundaries (e.g. left
  *  over from a since-changed cadence) shown as its own row rather than
  *  dropped. */
-function occupiesFlowsheetView(entry, valueKeys, openedSlots) {
+function occupiesFlowsheetView(entry, valueKeys, openedSlots, showAllSavedRows = false) {
   if (!valueKeys || !valueKeys.length) return true;
   if (valueKeys.some(k => ans(entry?.[k]))) return true;
   // A just-tapped blank row has no clinical values yet — still render it.
   if (!hasEntryData(entry)) return true;
+  if (showAllSavedRows && hasEntryData(entry)) return true;
   const slot = entry.slot_time || "";
   return !!(openedSlots && slot && openedSlots.has(slot));
 }
 
-function buildFlowsheetRows(entries, frequencyHours, isToday, nowMinutes, minMinutes = null, valueKeys = null, openedSlots = null) {
+function deriveOpenedVitalsSlots(cvAList) {
+  const bp = new Set();
+  const temp = new Set();
+  for (const e of cvAList || []) {
+    const slot = e?.slot_time || "";
+    if (!slot) continue;
+    if (!hasEntryData(e)) continue;
+    if (entryHasKeys(e, CV_A_BP_KEYS)) bp.add(slot);
+    if (entryHasKeys(e, CV_A_TEMP_KEYS)) temp.add(slot);
+    if (!entryHasKeys(e, CV_A_BP_KEYS) && !entryHasKeys(e, CV_A_TEMP_KEYS)) {
+      bp.add(slot);
+      temp.add(slot);
+    }
+  }
+  return { bp, temp };
+}
+
+function buildFlowsheetRows(
+  entries, frequencyHours, isToday, nowMinutes, minMinutes = null,
+  valueKeys = null, openedSlots = null, showAllSavedRows = false,
+) {
   const real = entries || [];
   const slots = expectedSlots(frequencyHours);
   const bySlot = new Map();
   const orphans = [];
   const stepMin = Math.max(1, Number(frequencyHours) || 2) * 60;
   for (const e of real) {
-    if (!occupiesFlowsheetView(e, valueKeys, openedSlots)) continue;
+    if (!occupiesFlowsheetView(e, valueKeys, openedSlots, showAllSavedRows)) continue;
     // A reading from the tablet has a time but no slot_time (the app has no
     // slots): file it under the slot its time falls in (PI 2026-10-21).
     let slot = e.slot_time;
@@ -1267,7 +1299,7 @@ function DolDividerRow({ row, colSpan }) {
  *  used for the FiO2 AUC prefill. */
 function computeGiSummary(entries, frequencyHours) {
   const real = (entries || []).filter(hasEntryData);
-  const byType = { FM: 0, EBM: 0, PDHM: 0 };
+  const byType = { FM: 0, EBM: 0, BM: 0, PDHM: 0 };
   let totalVolume = 0;
   let efCount = 0;
   let npoCount = 0;
@@ -1292,14 +1324,19 @@ function computeGiSummary(entries, frequencyHours) {
 
 function GiFeedFlowsheet({
   entries, frequencyHours, onChangeFrequency, onChangeField, onAdd, onRemove,
-  disabled, sheetDate, errors, allowAdd = true, dolSwitch = null,
+  disabled, sheetDate, errors, allowAdd = true, dolSwitch = null, showAllSavedRows = false,
 }) {
   const isToday = sheetDate === realCalendarDateYmd();
   const nowMinutes = (() => {
     const d = new Date();
     return d.getHours() * 60 + d.getMinutes();
   })();
-  const rows = withDolDivider(buildFlowsheetRows(entries, frequencyHours, isToday, nowMinutes), dolSwitch);
+  const rows = withDolDivider(
+    buildFlowsheetRows(
+      entries, frequencyHours, isToday, nowMinutes, null, null, null, showAllSavedRows,
+    ),
+    dolSwitch,
+  );
   const summary = computeGiSummary(entries, frequencyHours);
   const timeMax = mmlMaxAllowedTimeForSheetDate(sheetDate);
 
@@ -1385,7 +1422,9 @@ function GiFeedFlowsheet({
                       <select className="mml-gi-select" value={e.milk_type || ""} disabled={disabled}
                         onChange={ev => onChangeField(e.id, "milk_type", ev.target.value)}>
                         <option value="">—</option>
-                        {GI_MILK_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
+                        {GI_MILK_TYPES.map(t => (
+                          <option key={t} value={t}>{GI_MILK_LABELS[t] ?? t}</option>
+                        ))}
                       </select>
                     ) : <span className="mml-flowsheet-dash">—</span>}
                   </td>
@@ -1431,7 +1470,7 @@ function GiFeedFlowsheet({
           <span className="mml-flowsheet-summary-value">{summary.npoHours}h</span>
         </div>
       </div>
-      <p className="mml-flowsheet-legend">FM = Formula Milk · EBM = Expressed Breast Milk · PDHM = Pasteurized Donor Human Milk</p>
+      <p className="mml-flowsheet-legend">FM = Formula Milk · EBM = Expressed Breast Milk · BM = Breast milk · PDHM = Pasteurized Donor Human Milk</p>
     </div>
   );
 }
@@ -1543,6 +1582,7 @@ function ScheduledFlowsheet({
   blockKey, columns, entries, frequencyHours, onChangeFrequency, onChangeField, onAdd, onRemove,
   disabled, sheetDate, errors, frequencyOptions = HOURLY_FREQUENCY_OPTIONS,
   allowAdd = true, dolSwitch = null, minTimeHm = "00:00", openedSlots = null,
+  showAllSavedRows = false,
 }) {
   const isToday = sheetDate === realCalendarDateYmd();
   const nowMinutes = (() => {
@@ -1552,7 +1592,9 @@ function ScheduledFlowsheet({
   const minMinutes = hhmmToMinutes(minTimeHm);
   const valueKeys = (columns || []).map(c => c.key);
   const rows = withDolDivider(
-    buildFlowsheetRows(entries, frequencyHours, isToday, nowMinutes, minMinutes, valueKeys, openedSlots),
+    buildFlowsheetRows(
+      entries, frequencyHours, isToday, nowMinutes, minMinutes, valueKeys, openedSlots, showAllSavedRows,
+    ),
     dolSwitch,
   );
   const summary = computeMinMaxSummary(entries, columns);
@@ -1689,6 +1731,7 @@ function ScheduledFlowsheet({
 function EntryBlock({
   blockKey, code, subsectionTitle, entries, onChangeEntry, onAdd, onRemove, disabled, blankFactory, children, fixedDate,
   errors = {}, allowNew = true, addLabel = "Log another reading", drugCfg = null, onStartDrugRow = null,
+  sheetDateYmd = "",
 }) {
   const fieldErr = (idx, key) => errors[`${blockKey}.${idx}.${key}`];
   const rowHasErr = (idx) =>
@@ -1731,6 +1774,9 @@ function EntryBlock({
   const entryDate = fixedDate || draft.date || "";
   const maxSheetDate = realCalendarDateYmd();
   const stampTimeMax = mmlMaxAllowedTimeForSheetDate(entryDate);
+  const historyDayLabel = sheetDateYmd && sheetDateYmd !== realCalendarDateYmd()
+    ? `this sheet (${formatDateToDDMMYYYY(sheetDateYmd)})`
+    : "today";
 
   return (
     <div className="rcn-subsection mml-subblock">
@@ -1746,7 +1792,7 @@ function EntryBlock({
 
       {!showForm && (
         <p className="mml-correction-hint">
-          Earlier sheet: tap <strong>Edit</strong> on a reading below to correct it. New readings go on today's sheet.
+          Earlier sheet: tap <strong>Edit</strong> on a reading below to correct it. New readings go on today&apos;s open sheet.
         </p>
       )}
       {showForm && (
@@ -1827,12 +1873,12 @@ function EntryBlock({
       )}
 
       <div className="mml-coverage-section">
-        <h4 className="mml-history-title">Coverage today</h4>
-        <CoverageTimeline tableRows={tableRows} blockKey={blockKey} />
+        <h4 className="mml-history-title">Coverage ({historyDayLabel})</h4>
+        <CoverageTimeline tableRows={tableRows} blockKey={blockKey} sheetDateYmd={sheetDateYmd || fixedDate} />
       </div>
 
       <div className="mml-history">
-        <h4 className="mml-history-title">Readings ({tableRows.length})</h4>
+        <h4 className="mml-history-title">Readings on {historyDayLabel} ({tableRows.length})</h4>
         {timelines.length > 0 && (
           <ul className="mml-drug-timelines" aria-label="Dose over time, per drug">
             {timelines.map(t => (
@@ -1844,7 +1890,7 @@ function EntryBlock({
           </ul>
         )}
         {tableRows.length === 0 ? (
-          <p className="mml-history-empty">No entries yet for this field today.</p>
+          <p className="mml-history-empty">No entries yet for this field on {historyDayLabel}.</p>
         ) : (
           <div className="mml-history-table-wrap">
             <table className="mml-history-table">
@@ -2052,6 +2098,9 @@ export default function MinimalMonitoringLog() {
   const [view, setView] = useState("sections"); // "sections" | "fields" | "detail"
   const [activeSection, setActiveSection] = useState(null);
   const [activeBlock, setActiveBlock] = useState(null);
+  const [showTableView, setShowTableView] = useState(false);
+  const [tableViewLoading, setTableViewLoading] = useState(false);
+  const [tableViewAllDays, setTableViewAllDays] = useState([]);
 
   const openSection = (key) => { setActiveSection(key); setActiveBlock(null); setView("fields"); };
   const openBlock = (key) => {
@@ -2105,6 +2154,8 @@ export default function MinimalMonitoringLog() {
   const sheetMode = sheetInfo?.mode || "open";
   const allowNew = sheetMode === "open";
   const isEditable = !stayClosed && sheetMode !== "closed";
+  /** Past / correction sheets: show every saved slot and reading (not only opened today). */
+  const showAllSavedFlowsheet = !allowNew;
   // Day of life from date + time of birth (utils/dayOfLife.js), display only.
   const birth = useMemo(() => birthMoment(dobYmd, tobHm), [dobYmd, tobHm]);
   const dolSwitch = useMemo(() => dayOfLifeSwitchOn(birth, sheetDate), [birth, sheetDate]);
@@ -2380,11 +2431,12 @@ export default function MinimalMonitoringLog() {
       const data = res?.data || {};
       const recordDate = data.record_date || ymd;
       setSheetDate(recordDate);
-      setEntries(ensureTrailingDraftRows(hydrateEntries(data), recordDate));
+      const hydrated = ensureTrailingDraftRows(hydrateEntries(data), recordDate);
+      setEntries(hydrated);
+      setOpenedVitalsSlots(deriveOpenedVitalsSlots(hydrated.cv_a));
       setGiFeedFrequencyHours(data.gi_feed_frequency_hours || 2);
       setGlucoseFrequencyHours(data.glucose_frequency_hours || 2);
       setVitalsFrequencyHours(data.vitals_frequency_hours || 2);
-      setOpenedVitalsSlots({ bp: new Set(), temp: new Set() });
       setWeightFrequencyHours(data.weight_frequency_hours || 24);
       setNotRequiredBlocks(Array.isArray(data.not_required_blocks) ? data.not_required_blocks : []);
       rememberMmlSheetDate(enrollmentId, recordDate);
@@ -2403,6 +2455,53 @@ export default function MinimalMonitoringLog() {
       setLoading(false);
       requestAnimationFrame(() => { hydratedRef.current = true; });
     }
+  };
+
+  const loadMmlTableView = async () => {
+    setShowTableView(true);
+    setTableViewLoading(true);
+    try {
+      let dates = sheetDates;
+      if (!dates?.length) dates = await loadSheetDates();
+      const modeMap = Object.fromEntries((dates || []).map(d => [d.date, d.mode || "open"]));
+      const ymds = (dates || []).map(d => d.date).filter(Boolean);
+      const results = await Promise.all(
+        ymds.map(date =>
+          api.get(`/minimal-monitoring/${enrollmentId}/on/${date}`)
+            .then(res => ({ date, data: res?.data }))
+            .catch(() => ({ date, data: null })),
+        ),
+      );
+      const allDays = results
+        .map(r => ({
+          date: r.date,
+          entries: r.data ? mmlEntriesFromSheet(r.data) : {},
+          mode: modeMap[r.date] || "open",
+          hasData: mmlSheetHasSavedData(r.data),
+        }))
+        .sort((a, b) => a.date.localeCompare(b.date));
+      setTableViewAllDays(allDays);
+    } catch (err) {
+      console.error("DMS table view load failed:", err);
+      setTableViewAllDays([]);
+    } finally {
+      setTableViewLoading(false);
+    }
+  };
+
+  const gotoSheetDateFromTable = (ymd) => {
+    setShowTableView(false);
+    if (ymd && ymd !== sheetDate) requestSheetDateChange(ymd);
+  };
+
+  const drillRowFromTable = async (ymd, row) => {
+    const block = mmlTableDrillBlock(row);
+    const section = block ? BLOCK_TO_SECTION[block] : null;
+    if (!block || !section) return;
+    setShowTableView(false);
+    if (ymd && ymd !== sheetDate) await requestSheetDateChange(ymd);
+    openSection(section);
+    openBlock(block);
   };
 
   const requestSheetDateChange = async (nextYmd) => {
@@ -2729,6 +2828,7 @@ export default function MinimalMonitoringLog() {
             errors={errors}
             minTimeHm={mmlMinAllowedTimeForSheetDate(sheetDate, dobYmd, tobHm)}
             openedSlots={openedVitalsSlots.bp}
+            showAllSavedRows={showAllSavedFlowsheet}
           />
         );
       case "cv_a_temp":
@@ -2749,11 +2849,12 @@ export default function MinimalMonitoringLog() {
             errors={errors}
             minTimeHm={mmlMinAllowedTimeForSheetDate(sheetDate, dobYmd, tobHm)}
             openedSlots={openedVitalsSlots.temp}
+            showAllSavedRows={showAllSavedFlowsheet}
           />
         );
       case "cv_b":
         return (
-          <EntryBlock allowNew={allowNew} fixedDate={sheetDate || ""} blockKey="cv_b" code="5.1.C" entries={entries.cv_b} disabled={!isEditable}
+          <EntryBlock allowNew={allowNew} fixedDate={sheetDate || ""} sheetDateYmd={sheetDate} blockKey="cv_b" code="5.1.C" entries={entries.cv_b} disabled={!isEditable}
             errors={errors}
             onChangeEntry={(i, k, v) => setEntryField("cv_b", i, k, v)}
             onAdd={blank => addEntry("cv_b", blank)} onRemove={i => removeEntry("cv_b", i)}
@@ -2828,7 +2929,7 @@ export default function MinimalMonitoringLog() {
         );
       case "resp_a":
         return (
-          <EntryBlock allowNew={allowNew} fixedDate={sheetDate || ""} blockKey="resp_a" code="5.2.A" entries={entries.resp_a} disabled={!isEditable}
+          <EntryBlock allowNew={allowNew} fixedDate={sheetDate || ""} sheetDateYmd={sheetDate} blockKey="resp_a" code="5.2.A" entries={entries.resp_a} disabled={!isEditable}
             errors={errors}
             onChangeEntry={(i, k, v) => setEntryField("resp_a", i, k, v)}
             onAdd={blank => addEntry("resp_a", blank)} onRemove={i => removeEntry("resp_a", i)}
@@ -2898,11 +2999,12 @@ export default function MinimalMonitoringLog() {
             errors={errors}
             frequencyOptions={[1]}
             minTimeHm={mmlMinAllowedTimeForSheetDate(sheetDate, dobYmd, tobHm)}
+            showAllSavedRows={showAllSavedFlowsheet}
           />
         );
       case "resp_b":
         return (
-          <EntryBlock allowNew={allowNew} fixedDate={sheetDate || ""} blockKey="resp_b" code="5.2.B" entries={entries.resp_b} disabled={!isEditable}
+          <EntryBlock allowNew={allowNew} fixedDate={sheetDate || ""} sheetDateYmd={sheetDate} blockKey="resp_b" code="5.2.B" entries={entries.resp_b} disabled={!isEditable}
             errors={errors}
             onChangeEntry={(i, k, v) => setEntryField("resp_b", i, k, v)}
             onAdd={blank => addEntry("resp_b", blank)} onRemove={i => removeEntry("resp_b", i)}
@@ -2927,7 +3029,7 @@ export default function MinimalMonitoringLog() {
         );
       case "resp_c":
         return (
-          <EntryBlock allowNew={allowNew} fixedDate={sheetDate || ""} blockKey="resp_c" code="5.2.C" entries={entries.resp_c} disabled={!isEditable}
+          <EntryBlock allowNew={allowNew} fixedDate={sheetDate || ""} sheetDateYmd={sheetDate} blockKey="resp_c" code="5.2.C" entries={entries.resp_c} disabled={!isEditable}
             errors={errors}
             onChangeEntry={(i, k, v) => setEntryField("resp_c", i, k, v)}
             onAdd={blank => addEntry("resp_c", blank)} onRemove={i => removeEntry("resp_c", i)}
@@ -3007,11 +3109,12 @@ export default function MinimalMonitoringLog() {
             dolSwitch={dolSwitch}
             errors={errors}
             minTimeHm={mmlMinAllowedTimeForSheetDate(sheetDate, dobYmd, tobHm)}
+            showAllSavedRows={showAllSavedFlowsheet}
           />
         );
       case "met_b":
         return (
-          <EntryBlock allowNew={allowNew} fixedDate={sheetDate || ""} blockKey="met_b" code="5.3.B" entries={entries.met_b} disabled={!isEditable}
+          <EntryBlock allowNew={allowNew} fixedDate={sheetDate || ""} sheetDateYmd={sheetDate} blockKey="met_b" code="5.3.B" entries={entries.met_b} disabled={!isEditable}
             errors={errors}
             onChangeEntry={(i, k, v) => setEntryField("met_b", i, k, v)}
             onAdd={blank => addEntry("met_b", blank)} onRemove={i => removeEntry("met_b", i)}
@@ -3048,11 +3151,12 @@ export default function MinimalMonitoringLog() {
             allowAdd={allowNew}
             dolSwitch={dolSwitch}
             errors={errors}
+            showAllSavedRows={showAllSavedFlowsheet}
           />
         );
       case "gi_b":
         return (
-          <EntryBlock allowNew={allowNew} fixedDate={sheetDate || ""} blockKey="gi_b" code="5.4.B" entries={entries.gi_b} disabled={!isEditable}
+          <EntryBlock allowNew={allowNew} fixedDate={sheetDate || ""} sheetDateYmd={sheetDate} blockKey="gi_b" code="5.4.B" entries={entries.gi_b} disabled={!isEditable}
             errors={errors}
             onChangeEntry={(i, k, v) => setEntryField("gi_b", i, k, v)}
             onAdd={blank => addEntry("gi_b", blank)} onRemove={i => removeEntry("gi_b", i)}
@@ -3072,6 +3176,7 @@ export default function MinimalMonitoringLog() {
             <EntryBlock
               allowNew={allowNew}
               fixedDate={sheetDate || ""}
+              sheetDateYmd={sheetDate}
               blockKey="neuro_a"
               subsectionTitle="Ventriculomegaly"
               entries={entries.neuro_a}
@@ -3103,6 +3208,7 @@ export default function MinimalMonitoringLog() {
             <EntryBlock
               allowNew={allowNew}
               fixedDate={sheetDate || ""}
+              sheetDateYmd={sheetDate}
               blockKey="neuro_b"
               subsectionTitle="Doppler"
               entries={entries.neuro_b}
@@ -3190,6 +3296,7 @@ export default function MinimalMonitoringLog() {
             dolSwitch={dolSwitch}
             errors={errors}
             minTimeHm={mmlMinAllowedTimeForSheetDate(sheetDate, dobYmd, tobHm)}
+            showAllSavedRows={showAllSavedFlowsheet}
           />
           {weightWarn && (
             <div className="mml-weight-warn" role="status">⚠ {weightWarn}</div>
@@ -3205,115 +3312,141 @@ export default function MinimalMonitoringLog() {
   return (
     <>
       <div className="rcn-page">
-        <div className="rcn-patient-header">
-          <div className="rcn-patient-header-title">
-            <div className="rcn-patient-header-badge">HELPER 1</div>
-            <h2 className="rcn-patient-header-form-name">Daily Monitoring Sheet (DMS)</h2>
-            <p className="rcn-patient-header-subtitle">
-              Same-day scratchpad — jot spot values as they occur, then copy into the CRF helpers
-            </p>
-            {stayClosed && (
-              <div className="rcn-status-banner rcn-status-banner--discharged">
-                <div className="rcn-status-banner-text">
-                  <strong>{stayEnd.died ? "Baby died" : "Patient Discharged"}</strong>
-                  <span>The last day was {stayEnd.date}. This sheet is closed for entries.</span>
-                </div>
-              </div>
-            )}
-            {stayEnd?.died && stayEnd.time && sheetDate === stayEnd.date && (
-              <div className="rcn-status-banner rcn-status-banner--discharged">
-                <div className="rcn-status-banner-text">
-                  <strong>Baby died at {stayEnd.time}</strong>
-                  <span>Readings timed after this are not accepted.</span>
-                </div>
-              </div>
-            )}
-            {!stayEnd && !isReadOnlyUser(user) && !showEndForm && (
-              <button type="button" className="btn btn-draft" onClick={() => setShowEndForm(true)}>
-                Record death or discharge
-              </button>
-            )}
-            {!stayEnd && showEndForm && (
-              <div className="mml-end-form">
-                <p>This updates Form H and closes the DMS and Helpers after this date.</p>
-                <label>Outcome
-                  <select value={endForm.outcome} onChange={e => setEndForm(f => ({ ...f, outcome: e.target.value }))}>
-                    {["Died", "Discharged", "Back referred", "Discharged home on request", "Left Against Medical Advice"]
-                      .map(o => <option key={o} value={o}>{o}</option>)}
-                  </select>
-                </label>
-                <label>{endForm.outcome === "Died" ? "Date of death" : "Date"}
-                  <input type="date" value={endForm.date} max={realCalendarDateYmd()}
-                    onChange={e => setEndForm(f => ({ ...f, date: e.target.value }))} />
-                </label>
-                {endForm.outcome === "Died" && (
-                  <label>Time of death (24 h)
-                    <input type="time" value={endForm.time}
-                      onChange={e => setEndForm(f => ({ ...f, time: e.target.value }))} />
-                  </label>
-                )}
-                <div>
-                  <button type="button" className="btn btn-save" onClick={recordEndOfStay}>Save</button>
-                  <button type="button" className="btn btn-draft" onClick={() => setShowEndForm(false)}>Cancel</button>
-                </div>
-                {endError && <div className="error-text" role="alert">{endError}</div>}
-              </div>
-            )}
-            <div className="mml-sheet-header-row">
-              <p className="mml-sheet-note">
-                New readings go on today's sheet (yesterday's too until {MML_DROPDOWN_CUTOFF_HOUR}:00).
-                An earlier sheet opens for corrections until that day's Helper 2, 4 or 5 is locked.
-                Every section uses this date.
+        <div className="rcn-patient-header mml-page-header">
+          <div className="mml-header-top">
+            <div className="mml-header-brand">
+              <div className="rcn-patient-header-badge">HELPER 1</div>
+              <h2 className="rcn-patient-header-form-name">Daily Monitoring Sheet (DMS)</h2>
+              <p className="rcn-patient-header-subtitle">
+                Same-day scratchpad — jot spot values as they occur, then copy into the CRF helpers.
               </p>
-              {sheetDateOptions.length > 1 ? (
-                <label className="mml-sheet-date-label">
-                  <span className="mml-sheet-date-label-text">Date</span>
-                  <select
-                    className="rcn-text-input mml-sheet-date-select"
-                    value={sheetDate}
-                    disabled={loading || !sheetDate}
-                    onChange={e => requestSheetDateChange(e.target.value)}
-                  >
-                    {sheetDateOptions.map(o => (
+            </div>
+            <div className="rcn-patient-cards mml-header-cards">
+              <MetricCard label="Enrolment ID" value={patientInfo.enrollmentId} tone="blue" />
+              <MetricCard label="Gestation" value={patientInfo.gestation} tone="teal" />
+              <MetricCard label="Mother's Name" value={patientInfo.motherName} tone="violet" />
+              <MetricCard label="Baby UID" value={patientInfo.babyUid} tone="amber" />
+            </div>
+          </div>
+
+          <div className="mml-header-toolbar">
+            <div className="mml-header-toolbar-primary">
+              <div className="mml-toolbar-field mml-toolbar-field--date">
+                <span className="mml-toolbar-field-label" id="mml-sheet-date-label">Sheet date</span>
+                <select
+                  className="rcn-text-input mml-sheet-date-select mml-toolbar-control"
+                  value={sheetDate}
+                  disabled={loading || !sheetDate || !sheetDateOptions.length}
+                  onChange={e => requestSheetDateChange(e.target.value)}
+                  aria-describedby="mml-sheet-help"
+                  aria-labelledby="mml-sheet-date-label"
+                >
+                  {(sheetDateOptions.length ? sheetDateOptions : [{ value: sheetDate, label: formatDateToDDMMYYYY(sheetDate) }])
+                    .map(o => (
                       <option key={o.value} value={o.value}>{o.label}</option>
                     ))}
-                  </select>
-                </label>
-              ) : (
-                <p className="mml-sheet-date-fixed">
-                  {sheetDate ? formatDateToDDMMYYYY(sheetDate) : "—"}
-                </p>
-              )}
+                </select>
+              </div>
+              <div className="mml-toolbar-field mml-toolbar-field--table">
+                <span className="mml-toolbar-field-label">Saved data</span>
+                <button
+                  type="button"
+                  className="mml-table-view-btn mml-toolbar-control"
+                  onClick={loadMmlTableView}
+                  title="All saved days and parameters in one grid — filters and reading detail"
+                >
+                  <History size={15} strokeWidth={2.25} aria-hidden="true" />
+                  <span className="mml-table-view-btn-text">
+                    <span className="mml-table-view-btn-title">Table view</span>
+                    <span className="mml-table-view-btn-sep" aria-hidden="true">·</span>
+                    <span className="mml-table-view-btn-sub">All days</span>
+                  </span>
+                </button>
+              </div>
             </div>
+            {sheetMode !== "open" && (
+              <span className={`mml-sheet-mode-pill mml-sheet-mode-pill--${sheetMode}`}>
+                {sheetMode === "correction" ? "Corrections only" : "View only"}
+              </span>
+            )}
             {sheetDate && dobYmd && (
-              <p className="mml-dol-line">
-                {birth ? `Age on this sheet: ${describeDayOfLife(sheetDol)}`
-                  : "Day of life: time of birth not entered in Form B."}
+              <p className="mml-dol-line mml-dol-line--toolbar">
+                {birth ? describeDayOfLife(sheetDol) : "Day of life: enter time of birth in Form B."}
               </p>
             )}
-            {sheetMode === "correction" && (
-              <div className="rcn-status-banner mml-correction-banner">
-                <div className="rcn-status-banner-text">
-                  <strong>Correcting the sheet of {formatDateToDDMMYYYY(sheetDate)}</strong>
-                  <span>Edit or remove saved readings. New readings go on today's sheet.</span>
-                </div>
-              </div>
-            )}
-            {sheetMode === "closed" && sheetInfo?.reason && (
-              <div className="rcn-status-banner rcn-status-banner--discharged">
-                <div className="rcn-status-banner-text">
-                  <strong>View only</strong>
-                  <span>{sheetInfo.reason}</span>
-                </div>
+            {!stayEnd && !isReadOnlyUser(user) && !showEndForm && (
+              <div className="mml-header-toolbar-actions">
+                <button type="button" className="btn btn-draft mml-header-end-btn" onClick={() => setShowEndForm(true)}>
+                  Record death or discharge
+                </button>
               </div>
             )}
           </div>
-          <div className="rcn-patient-cards">
-            <MetricCard label="Enrolment ID" value={patientInfo.enrollmentId} tone="blue" />
-            <MetricCard label="Gestation" value={patientInfo.gestation} tone="teal" />
-            <MetricCard label="Mother's Name" value={patientInfo.motherName} tone="violet" />
-            <MetricCard label="Baby UID" value={patientInfo.babyUid} tone="amber" />
-          </div>
+
+          <p id="mml-sheet-help" className="mml-sheet-note mml-sheet-note--compact">
+            New readings go on today&apos;s open sheet (until {MML_DROPDOWN_CUTOFF_HOUR}:00, yesterday still counts as open).
+            Choose another date to review or correct past entries.
+          </p>
+
+          {!stayEnd && showEndForm && (
+            <div className="mml-end-form">
+              <p>This updates Form H and closes the DMS and Helpers after this date.</p>
+              <label>Outcome
+                <select value={endForm.outcome} onChange={e => setEndForm(f => ({ ...f, outcome: e.target.value }))}>
+                  {["Died", "Discharged", "Back referred", "Discharged home on request", "Left Against Medical Advice"]
+                    .map(o => <option key={o} value={o}>{o}</option>)}
+                </select>
+              </label>
+              <label>{endForm.outcome === "Died" ? "Date of death" : "Date"}
+                <input type="date" value={endForm.date} max={realCalendarDateYmd()}
+                  onChange={e => setEndForm(f => ({ ...f, date: e.target.value }))} />
+              </label>
+              {endForm.outcome === "Died" && (
+                <label>Time of death (24 h)
+                  <input type="time" value={endForm.time}
+                    onChange={e => setEndForm(f => ({ ...f, time: e.target.value }))} />
+                </label>
+              )}
+              <div>
+                <button type="button" className="btn btn-save" onClick={recordEndOfStay}>Save</button>
+                <button type="button" className="btn btn-draft" onClick={() => setShowEndForm(false)}>Cancel</button>
+              </div>
+              {endError && <div className="error-text" role="alert">{endError}</div>}
+            </div>
+          )}
+
+          {stayClosed && (
+            <div className="rcn-status-banner rcn-status-banner--discharged">
+              <div className="rcn-status-banner-text">
+                <strong>{stayEnd.died ? "Baby died" : "Patient Discharged"}</strong>
+                <span>The last day was {stayEnd.date}. This sheet is closed for entries.</span>
+              </div>
+            </div>
+          )}
+          {stayEnd?.died && stayEnd.time && sheetDate === stayEnd.date && (
+            <div className="rcn-status-banner rcn-status-banner--discharged">
+              <div className="rcn-status-banner-text">
+                <strong>Baby died at {stayEnd.time}</strong>
+                <span>Readings timed after this are not accepted.</span>
+              </div>
+            </div>
+          )}
+          {sheetMode === "correction" && (
+            <div className="rcn-status-banner mml-correction-banner">
+              <div className="rcn-status-banner-text">
+                <strong>Correcting {formatDateToDDMMYYYY(sheetDate)}</strong>
+                <span>Edit or remove saved readings here. To log new spot values, switch to today&apos;s open sheet.</span>
+              </div>
+            </div>
+          )}
+          {sheetMode === "closed" && sheetInfo?.reason && (
+            <div className="rcn-status-banner rcn-status-banner--discharged">
+              <div className="rcn-status-banner-text">
+                <strong>View only</strong>
+                <span>{sheetInfo.reason}</span>
+              </div>
+            </div>
+          )}
         </div>
 
         {loading ? <div className="rcn-loading">Loading sheet…</div> : (
@@ -3403,6 +3536,16 @@ export default function MinimalMonitoringLog() {
           <Save size={15} /> {saving ? "Saving..." : "Save"}
         </button>
       </div>
+
+      <MmlTableViewModal
+        open={showTableView}
+        onClose={() => setShowTableView(false)}
+        loading={tableViewLoading}
+        allDays={tableViewAllDays}
+        birth={birth}
+        onGotoDate={gotoSheetDateFromTable}
+        onDrillRow={drillRowFromTable}
+      />
     </>
   );
 }

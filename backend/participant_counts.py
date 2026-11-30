@@ -42,8 +42,13 @@ def is_form_a_draft(row):
 
     Historical rows from before is_complete was sent have is_complete NULL
     and stay out of this tile. New drafts always write is_complete.
+    A recorded consent choice (Yes / No / Not approached) is a finished Form A,
+    not a draft — even if explicitly_saved was not sent on older mobile saves.
     """
     if getattr(row, "explicitly_saved", None) is True:
+        return False
+    consent = getattr(row, "consent_given", None)
+    if consent in ("No", "Yes", "Not approached"):
         return False
     return getattr(row, "is_complete", None) is not None
 

@@ -199,7 +199,7 @@ Active / Failure / Pending badge, which showed refused consent as "Pending":
 | Consent refused / Not approached for consent | GA in window, consent No / Not approached |
 | Consented, awaiting delivery | Eligible, no Form B |
 | Delivered, Form B incomplete | Form B exists, PPV / randomisation not answered |
-| Delivered, no PPV (A-B only) | Form B PPV required = No |
+| Delivered, no PPV (A-C only) | Form B PPV required = No |
 | PPV, not randomised | PPV Yes, randomised No |
 | Randomised | Form B randomised Yes |
 | Consent withdrawn / Discharged home undelivered / Readmitted, awaiting delivery / Delivered here, Form B missing / Delivered elsewhere / Lost to follow-up (undelivered) | Consented, no Form B: from Form A A6 pregnancy follow-up (`patient_stage.followup_stage`) |
@@ -226,7 +226,7 @@ non-deleted Form A at the sites in scope (DRAFT / blank-site shells left out).
 | Needed PPV | Form B PPV required = Yes, or randomised = Yes |
 | Randomised | Form B randomised = Yes (the Dashboard's "Enrolled", target 700) |
 | PPV, not randomised | PPV Yes, randomised No |
-| No PPV (A–B only) | PPV required = No |
+| No PPV (A–C only) | PPV required = No |
 
 No arm is shown: allocation is not in this database (blinded). Clicking a
 View Entries tile lists exactly the records counted (`ids` in the summary);

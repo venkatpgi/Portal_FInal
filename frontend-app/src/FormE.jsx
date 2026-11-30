@@ -6,6 +6,7 @@ import "./styles/FormC1.css";
 import { useFormProgress } from "./context/FormProgressContext";
 import { usePatient } from "./context/PatientContext";
 import useFormSession from "./hooks/useFormSession";
+import { cloneFormSnapshot } from "./utils/editModeGuard";
 import NotesBox from "./components/NotesBox";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
@@ -510,6 +511,7 @@ export default function FormE() {
   const [touched,   setTouched]   = useState({});
   const [isSaved,   setIsSaved]   = useState(false);
   const [isEditing, setIsEditing] = useState(false);
+  const editBaselineRef = useRef(null);
   const [message,   setMessage]   = useState("");
   const [showSaveSuccess, setShowSaveSuccess] = useState(false);
   const [isFormELoaded, setIsFormELoaded] = useState(false);
@@ -547,8 +549,6 @@ export default function FormE() {
   /* ── Build payload for auto-save (draft-safe, no validation) ── */
   const buildAutoPayload = () => ({
     enrollment_id: formData.enrollment_id,
-    // Green tick: this form's own Save validation passes (collectFormEErrors).
-    is_complete: Object.keys(collectFormEErrors()).length === 0,
     baby_uid: formData.baby_uid,
     annual_number: formData.annual_number,
     baby_name: formData.baby_name,
@@ -594,7 +594,7 @@ export default function FormE() {
     recordId: enrollmentId,
     buildPayload: buildAutoPayload,
     endpoint: "/nicu-admission",
-    enabled: !!(enrollmentId) && isBirthLoaded && isFormELoaded && (!isSaved || isEditing),
+    enabled: !!(enrollmentId) && isBirthLoaded && isFormELoaded && !isSaved,
   });
   const { markDirty, resetInitialRender } = session;
 
@@ -1099,6 +1099,7 @@ export default function FormE() {
       setMessage("✅ Form E saved successfully");
       setShowSaveSuccess(true);
       setIsSaved(true); setIsEditing(false);
+      editBaselineRef.current = null;
       setTimeout(() => setMessage(""), 3000);
       return true;
       // Do NOT navigate here — only navigate when user clicks "Next"
@@ -1191,11 +1192,19 @@ export default function FormE() {
                 {isSaved && (
                   <button type="button"
                     className={`btn-edit-form-header${isEditing ? " editing-active" : ""}`}
-                    onClick={() => setIsEditing(p => {
-                      const next = !p;
-                      if (!next) resetInitialRender();
-                      return next;
-                    })}>
+                    onClick={() => {
+                      if (!isEditing) {
+                        editBaselineRef.current = cloneFormSnapshot(formData);
+                        setIsEditing(true);
+                        return;
+                      }
+                      if (session.isDirty && editBaselineRef.current) {
+                        setFormData(editBaselineRef.current);
+                        session.resetInitialRender();
+                      }
+                      editBaselineRef.current = null;
+                      setIsEditing(false);
+                    }}>
                     {isEditing ? "✓ Done Editing" : "Edit Form"}
                   </button>
                 )}

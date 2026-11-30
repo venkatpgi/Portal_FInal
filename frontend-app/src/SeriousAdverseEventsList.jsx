@@ -110,7 +110,7 @@ function DateField({ value, onChange, disabled = false }) {
         selected={value ? parseDateOnly(value) : null}
         onChange={(date) => onChange(date ? toDateOnlyValue(date) : "")}
         dateFormat="dd/MM/yyyy"
-        placeholderText="dd/mm/yyyy"
+        placeholderText="DD/MM/YYYY"
         className="sl-input"
         disabled={disabled}
         portalId="root"

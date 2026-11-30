@@ -15,6 +15,7 @@ import {
   Inbox, XCircle, Ban, Clock, Hourglass, Baby, Shuffle, CheckCircle2, UserX, Search,
 } from "lucide-react";
 import api from "./api/axios";
+import { fetchAllScreenings, fetchPiiBatch } from "./utils/screeningList";
 import { useAuth } from "./context/AuthContext";
 import GlobalSiteFilter, { siteQueryParams } from "./components/dashboard/GlobalSiteFilter";
 import { isGlobalUser } from "./utils/roles";
@@ -170,26 +171,16 @@ export default function Dashboard() {
     setLoading(true);
     setLoadError(null);
     try {
-      const [opsRes, scrRes, stageRes] = await Promise.all([
+      const [opsRes, list, stageRes] = await Promise.all([
         api.get("/dashboard/ops-summary", { params: siteQueryParams(apiSite) }),
-        api.get("/screenings/", { params: { limit: 500 } }),
+        fetchAllScreenings(),
         api.get("/screenings/stages").catch(() => ({ data: {} })),
       ]);
       setOps(opsRes.data);
       setStageByScreening(stageRes.data || {});
-      const list = Array.isArray(scrRes.data) ? scrRes.data : [];
       setScreenings(list);
       const sids = list.map(d => d.screening_id).filter(Boolean);
-      if (sids.length) {
-        try {
-          const piiRes = await api.post("/pii/batch", { screening_ids: sids });
-          setPiiByScreening(piiRes.data?.items || {});
-        } catch {
-          setPiiByScreening({});
-        }
-      } else {
-        setPiiByScreening({});
-      }
+      setPiiByScreening(sids.length ? await fetchPiiBatch(sids) : {});
     } catch (err) {
       setLoadError(err.response?.data?.detail || "Failed to load live dashboard data");
     } finally {

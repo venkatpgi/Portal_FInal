@@ -76,3 +76,15 @@ def test_consent_refused_tile():
              (row("01-r2", consent="Yes"), "Eligible", "awaiting_delivery", None)]
     m = members(items)
     assert m["consent_refused"] == ["01-r1"] and "01-r1" in m["not_eligible"]
+
+
+def test_consent_refused_is_not_a_draft():
+    items = [
+        (row("01-r1", consent="No", explicitly_saved=True, is_complete=True),
+         "Not Eligible", "consent_refused", None),
+        (row("01-d1", consent=None, explicitly_saved=False, is_complete=False),
+         "Pending", "consent_pending", None),
+    ]
+    m = members(items)
+    assert "01-r1" not in m["drafts"]
+    assert m["drafts"] == ["01-d1"]

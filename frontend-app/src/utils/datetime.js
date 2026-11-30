@@ -143,8 +143,16 @@ export function parseDateOnly(value) {
   const s = String(value).trim();
   let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  m = s.match(/^(\d{2})[/-](\d{2})[/-](\d{4})/);
-  if (m) return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+  /* DD/MM/YYYY (also D/M/YY) — never US month-first. */
+  m = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})/);
+  if (m) {
+    let y = Number(m[3]);
+    if (y < 100) y += 2000;
+    const day = Number(m[1]);
+    const month = Number(m[2]);
+    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+    return new Date(y, month - 1, day);
+  }
   return null;
 }
 

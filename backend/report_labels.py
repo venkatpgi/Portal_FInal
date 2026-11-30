@@ -28,7 +28,7 @@ WORDS = {
     "phvd": "PHVD", "phh": "PHH", "pvhi": "PVHI", "ich": "ICH", "csf": "CSF", "vi": "VI",
     "ahw": "AHW", "tod": "TOD", "aca": "ACA", "mca": "MCA", "ri": "RI", "la": "LA", "ao": "Ao",
     "lpa": "LPA", "tdd": "TDD", "sbp": "SBP", "dbp": "DBP", "vis": "VIS", "alp": "ALP",
-    "ebm": "EBM", "pdhm": "PDHM", "pn": "PN", "tpn": "TPN", "hc": "HC", "hr": "HR",
+    "ebm": "EBM", "bm": "BM", "pdhm": "PDHM", "pn": "PN", "tpn": "TPN", "hc": "HC", "hr": "HR",
     "tlc": "TLC", "vdrl": "VDRL", "hiv": "HIV", "tb": "TB", "edf": "EDF", "et": "ET",
     "pma": "PMA", "a": "A", "arop": "A-ROP", "vegf": "VEGF", "nichd": "NICHD", "sib": "SIB",
     "eos": "early-onset", "los": "late-onset", "crf": "CRF",
@@ -187,6 +187,7 @@ OVERRIDES = {
     "H.age_first_feed": "Age at first feed",
     "H.back_referred_hospital": "Back-referred to hospital",
     "H.back_referral_hospital": "Back-referral hospital",
+    "H.back_referral_state": "Back-referral state",
     "H.infection_flags_reviewed": "Infection flags reviewed",
     "H.rop_flags_reviewed": "ROP flags reviewed",
     # Form I

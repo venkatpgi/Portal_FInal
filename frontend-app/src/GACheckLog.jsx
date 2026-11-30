@@ -26,10 +26,11 @@ import { SITE_ORDER, siteDisplayName } from "./utils/siteNames";
 import { formatDateToDDMMYYYY } from "./utils/datetime";
 import { findDuplicateCr, maternalUidLiveError, maternalUidPlaceholder, maternalUidSaveError, sanitizeMaternalUid } from "./utils/maternalUid";
 import { collapseSearchSpaces, filterGaChecks } from "./utils/gaCheckSearch";
+import { gaCheckFormAOutcome, gaCheckFormAShortLabel, gaCheckHasFilledFormA } from "./utils/gaCheckOutcome";
 import useEntryFocus from "./hooks/useEntryFocus";
 import { stripDigits, toPersonNameCase } from "./utils/personName";
 import {
-  Search, AlertTriangle, CheckCircle2, ArrowRight, RefreshCw, X,
+  Search, AlertTriangle, CheckCircle2, ArrowRight, RefreshCw, X, UserX,
 } from "lucide-react";
 import "./GACheckLog.css";
 
@@ -90,6 +91,62 @@ export const GA_CHECK_SEED_KEY = "ga_check_seed";
 // computed on every load, never stored. The stored "eligible" stays the
 // eligibility at the time of the check (what the CONSORT boxes count).
 const fmtGa = (days) => (days == null ? "" : `${Math.floor(days / 7)}w ${days % 7}d`);
+
+function GaCheckOutcomeBadge({ e, unreliable }) {
+  if (e.found_iufd) {
+    return <span className="gac-badge gac-badge--not-eligible">IUFD</span>;
+  }
+  const out = gaCheckFormAOutcome(e);
+  if (out) {
+    if (out.tone === "refused" || out.tone === "muted") {
+      return (
+        <span className="gac-badge gac-badge--not-eligible">
+          <UserX size={13} /> {out.label}
+        </span>
+      );
+    }
+    return (
+      <span className="gac-badge gac-badge--continued">
+        <CheckCircle2 size={13} /> {out.label}
+      </span>
+    );
+  }
+  if (e.eligible) {
+    return (
+      <span className="gac-badge gac-badge--gap">
+        <AlertTriangle size={13} /> Eligible, no Form A
+      </span>
+    );
+  }
+  if (e.eligible === false) {
+    return <span className="gac-badge gac-badge--not-eligible">Not eligible</span>;
+  }
+  if (unreliable) {
+    return <span className="gac-badge gac-badge--unknown">Unreliable source</span>;
+  }
+  return <span className="gac-badge gac-badge--unknown">Gestation unknown</span>;
+}
+
+function GaCheckOutcomeCell({ e, unreliable, onOpenFormA }) {
+  if (gaCheckHasFilledFormA(e)) {
+    const sid = String(e.screening_id || "").trim();
+    return (
+      <button
+        type="button"
+        className="gac-form-a-link"
+        title="Open Form A (Screening)"
+        onClick={() => onOpenFormA(sid)}
+      >
+        <CheckCircle2 size={16} aria-hidden />
+        <span className="gac-form-a-link__text">
+          <span className="gac-form-a-link__label">{gaCheckFormAShortLabel(e)}</span>
+          <span className="gac-form-a-link__sid">{sid}</span>
+        </span>
+      </button>
+    );
+  }
+  return <GaCheckOutcomeBadge e={e} unreliable={unreliable} />;
+}
 
 function LiveBadge({ e }) {
   switch (e.live_status) {
@@ -347,6 +404,17 @@ export default function GACheckLog() {
      page is left/reloaded (component state, not a timer), but the entry
      itself stays eligible-and-uncontinued indefinitely, so the action to
      resume it must not disappear along with the banner. */
+  const openFilledFormA = useCallback((screeningId) => {
+    const sid = String(screeningId || "").trim();
+    if (!sid) return;
+    try {
+      localStorage.setItem("current_screening_id", sid);
+    } catch {
+      /* private window */
+    }
+    navigate(`/form-a/${sid}`);
+  }, [navigate]);
+
   const continueEntryToFormA = (entry) => {
     localStorage.setItem(GA_CHECK_SEED_KEY, JSON.stringify({
       id: entry.id,
@@ -676,11 +744,18 @@ export default function GACheckLog() {
                 const isGap = e.in_gap != null ? e.in_gap : (e.eligible && !e.continued_to_screening);
                 const unreliable = e.ga_source && e.ga_source !== RELIABLE_SOURCE;
                 const done = e.live_status === "delivered";
+                const inInclusion = e.eligible === true;
+                const outInclusion = e.eligible === false;
                 return (
                   <tr
                     key={e.id}
                     id={`gac-entry-${e.id}`}
-                    className={[isGap ? "gac-row--gap" : done ? "gac-row--done" : "", focusedId === e.id ? "gac-row--focus" : ""].join(" ").trim()}
+                    className={[
+                      isGap ? "gac-row--gap" : inInclusion ? "gac-row--inclusion" : "",
+                      !isGap && outInclusion ? "gac-row--outside" : "",
+                      done ? "gac-row--done" : "",
+                      focusedId === e.id ? "gac-row--focus" : "",
+                    ].filter(Boolean).join(" ")}
                   >
                     <td className="gac-entry-no">#{e.id}</td>
                     <td>{e.check_date ? formatDateToDDMMYYYY(e.check_date) : "—"}</td>
@@ -713,23 +788,15 @@ export default function GACheckLog() {
                     <td>
                       <div className="gac-badge-stack">
                       <LiveBadge e={e} />
-                      {e.live_status && e.live_status !== "cr_check" && !e.continued_to_screening && !e.has_form_a ? null : e.found_iufd ? (
-                        <span className="gac-badge gac-badge--not-eligible">IUFD</span>
-                      ) : (e.continued_to_screening || e.has_form_a) ? (
-                        <span className="gac-badge gac-badge--continued">
-                          <CheckCircle2 size={13} /> Form A started{e.screening_id ? ` — ${e.screening_id}` : ""}
-                        </span>
-                      ) : e.eligible ? (
-                        <span className="gac-badge gac-badge--gap">
-                          <AlertTriangle size={13} /> Eligible, no Form A
-                        </span>
-                      ) : e.eligible === false ? (
-                        <span className="gac-badge gac-badge--not-eligible">Not eligible</span>
-                      ) : unreliable ? (
-                        <span className="gac-badge gac-badge--unknown">Unreliable source</span>
-                      ) : (
-                        <span className="gac-badge gac-badge--unknown">Gestation unknown</span>
-                      )}
+                      {e.live_status && e.live_status !== "cr_check" && !e.continued_to_screening && !e.has_form_a
+                        ? null
+                        : (
+                          <GaCheckOutcomeCell
+                            e={e}
+                            unreliable={unreliable}
+                            onOpenFormA={openFilledFormA}
+                          />
+                        )}
                       </div>
                     </td>
                     <td>

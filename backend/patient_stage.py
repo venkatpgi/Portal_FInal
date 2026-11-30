@@ -20,7 +20,7 @@ STAGES = {
     "not_approached": ("Not approached for consent", "failure"),
     "awaiting_delivery": ("Consented, awaiting delivery", "active"),
     "form_b_incomplete": ("Delivered, Form B incomplete", "pending"),
-    "no_ppv": ("Delivered, no PPV (A-B only)", "complete"),
+    "no_ppv": ("Delivered, no PPV (A-C only)", "complete"),
     "not_randomised": ("PPV, not randomised", "complete"),
     "randomised": ("Randomised", "eligible"),
     # Blender activated, PPV not needed (randomised_in_error.py): not followed

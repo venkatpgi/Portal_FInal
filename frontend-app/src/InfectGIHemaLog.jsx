@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useParams, useNavigate } from "react-router-dom";
 import api from "./api/axios";
-import { getMmlSheet } from "./utils/mmlSheetFetch";
+import { clearMmlSheetCache, getMmlSheet } from "./utils/mmlSheetFetch";
 import { helperLastRequiredDay, isHelperLogComplete } from "./utils/formCompletion";
 import { toDateOnlyValue, formatIsoDateMedium, formatStampShort, formatAuditDateTime, formatDateToDDMMYYYY, nicuDayNumberFromDay1, nicuDayForCalendarYmd, calendarDateForNicuDay, NICU_DAY_GRACE_HOUR, helperDayStripLength } from "./utils/datetime";
 import DayOfLifeNote from "./components/helper/DayOfLifeNote";
@@ -155,22 +155,29 @@ function mergeGiAMilkTypeLists(a, b) {
   return out;
 }
 
-async function loadMmlGiAMilkTypesForHelperDay(enrollmentId, recordDate) {
+async function loadMmlGiAMilkTypesForHelperDay(enrollmentId, recordDate, bustCache = false) {
   let merged = [];
   const ingest = (payload) => {
     if (!payload) return;
     merged = mergeGiAMilkTypeLists(merged, parseGiAMilkTypes(payload, recordDate));
   };
   try {
-    const res = await getMmlSheet(`/minimal-monitoring/${enrollmentId}/on/${recordDate}`);
+    const res = await bustCache
+      ? await api.get(`/minimal-monitoring/${enrollmentId}/on/${recordDate}`)
+      : await getMmlSheet(`/minimal-monitoring/${enrollmentId}/on/${recordDate}`);
     ingest(res?.data);
   } catch (_) { /* optional */ }
-  if (merged.length > 0) return merged;
+  if (merged.length > 0 && !bustCache) return merged;
   try {
-    const res = await getMmlSheet(
-      `/minimal-monitoring/${enrollmentId}/today`,
-      { params: { boundary_hour: NICU_DAY_GRACE_HOUR } },
-    );
+    const res = await bustCache
+      ? await api.get(
+        `/minimal-monitoring/${enrollmentId}/today`,
+        { params: { boundary_hour: NICU_DAY_GRACE_HOUR } },
+      )
+      : await getMmlSheet(
+        `/minimal-monitoring/${enrollmentId}/today`,
+        { params: { boundary_hour: NICU_DAY_GRACE_HOUR } },
+      );
     const today = res?.data || {};
     if (today.record_date && today.record_date !== recordDate) ingest(today);
     else if (today.record_date && today.record_date === recordDate) {
@@ -180,7 +187,7 @@ async function loadMmlGiAMilkTypesForHelperDay(enrollmentId, recordDate) {
   return merged;
 }
 
-async function loadMmlGiAFeedValuesForHelperDay(enrollmentId, recordDate) {
+async function loadMmlGiAFeedValuesForHelperDay(enrollmentId, recordDate, bustCache = false) {
   let merged = [];
   const ingest = (payload) => {
     if (!payload) return;
@@ -190,15 +197,22 @@ async function loadMmlGiAFeedValuesForHelperDay(enrollmentId, recordDate) {
     );
   };
   try {
-    const res = await getMmlSheet(`/minimal-monitoring/${enrollmentId}/on/${recordDate}`);
+    const res = await bustCache
+      ? await api.get(`/minimal-monitoring/${enrollmentId}/on/${recordDate}`)
+      : await getMmlSheet(`/minimal-monitoring/${enrollmentId}/on/${recordDate}`);
     ingest(res?.data);
   } catch (_) { /* optional */ }
-  if (merged.length > 0) return merged;
+  if (merged.length > 0 && !bustCache) return merged;
   try {
-    const res = await getMmlSheet(
-      `/minimal-monitoring/${enrollmentId}/today`,
-      { params: { boundary_hour: NICU_DAY_GRACE_HOUR } },
-    );
+    const res = await bustCache
+      ? await api.get(
+        `/minimal-monitoring/${enrollmentId}/today`,
+        { params: { boundary_hour: NICU_DAY_GRACE_HOUR } },
+      )
+      : await getMmlSheet(
+        `/minimal-monitoring/${enrollmentId}/today`,
+        { params: { boundary_hour: NICU_DAY_GRACE_HOUR } },
+      );
     const today = res?.data || {};
     if (today.record_date && today.record_date !== recordDate) ingest(today);
     else if (today.record_date && today.record_date === recordDate) {
@@ -678,8 +692,11 @@ function TextRow({ label, value, onChange, disabled, placeholder = "Enter value"
   );
 }
 
-/* Multi-select pills (for feed type: PDHM, EBM, FM) */
-function PillMulti({ options, value=[], onChange, disabled }) {
+const GI_FEED_TYPE_OPTIONS = ["PDHM", "EBM", "BM", "FM"];
+const GI_FEED_TYPE_LABELS = { BM: "Breast milk (BM)" };
+
+/* Multi-select pills (for feed type: PDHM, EBM, BM, FM) */
+function PillMulti({ options, value=[], onChange, disabled, labels = {} }) {
   const toggle = (opt) => {
     if (disabled) return;
     const next = value.includes(opt) ? value.filter(v => v !== opt) : [...value, opt];
@@ -691,7 +708,7 @@ function PillMulti({ options, value=[], onChange, disabled }) {
         <button key={opt} type="button"
           className={`rcn-pill${value.includes(opt) ? " rcn-pill--on" : ""}`}
           onClick={() => toggle(opt)} disabled={disabled}>
-          {opt}
+          {labels[opt] ?? opt}
         </button>
       ))}
     </div>
@@ -933,7 +950,7 @@ export default function InfectGIHemaLog() {
     npo:                     null,  // 10
     men:                     null,  // 11 (Minimal Enteral Nutrition)
     enteral_feeds_received:  null,  // 12 (renamed from enteral_feeds_started)
-    feed_type:               [],    // 13 (PDHM, EBM, FM - multi-select)
+    feed_type:               [],    // 13 (PDHM, EBM, BM, FM - multi-select)
     cumulative_feed_volume:  null,  // 14 (ml - numeric)
     cumulative_feed_volume_status: null, // 14 status: "Not Recorded / Not Done"
     feed_volume:             null,  // 15 (ml/kg/d - auto calculated)
@@ -1014,6 +1031,8 @@ export default function InfectGIHemaLog() {
   // Used so ticks can re-sync while the field still holds that auto
   // value, but never overwrite a nurse's typed correction.
   const lastFeedVolumeAutoRef = useRef({ date: null, value: undefined });
+  /** Fresh 5.4.A sum from the in-flight autofill tick (state may lag one frame). */
+  const mmlCumulativeMlForCalcRef = useRef({ date: null, value: undefined });
   const [feedVolumeAutofilled, setFeedVolumeAutofilled] = useState(false);
   const feedVolumeAutofilledRef = useRef(false);
   feedVolumeAutofilledRef.current = feedVolumeAutofilled;
@@ -1070,14 +1089,19 @@ export default function InfectGIHemaLog() {
   const [dmsSaveTick, setDmsSaveTick] = useState(0);
   const noteDmsChange = () => { dmsChangedRef.current = true; setDmsSaveTick(n => n + 1); };
 
-  const applyFeedVolumeFromMml = async (recordDate = activeDayDate) => {
+  const applyFeedVolumeFromMml = async (recordDate = activeDayDate, { bustCache = false } = {}) => {
     if (!enrollmentId || !recordDate) return;
     if (isFutureActiveDay) return;
     if (isSubmitted && !isOverrideActiveDay) return;
     try {
-      const entryValues = await loadMmlGiAFeedValuesForHelperDay(enrollmentId, recordDate);
+      const entryValues = await loadMmlGiAFeedValuesForHelperDay(
+        enrollmentId,
+        recordDate,
+        bustCache,
+      );
       if (activeDayDateRef.current !== recordDate) return;
       const vol = sumGiAFeedVolumeValues(entryValues);
+      mmlCumulativeMlForCalcRef.current = { date: recordDate, value: vol };
       setGiData((p) => {
         if (p.npo === true) return p;
         // DMS shows a real EF (enteral feed) reading for this day — #10/#12
@@ -1134,12 +1158,16 @@ export default function InfectGIHemaLog() {
    *  with no single "the" MML value to keep re-syncing against) — once the
    *  nurse has picked anything here, or picked nothing on purpose, DMS
    *  never touches it again. */
-  const applyFeedTypeFromMml = async (recordDate = activeDayDate) => {
+  const applyFeedTypeFromMml = async (recordDate = activeDayDate, { bustCache = false } = {}) => {
     if (!enrollmentId || !recordDate) return;
     if (isFutureActiveDay) return;
     if (isSubmitted && !isOverrideActiveDay) return;
     try {
-      const types = await loadMmlGiAMilkTypesForHelperDay(enrollmentId, recordDate);
+      const types = await loadMmlGiAMilkTypesForHelperDay(
+        enrollmentId,
+        recordDate,
+        bustCache,
+      );
       if (activeDayDateRef.current !== recordDate) return;
       if (!types.length) return;
       setGiData((p) => {
@@ -1182,7 +1210,15 @@ export default function InfectGIHemaLog() {
         // ans() check first: Number(null)/Number("") are both 0 (finite),
         // which would otherwise calculate a fake "0 ml/kg/d" for a day
         // with no cumulative feed volume answered at all yet.
-        const cumVol = ans(p.cumulative_feed_volume) ? Number(p.cumulative_feed_volume) : NaN;
+        const mmlCum = mmlCumulativeMlForCalcRef.current;
+        let cumVol = NaN;
+        if (mmlCum.date === recordDate && mmlCum.value != null) {
+          cumVol = Number(mmlCum.value);
+        } else if (mmlCum.date === recordDate && mmlCum.value == null) {
+          cumVol = NaN;
+        } else if (ans(p.cumulative_feed_volume)) {
+          cumVol = Number(p.cumulative_feed_volume);
+        }
         const calc = Number.isFinite(cumVol)
           ? Math.round((cumVol / effectiveWeightKg) * 10) / 10
           : null;
@@ -1263,14 +1299,20 @@ export default function InfectGIHemaLog() {
     } catch (_) { /* DMS optional */ }
   };
 
-  const applyMmlAutofillFromHelper5 = async (recordDate = activeDayDate) => {
-    await applyFeedVolumeFromMml(recordDate);
-    await applyFeedTypeFromMml(recordDate);
+  const applyMmlAutofillFromHelper5 = async (
+    recordDate = activeDayDate,
+    { bustCache = false, forceFeedCalc = false } = {},
+  ) => {
+    await applyFeedVolumeFromMml(recordDate, { bustCache });
+    await applyFeedTypeFromMml(recordDate, { bustCache });
     // Must run after applyFeedVolumeFromMml — the ml/kg/d calc divides
     // whatever cumulative_feed_volume that call just settled on.
-    await applyFeedVolumeCalcFromWeight(recordDate);
+    await applyFeedVolumeCalcFromWeight(recordDate, { force: forceFeedCalc });
     await applyTransfusionFlagsFromMml(recordDate);
   };
+
+  const mmlAutofillRef = useRef(applyMmlAutofillFromHelper5);
+  mmlAutofillRef.current = applyMmlAutofillFromHelper5;
 
   /* ══════════════════════════════════════════════
      PROGRESS CALCULATION
@@ -1505,6 +1547,7 @@ export default function InfectGIHemaLog() {
     const loadDay = async () => {
       setLoading(true);
       lastFeedVolumeAutoRef.current = { date: null, value: undefined };
+      mmlCumulativeMlForCalcRef.current = { date: null, value: undefined };
       setFeedVolumeAutofilled(false);
       lastFeedVolumeCalcAutoRef.current = { date: null, value: undefined };
       setFeedVolumeCalcAutofilled(false);
@@ -1602,26 +1645,19 @@ export default function InfectGIHemaLog() {
     if (!enrollmentId || !activeDayDate || loading) return;
     if (isFutureActiveDay) return;
     if (isSubmitted && !isOverrideActiveDay) return;
-    const tick = () => applyMmlAutofillFromHelper5(activeDayDate);
+    const tick = () => mmlAutofillRef.current(activeDayDate);
     tick();
     const interval = setInterval(() => { if (!document.hidden) tick(); }, 60000);
     const onFocus = () => tick();
     const onVisibility = () => {
       if (document.visibilityState === "visible") tick();
     };
-    const onMmlSaved = (e) => {
-      const eid = e?.detail?.enrollmentId;
-      if (!eid || eid !== enrollmentId) return;
-      tick();
-    };
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVisibility);
-    window.addEventListener("portal-mml-saved", onMmlSaved);
     return () => {
       clearInterval(interval);
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisibility);
-      window.removeEventListener("portal-mml-saved", onMmlSaved);
     };
     // birthWeightGrams: birth-resuscitation loads in a separate effect and
     // can resolve after this one's first tick already ran with it still
@@ -1631,6 +1667,28 @@ export default function InfectGIHemaLog() {
     // closure), so the ml/kg/d calc would never actually fire until
     // something else in this list happened to change first.
   }, [enrollmentId, activeDay, activeDayDate, loading, isSubmitted, isOverrideActiveDay, isFutureActiveDay, birthWeightGrams]);
+
+  // DMS → Helper feed sync while the GI helper is open (even during day load).
+  useEffect(() => {
+    if (!enrollmentId) return;
+    const onMmlSaved = (e) => {
+      const eid = e?.detail?.enrollmentId;
+      if (!eid || eid !== enrollmentId) return;
+      clearMmlSheetCache();
+      const savedSheet = e?.detail?.sheetDate;
+      if (savedSheet && day1Date) {
+        const targetDay = nicuDayForCalendarYmd(day1Date, savedSheet);
+        if (targetDay != null && targetDay !== activeDay) {
+          setActiveDay(targetDay);
+          return;
+        }
+      }
+      if (savedSheet && activeDayDate && savedSheet !== activeDayDate) return;
+      mmlAutofillRef.current(activeDayDate, { bustCache: true, forceFeedCalc: true });
+    };
+    window.addEventListener("portal-mml-saved", onMmlSaved);
+    return () => window.removeEventListener("portal-mml-saved", onMmlSaved);
+  }, [enrollmentId, activeDay, activeDayDate, day1Date]);
 
   const resetFormState = () => {
     loadedUpdatedAtRef.current = null;
@@ -2557,7 +2615,8 @@ export default function InfectGIHemaLog() {
                         {feedTypeAutofilled && <span className="rcn-autofill-tag">from Minimal Monitoring</span>}
                       </div>
                       <PillMulti
-                        options={["PDHM","EBM","FM"]}
+                        options={GI_FEED_TYPE_OPTIONS}
+                        labels={GI_FEED_TYPE_LABELS}
                         value={giData.feed_type}
                         onChange={v => {
                           if (!isFieldEditable) return;

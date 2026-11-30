@@ -465,6 +465,18 @@
 /* ============================================================
    J — segmented control for Side / Grade (PillSelect in FormHFields.jsx)
    ============================================================ */
+.fh-sncu-backref {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.fh-sncu-hint {
+  font-size: 13px;
+  color: #64748b;
+  margin: 4px 0 0;
+}
+
 .formh-modern .fh-segmented {
   display: inline-flex;
   flex-wrap: wrap;

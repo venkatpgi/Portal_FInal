@@ -14,6 +14,11 @@ import { SITE_ORDER, siteDisplayName } from "./utils/siteNames";
 import { formatDateToDDMMYYYY } from "./utils/datetime";
 import { findDuplicateCr, maternalUidLiveError, maternalUidPlaceholder, maternalUidSaveError, normalizeCr, sanitizeMaternalUid } from "./utils/maternalUid";
 import {
+  applyMaternalTemplateToForm,
+  findBirthLogMaternalTemplate,
+  maternalFieldsFromBirthForm,
+} from "./utils/birthLogSibling";
+import {
   ClipboardList, Plus, AlertTriangle, CheckCircle2, HelpCircle, Circle, RefreshCw, Search, X,
 } from "lucide-react";
 import { collapseSearchSpaces, filterLogEntries } from "./utils/gaCheckSearch";
@@ -289,14 +294,48 @@ export default function LogOfAllBirths() {
     [entries, logSite, form.mother_uid, form.date_of_birth, form.birth_order, editingId]
   );
 
-  const setField = (key, value) => setForm((p) => ({ ...p, [key]: value }));
+  const siblingTemplate = useCallback(
+    (order, count, partialForm = form) =>
+      findBirthLogMaternalTemplate(entries, {
+        site: logSite,
+        motherUid: partialForm.mother_uid,
+        dateOfBirth: partialForm.date_of_birth,
+        multipleBirthCount: count,
+        birthOrder: order,
+        excludeId: editingId,
+        fallbackEntry: duplicateCr,
+      }),
+    [entries, logSite, form, editingId, duplicateCr],
+  );
+
+  const withSiblingMaternal = useCallback(
+    (partialForm, order, count) => {
+      if (order <= 1 || count <= 1) return partialForm;
+      const tmpl = siblingTemplate(order, count, partialForm);
+      return tmpl ? applyMaternalTemplateToForm(partialForm, tmpl) : partialForm;
+    },
+    [siblingTemplate],
+  );
+
+  const setField = (key, value) => setForm((p) => {
+    let next = { ...p, [key]: value };
+    if (key === "birth_order") {
+      const order = Number(value);
+      next = withSiblingMaternal({ ...next, birth_order: order }, order, next.multiple_birth_count);
+    } else if ((key === "mother_uid" || key === "date_of_birth") && next.birth_order > 1) {
+      next = withSiblingMaternal(next, next.birth_order, next.multiple_birth_count);
+    }
+    return next;
+  });
 
   /** Birth type changing to a smaller count can leave a stale, now-invalid
    *  order (e.g. "3rd" after switching Triplets -> Twins) -- clamp back to
    *  1st rather than silently keep an out-of-range value. */
-  const setBirthType = (count) => setForm((p) => ({
-    ...p, multiple_birth_count: count, birth_order: p.birth_order > count ? 1 : p.birth_order,
-  }));
+  const setBirthType = (count) => setForm((p) => {
+    const order = p.birth_order > count ? 1 : p.birth_order;
+    let next = { ...p, multiple_birth_count: count, birth_order: order };
+    return withSiblingMaternal(next, order, count);
+  });
 
   const resetForm = () => {
     setForm(BLANK_ENTRY);
@@ -403,13 +442,32 @@ export default function LogOfAllBirths() {
       reason_not_approached_other: form.reason_not_approached_list.includes("Other")
         ? (form.reason_not_approached_other || null) : null,
     };
+    const wasEdit = !!editingId;
+    const savedCount = form.multiple_birth_count;
+    const savedOrder = form.birth_order;
+    const maternalSnap = maternalFieldsFromBirthForm(form);
+    const siteKept = logSite;
     try {
       if (editingId) {
         await api.put(`/birth-log/${editingId}`, payload);
       } else {
         await api.post("/birth-log/", payload);
       }
-      resetForm();
+      if (!wasEdit && savedCount > savedOrder) {
+        setEditingId(null);
+        setAllowDuplicateCr(false);
+        setSaveError("");
+        setShowReasonSection(false);
+        setForm({
+          ...BLANK_ENTRY,
+          ...maternalSnap,
+          multiple_birth_count: savedCount,
+          birth_order: savedOrder + 1,
+        });
+        if (!isSiteLocked) setLogSite(siteKept);
+      } else {
+        resetForm();
+      }
       load();
     } catch (err) {
       setSaveError(err.response?.data?.detail || "Save failed.");
@@ -495,6 +553,11 @@ export default function LogOfAllBirths() {
                 ))}
               </select>
             </label>
+          )}
+          {form.multiple_birth_count > 1 && form.birth_order > 1 && (
+            <p className="lob-field-hint">
+              Maternal details are copied from the first sibling logged with the same UHID and date of birth — enter this baby&apos;s weight and outcomes below.
+            </p>
           )}
           <label className="lob-field">
             <span>Mother's UHID / CR Number</span>

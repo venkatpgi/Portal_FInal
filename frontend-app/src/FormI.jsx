@@ -182,7 +182,7 @@ function MiniDate({ label, name }) {
           setFormData((p) => ({ ...p, [name]: date ? toDateOnlyValue(date) : "" }));
         }}
         dateFormat="dd/MM/yyyy"
-        placeholderText="dd/mm/yyyy"
+        placeholderText="DD/MM/YYYY"
         className="crf-text"
       />
       <AutoFilledBadge name={name} />
@@ -2274,7 +2274,7 @@ export default function FormI() {
                 minDate={dobOnwardMinDate(formData.dob)}
                 maxDate={dobOnwardMaxDate()}
                 dateFormat="dd/MM/yyyy"
-                placeholderText="dd/mm/yyyy"
+                placeholderText="DD/MM/YYYY"
               />
             </div>
           </div>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { useLocation, useNavigate} from "react-router-dom";
 import api from "./api/axios";
 import { useFormProgress } from "./context/FormProgressContext";
@@ -18,6 +18,12 @@ import FormNavBar from "./components/FormNavBar";
 import { PillSelect, ChipMultiSelect, CollapsibleCard, FieldRow } from "./components/formh/FormHFields";
 import { isFormHComplete } from "./utils/formCompletion";
 import FollowupCalendar, { ALIVE_OUTCOMES } from "./components/formh/FollowupCalendar";
+import SncuBackReferralSelect from "./components/formh/SncuBackReferralSelect";
+import {
+  SNCU_HOSPITAL_NAMES,
+  LEGACY_BACK_REFERRAL_HOSPITALS,
+} from "./utils/sncuHospitals";
+import { isPgimerBaby } from "./utils/helperLocation";
 
 const h12HasValue = (v) => v !== undefined && v !== null && String(v).trim() !== "";
 const h12Num = (v) => {
@@ -73,8 +79,13 @@ function h12OutcomeComplete(fd) {
   return true;
 }
 
-function h12BackReferralComplete(fd) {
+function h12BackReferralComplete(fd, isPgimer) {
   if (fd.outcome !== "Back referred") return true;
+  if (isPgimer) {
+    if (!h12HasValue(fd.back_referral_state)) return false;
+    if (!h12HasValue(fd.back_referral_hospital)) return false;
+    return SNCU_HOSPITAL_NAMES.has(fd.back_referral_hospital);
+  }
   if (!h12HasValue(fd.back_referral_hospital)) return false;
   if (fd.back_referral_hospital === "Other" && !h12HasValue(fd.back_referral_other)) return false;
   return true;
@@ -107,8 +118,11 @@ function h12DischargeSummary(fd) {
   return parts.join(" · ");
 }
 
-function h12BackReferralSummary(fd) {
+function h12BackReferralSummary(fd, isPgimer) {
   if (!h12HasValue(fd.back_referral_hospital)) return "";
+  if (isPgimer && h12HasValue(fd.back_referral_state)) {
+    return `${fd.back_referral_state} · ${fd.back_referral_hospital}`;
+  }
   if (fd.back_referral_hospital === "Other" && h12HasValue(fd.back_referral_other)) {
     return fd.back_referral_other;
   }
@@ -256,6 +270,13 @@ export default function FormH({ hospitalCourseOnly = false }) {
   const [formHSaveCount, setFormHSaveCount] = useState(0); // H12.6 calendar reloads after every save
   const [saveMessage, setSaveMessage] = useState("");
   const { enrollmentId } = useParams();
+  const isPgimerBackRef = useMemo(
+    () => isPgimerBaby({
+      enrollmentId,
+      site: patientData?.site_name || patientData?.site,
+    }),
+    [enrollmentId, patientData],
+  );
   const [formHBootstrapping, setFormHBootstrapping] = useState(() => !!enrollmentId);
 const [touched, setTouched] = useState({});
 const [roster, setRoster] = useState([]);
@@ -470,6 +491,10 @@ steroid_drug_other:"",
 age_steroid:"",
 steroid_dose:"",
 steroid_dose_2:"",
+steroid_cum_hydrocortisone:"",
+steroid_cum_dexamethasone:"",
+steroid_cum_budesonide:"",
+steroid_cum_other:"",
 steroid_indication:"",
 steroid_indication_other:"",
 pulmonary_hemorrhage: "",
@@ -1246,16 +1271,26 @@ const validateSummary = (name, value, updatedForm = formData) => {
       break;
 
     // ---------------- BACK REFERRAL ----------------
-    case "back_referral_hospital":
-      if (updatedForm.outcome === "Back referred" && !value) {
+    case "back_referral_state":
+      if (isPgimerBackRef && updatedForm.outcome === "Back referred" && !value) {
         error = "Required";
+      }
+      break;
+
+    case "back_referral_hospital":
+      if (updatedForm.outcome === "Back referred") {
+        if (!value) error = "Required";
+        else if (isPgimerBackRef && !SNCU_HOSPITAL_NAMES.has(value)) {
+          error = "Choose a hospital from the SNCU list";
+        }
       }
       break;
 
     case "back_referral_other":
       if (
-        updatedForm.back_referral_hospital === "Other" &&
-        !value
+        !isPgimerBackRef
+        && updatedForm.back_referral_hospital === "Other"
+        && !value
       ) {
         error = "Required";
       }
@@ -1754,20 +1789,29 @@ const validateRespSupport = (name, value, updatedForm = formData) => {
       }
       break;
 
-    // STEROID DRUG
+    // STEROID DRUG (legacy single-drug field — optional when per-drug cumulative present)
     case "steroid_drug":
-      if (updatedForm.postnatal_steroids === "Yes" && !value) {
-        error = "Required";
-      }
       break;
 
     case "steroid_drug_other":
-      if (
-        updatedForm.postnatal_steroids === "Yes" &&
-        updatedForm.steroid_drug === "Other"
-      ) {
-        if (!value) error = "Required";
-        else if (!/^[A-Za-z\s]+$/.test(value)) error = "Only text allowed";
+      if (updatedForm.postnatal_steroids === "Yes") {
+        const otherCum = Number(updatedForm.steroid_cum_other);
+        const needsOther = !isNaN(otherCum) && otherCum > 0;
+        if (needsOther || updatedForm.steroid_drug === "Other") {
+          if (!value) error = "Required";
+          else if (!/^[A-Za-z\s;,]+$/.test(value)) error = "Only text allowed";
+        }
+      }
+      break;
+
+    case "steroid_cum_hydrocortisone":
+    case "steroid_cum_dexamethasone":
+    case "steroid_cum_budesonide":
+    case "steroid_cum_other":
+      if (updatedForm.postnatal_steroids === "Yes" && value !== "" && value != null) {
+        const num = Number(value);
+        if (isNaN(num)) error = "Must be number";
+        else if (num < 0 || num > 300) error = "0–300 mg/kg";
       }
       break;
 
@@ -1782,9 +1826,8 @@ const validateRespSupport = (name, value, updatedForm = formData) => {
 
     // DOSE
     case "steroid_dose":
-      if (updatedForm.postnatal_steroids === "Yes") {
-        if (!value) error = "Required";
-        else if (value < 0 || value > 300) error = "0–300 mg/kg";
+      if (updatedForm.postnatal_steroids === "Yes" && value !== "" && value != null) {
+        if (value < 0 || value > 300) error = "0–300 mg/kg";
       }
       break;
 
@@ -3058,6 +3101,20 @@ const fetchCvPrefill = async ({ force = false } = {}) => {
       if (data.fluid_bolus_number !== undefined && data.fluid_bolus_number !== null) {
         next.fluid_bolus_number = data.fluid_bolus_number;
         filled.fluid_bolus_number = true;
+        if (isBlank(prev.fluid_bolus) || force) {
+          next.fluid_bolus = data.fluid_bolus === "No" ? "No" : "Yes";
+          filled.fluid_bolus = true;
+        }
+      }
+      // DMS 5.1.C drug picks imply vasoactives Yes — keep in sync with drug chips.
+      const INOTROPE_DRUG_FIELDS = [
+        "inotrope_dopa", "inotrope_dobu", "inotrope_adr",
+        "inotrope_nadr", "inotrope_milri", "inotrope_vaso",
+      ];
+      const anyInotropeDrug = INOTROPE_DRUG_FIELDS.some((f) => next[f] === true);
+      if (anyInotropeDrug && (isBlank(prev.inotropes) || force)) {
+        next.inotropes = data.inotropes === "No" ? "No" : "Yes";
+        filled.inotropes = true;
       }
       return next;
     });
@@ -3206,6 +3263,20 @@ const RESP_PREFILL_FIELDS = [
   "extubation_failure", "extubation_episodes",
   "apnea", "apnea_onset_age",
   "caffeine_used", "caffeine_duration",
+  "steroid_cum_hydrocortisone",
+  "steroid_cum_dexamethasone",
+  "steroid_cum_budesonide",
+  "steroid_cum_other",
+  "steroid_drug_other",
+];
+
+// Always re-sync from DMS totals (like fluid_bolus_number on CV prefill).
+const RESP_STEROID_CUM_ALWAYS_SYNC = [
+  "steroid_cum_hydrocortisone",
+  "steroid_cum_dexamethasone",
+  "steroid_cum_budesonide",
+  "steroid_cum_other",
+  "steroid_drug_other",
 ];
 
 // Only the Yes/No fields get checked for staleness — every *_days/
@@ -3249,6 +3320,22 @@ const fetchRespPrefill = async ({ force = false } = {}) => {
           stale[field] = true;
         }
       });
+      RESP_STEROID_CUM_ALWAYS_SYNC.forEach((field) => {
+        if (data[field] === undefined || data[field] === null) return;
+        next[field] = data[field];
+        filled[field] = true;
+      });
+      const anySteroidCum = RESP_STEROID_CUM_ALWAYS_SYNC.slice(0, 4).some((f) => {
+        const n = Number(data[f]);
+        return !isNaN(n) && n > 0;
+      });
+      if (
+        anySteroidCum
+        && (isBlank(prev.postnatal_steroids) || force)
+      ) {
+        next.postnatal_steroids = data.postnatal_steroids === "No" ? "No" : "Yes";
+        filled.postnatal_steroids = true;
+      }
       return next;
     });
     if (Object.keys(filled).length) {
@@ -4380,6 +4467,10 @@ useEffect(() => {
       age_steroid: "",
       steroid_dose: "",
       steroid_dose_2: "",
+      steroid_cum_hydrocortisone: "",
+      steroid_cum_dexamethasone: "",
+      steroid_cum_budesonide: "",
+      steroid_cum_other: "",
       steroid_indication: "",
       steroid_indication_other: ""
     }));
@@ -4391,6 +4482,10 @@ useEffect(() => {
       age_steroid: "",
       steroid_dose: "",
       steroid_dose_2: "",
+      steroid_cum_hydrocortisone: "",
+      steroid_cum_dexamethasone: "",
+      steroid_cum_budesonide: "",
+      steroid_cum_other: "",
       steroid_indication: "",
       steroid_indication_other: ""
     }));
@@ -7590,100 +7685,98 @@ const peripheralStatus= getPeripheralStatus();
           )}
         </div>
 
-        {/* 52. Drug */}
-        <div className="form-group">
-          <PillSelect
-            fieldNum={52}
-            label="Drug"
-            required
-            name="steroid_drug"
-            value={formData.steroid_drug || ""}
-            options={["Hydrocortisone", "Dexamethasone", "Budesonide", "Other"]}
-            onChange={handleChange}
-            onBlur={handleBlur}
-            touched={touched.steroid_drug}
-            error={errors.steroid_drug}
-          />
-        </div>
       </div>
 
-      {formData.steroid_drug === "Other" && (
-        <div className="form-group">
-          <label>Other Drug <span className="required">*</span></label>
-          <input
-            type="text"
-            name="steroid_drug_other"
-            value={formData.steroid_drug_other || ""}
-            onChange={(e) => {
-              let value = e.target.value;
-              if (/^[A-Za-z\s]*$/.test(value)) {
-                setFormData({ ...formData, steroid_drug_other: value });
-                validateRespSupport("steroid_drug_other", value, { ...formData, steroid_drug_other: value });
-              }
-            }}
-            onBlur={handleBlur}
-            placeholder="Enter drug name"
-          />
-          {touched.steroid_drug_other && errors.steroid_drug_other && (
-            <div className="error-text">{errors.steroid_drug_other}</div>
-          )}
-        </div>
-      )}
-
-      {/* 53/54. Cumulative dose — 1st and 2nd drug */}
-      <div className="fh-grid-row">
-        <div className="form-group">
-          <label><span className="field-num">53.</span> Cumulative Dose (mg/kg) — 1st drug <span className="required">*</span></label>
+      {/* 52–55. Cumulative dose (mg/kg) per drug — summed from DMS 5.2.D */}
+      {[
+        { num: 52, label: "Hydrocortisone", name: "steroid_cum_hydrocortisone" },
+        { num: 53, label: "Dexamethasone", name: "steroid_cum_dexamethasone" },
+        { num: 54, label: "Budesonide", name: "steroid_cum_budesonide" },
+      ].map(({ num, label, name }) => (
+        <div className="form-group" key={name}>
+          <label>
+            <span className="field-num">{num}.</span> Cumulative Dose (mg/kg) — {label}
+          </label>
           <input
             type="number"
-            name="steroid_dose"
-            value={formData.steroid_dose || ""}
+            name={name}
+            value={formData[name] || ""}
             placeholder="0–300"
             min="0"
             max="300"
             step="0.1"
             onChange={(e) => {
+              clearRespAutoFilled(name);
               const value = e.target.value;
-              if (value === "") { setFormData({ ...formData, steroid_dose: "" }); return; }
+              if (value === "") { setFormData({ ...formData, [name]: "" }); return; }
               if (!/^\d*\.?\d*$/.test(value)) return;
-              const num = Number(value);
-              if (num < 0 || num > 300) return;
-              setFormData({ ...formData, steroid_dose: value });
+              const n = Number(value);
+              if (n < 0 || n > 300) return;
+              setFormData({ ...formData, [name]: value });
             }}
             onBlur={handleBlur}
           />
-          {touched.steroid_dose && errors.steroid_dose && (
-            <div className="error-text">{errors.steroid_dose}</div>
+          {respAutoFilled[name] && <span className="field-hint-auto-inline">from daily logs</span>}
+          {touched[name] && errors[name] && (
+            <div className="error-text">{errors[name]}</div>
           )}
         </div>
-
+      ))}
+      <div className="fh-grid-row">
         <div className="form-group">
-          <label><span className="field-num">54.</span> Cumulative Dose (mg/kg) — 2nd drug</label>
+          <label><span className="field-num">55.</span> Cumulative Dose (mg/kg) — Other</label>
           <input
             type="number"
-            name="steroid_dose_2"
-            value={formData.steroid_dose_2 || ""}
-            placeholder="0–300 (if a second course/drug was given)"
+            name="steroid_cum_other"
+            value={formData.steroid_cum_other || ""}
+            placeholder="0–300"
             min="0"
             max="300"
             step="0.1"
             onChange={(e) => {
+              clearRespAutoFilled("steroid_cum_other");
               const value = e.target.value;
-              if (value === "") { setFormData({ ...formData, steroid_dose_2: "" }); return; }
+              if (value === "") { setFormData({ ...formData, steroid_cum_other: "" }); return; }
               if (!/^\d*\.?\d*$/.test(value)) return;
-              const num = Number(value);
-              if (num < 0 || num > 300) return;
-              setFormData({ ...formData, steroid_dose_2: value });
+              const n = Number(value);
+              if (n < 0 || n > 300) return;
+              setFormData({ ...formData, steroid_cum_other: value });
             }}
             onBlur={handleBlur}
           />
+          {respAutoFilled.steroid_cum_other && <span className="field-hint-auto-inline">from daily logs</span>}
+          {touched.steroid_cum_other && errors.steroid_cum_other && (
+            <div className="error-text">{errors.steroid_cum_other}</div>
+          )}
+        </div>
+        <div className="form-group">
+          <label>Other drug name{Number(formData.steroid_cum_other) > 0 ? <span className="required"> *</span> : null}</label>
+          <input
+            type="text"
+            name="steroid_drug_other"
+            value={formData.steroid_drug_other || ""}
+            onChange={(e) => {
+              clearRespAutoFilled("steroid_drug_other");
+              const value = e.target.value;
+              if (/^[A-Za-z\s;,]*$/.test(value)) {
+                setFormData({ ...formData, steroid_drug_other: value });
+                validateRespSupport("steroid_drug_other", value, { ...formData, steroid_drug_other: value });
+              }
+            }}
+            onBlur={handleBlur}
+            placeholder="From DMS or enter name"
+          />
+          {respAutoFilled.steroid_drug_other && <span className="field-hint-auto-inline">from daily logs</span>}
+          {touched.steroid_drug_other && errors.steroid_drug_other && (
+            <div className="error-text">{errors.steroid_drug_other}</div>
+          )}
         </div>
       </div>
 
-      {/* 55. Indication */}
+      {/* 56. Indication */}
       <div className="form-group">
         <PillSelect
-          fieldNum={55}
+          fieldNum={56}
           label="Indication"
           required
           name="steroid_indication"
@@ -11635,44 +11728,68 @@ const peripheralStatus= getPeripheralStatus();
       title="If back-referred: Hospital/SNCU name"
       icon="🏥"
       accentColor="bg-teal-500"
-      {...h12Badge(h12BackReferralSummary(formData), h12BackReferralComplete(formData))}
+      {...h12Badge(
+        h12BackReferralSummary(formData, isPgimerBackRef),
+        h12BackReferralComplete(formData, isPgimerBackRef),
+      )}
       open={openSection === "h12-backref"}
       onToggle={() => setOpenSection(openSection === "h12-backref" ? null : "h12-backref")}
     >
 
-      <div className="form-group">
-        <PillSelect
-          label="Hospital / SNCU"
-          name="back_referral_hospital"
-          value={formData.back_referral_hospital || ""}
-          options={[
-            "GMCH Chandigarh",
-            "Civil Hospital Mohali",
-            "Civil Hospital Panchkula",
-            "Civil Hospital Ludhiana",
-            "District Hospital Ambala",
-            "Other",
-          ]}
-          onChange={handleChange}
+      {isPgimerBackRef ? (
+        <SncuBackReferralSelect
+          state={formData.back_referral_state || ""}
+          hospital={formData.back_referral_hospital || ""}
+          onStateChange={stateVal => {
+            setFormData(prev => ({
+              ...prev,
+              back_referral_state: stateVal,
+              back_referral_hospital: "",
+              back_referral_other: "",
+            }));
+            setErrors(prev => ({
+              ...prev,
+              back_referral_state: "",
+              back_referral_hospital: "",
+            }));
+          }}
+          onHospitalChange={handleChange}
           onBlur={handleBlur}
-          error={errors.back_referral_hospital}
-          touched={!!errors.back_referral_hospital}
+          errors={errors}
+          touched={touched}
         />
-      </div>
-
-      {formData.back_referral_hospital === "Other" && (
-        <div className="form-group">
-          <label>Specify Hospital <span className="required">*</span></label>
-          <input
-            name="back_referral_other"
-            value={formData.back_referral_other || ""}
-            onChange={handleChange}
-            onBlur={handleBlur}
-          />
-          {errors.back_referral_other && (
-            <div className="error-text">{errors.back_referral_other}</div>
+      ) : (
+        <>
+          <p className="fh-sncu-hint">
+            This site does not use the PGIMER SNCU master list yet. A site-specific list will be added later.
+          </p>
+          <div className="form-group">
+            <PillSelect
+              label="Hospital / SNCU"
+              name="back_referral_hospital"
+              value={formData.back_referral_hospital || ""}
+              options={LEGACY_BACK_REFERRAL_HOSPITALS}
+              onChange={handleChange}
+              onBlur={handleBlur}
+              error={errors.back_referral_hospital}
+              touched={!!touched.back_referral_hospital}
+            />
+          </div>
+          {formData.back_referral_hospital === "Other" && (
+            <div className="form-group">
+              <label>Specify Hospital <span className="required">*</span></label>
+              <input
+                name="back_referral_other"
+                value={formData.back_referral_other || ""}
+                onChange={handleChange}
+                onBlur={handleBlur}
+              />
+              {errors.back_referral_other && (
+                <div className="error-text">{errors.back_referral_other}</div>
+              )}
+            </div>
           )}
-        </div>
+        </>
       )}
 
     </CollapsibleCard>

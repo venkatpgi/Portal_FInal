@@ -20,7 +20,7 @@ export const RANDOMISATION_TILES = [
   { key: "needed_ppv",        label: "Needed PPV",          tone: "primary" },
   { key: "randomised",        label: "Randomised",          tone: "success" },
   { key: "not_randomised",    label: "PPV, not randomised", tone: "danger"  },
-  { key: "no_ppv",            label: "No PPV (A–B only)",   tone: "muted"   },
+  { key: "no_ppv",            label: "No PPV (A–C only)",   tone: "muted"   },
   { key: "randomised_in_error", label: "Randomised in error", tone: "danger" },
 ];
 

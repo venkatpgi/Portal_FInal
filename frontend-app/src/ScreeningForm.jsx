@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { useFormProgress } from "./context/FormProgressContext";
 import { isUsableEnrollmentId } from "./utils/enrollmentId";
+import { cloneFormSnapshot } from "./utils/editModeGuard";
 import { useAuth } from "./context/AuthContext";
 import { relativeTime, toDateTimeLocalValue, formatDateToDDMMYYYY, formatDateTimeDisplay24, toDateOnlyValue, parseDateOnly, eddFromLmp, gestAgeFromLmp, normalizeDateTimeLocalString, parseWallClockDateTime } from "./utils/datetime";
 import { resolveConsentSignatureFromRecord, resolvePiSignatureFromRecord } from "./utils/consentSignature";
@@ -283,6 +284,7 @@ export default function ScreeningForm() {
      (ga_log_link.py); this only reminds the nurse to log her (2026-10-20). */
   const [openedDirectly, setOpenedDirectly] = useState(false);
   const formDataRef    = useRef(formData);
+  const editBaselineRef = useRef(null);
   const screeningIdRef = useRef(screeningId);
   const autoSaveRef    = useRef(null);
   const offlineQueueRef = useRef(false);
@@ -1122,9 +1124,9 @@ export default function ScreeningForm() {
               : {}),
           }
         : {}),
-      ...(explicitlySaved ? { explicitly_saved: true } : {}),
-      // Green tick: this form's own Save validation passes (see validate()).
-      is_complete: formCompleteRef.current,
+      ...(explicitlySaved
+        ? { explicitly_saved: true, is_complete: formCompleteRef.current }
+        : {}),
     };
   };
 
@@ -1167,7 +1169,7 @@ export default function ScreeningForm() {
      Only while the form is editable and has unsaved edits — never on a
      locked/saved view (was PUTting continuously after "Save"). */
   const autoSave = useCallback(async () => {
-    if (isSavedRef.current && !isEditingRef.current) return;
+    if (isSavedRef.current) return;
     if (!isDirtyRef.current) return;
 
     const fd = formDataRef.current;
@@ -1272,6 +1274,7 @@ export default function ScreeningForm() {
       setMessage("✅ Form A saved successfully");
       setShowSaveSuccess(true);
       setIsSaved(true); setIsEditing(false);
+      editBaselineRef.current = null;
       setLastSaved(new Date());
       setIsDirty(false);
       setTimeout(() => setMessage(""), 4000);
@@ -1410,11 +1413,21 @@ export default function ScreeningForm() {
                 {isSaved && (
                   <button type="button"
                     className={`btn-edit-form-header${isEditing ? " editing-active" : ""}`}
-                    onClick={() => setIsEditing(p => {
-                      const next = !p;
-                      if (!next) setIsDirty(false);
-                      return next;
-                    })}>
+                    onClick={() => {
+                      if (!isEditing) {
+                        editBaselineRef.current = cloneFormSnapshot(formData);
+                        setIsEditing(true);
+                        return;
+                      }
+                      if (isDirty && editBaselineRef.current) {
+                        setFormData(editBaselineRef.current);
+                        setIsDirty(false);
+                      } else {
+                        setIsDirty(false);
+                      }
+                      editBaselineRef.current = null;
+                      setIsEditing(false);
+                    }}>
                     {isEditing ? "✓ Done Editing" : "✎ Edit Form"}
                   </button>
                 )}

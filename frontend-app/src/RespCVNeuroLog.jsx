@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import { createPortal } from "react-dom";
 import { useParams, useNavigate } from "react-router-dom";
 import api from "./api/axios";
-import { getMmlSheet } from "./utils/mmlSheetFetch";
+import { clearMmlSheetCache, getMmlSheet } from "./utils/mmlSheetFetch";
 import { helperLastRequiredDay, isHelperLogComplete } from "./utils/formCompletion";
 import { toDateOnlyValue, formatIsoDateMedium, formatStampShort, formatAuditDateTime, formatDateToDDMMYYYY, nicuDayNumberFromDay1, nicuDayForCalendarYmd, calendarDateForNicuDay, helperDayStripLength, NICU_DAY_GRACE_HOUR } from "./utils/datetime";
 import DayOfLifeNote from "./components/helper/DayOfLifeNote";
@@ -507,8 +507,13 @@ function parseRespCEpisodeReadings(payload, recordDate = null) {
       pushInt(out.severeDesat, row?.severe_desaturation_episodes);
     }
   }
-  // Legacy sheets without entries_json — denormalized columns only.
-  if (entries == null) {
+  const collectedFromJson =
+    out.apnea.length > 0
+    || out.desaturation.length > 0
+    || out.severeDesat.length > 0;
+  // Dual-write: denormalized columns stay filled when entries_json only has
+  // blank resp_c drafts — do not require entries_json to be absent.
+  if (entries == null || !collectedFromJson) {
     appendFlatRespC();
   }
   return out;
@@ -1388,7 +1393,7 @@ export default function RespCVNeuroLog() {
           const v = episodeComputed[key];
           if (v == null || v === "") return false;
           const n = Number(v);
-          return Number.isFinite(n) && n > 0;
+          return Number.isFinite(n) && n >= 0;
         };
         if (
           !bg.apneaCountNotDone
@@ -1543,6 +1548,9 @@ export default function RespCVNeuroLog() {
       console.warn("DMS autofill (Helper 2)", err);
     }
   };
+
+  const applyAutofillFromMmlRef = useRef(applyAutofillFromMml);
+  applyAutofillFromMmlRef.current = applyAutofillFromMml;
 
   /* ── Load patient info ── */
   useEffect(() => {
@@ -1829,7 +1837,7 @@ export default function RespCVNeuroLog() {
     if (!enrollmentId || !activeDayDate || loading) return;
     if (isFutureActiveDay) return;
     if (!mmlSyncAllowedRef.current) return;
-    const tick = (opts = {}) => applyAutofillFromMml(activeDayDate, {
+    const tick = (opts = {}) => applyAutofillFromMmlRef.current(activeDayDate, {
       mmlSyncAllowed: mmlSyncAllowedRef.current,
       ...opts,
     });
@@ -1844,9 +1852,25 @@ export default function RespCVNeuroLog() {
       if (force) clearMmlRespDirtyForHelper(enrollmentId);
       tick({ forceMmlRespRefresh: force });
     };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") tick();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [enrollmentId, activeDay, activeDayDate, day1Date, loading, isFutureActiveDay]);
+
+  // DMS → Helper 2 sync while Resp/CV form is open (including during day load).
+  useEffect(() => {
+    if (!enrollmentId) return;
     const onMmlSaved = (e) => {
       const eid = e?.detail?.enrollmentId;
       if (!eid || eid !== enrollmentId) return;
+      clearMmlSheetCache();
       const savedSheet = e?.detail?.sheetDate;
       if (savedSheet) markMmlRespDirtyForHelper(enrollmentId, savedSheet);
       if (savedSheet && day1Date) {
@@ -1857,21 +1881,14 @@ export default function RespCVNeuroLog() {
         }
       }
       if (savedSheet && activeDayDate && savedSheet !== activeDayDate) return;
-      tick({ forceMmlRespRefresh: true });
+      applyAutofillFromMmlRef.current(activeDayDate, {
+        forceMmlRespRefresh: true,
+        mmlSyncAllowed: mmlSyncAllowedRef.current,
+      });
     };
     window.addEventListener("portal-mml-saved", onMmlSaved);
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") tick();
-    };
-    window.addEventListener("focus", onFocus);
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => {
-      clearInterval(interval);
-      window.removeEventListener("focus", onFocus);
-      document.removeEventListener("visibilitychange", onVisibility);
-      window.removeEventListener("portal-mml-saved", onMmlSaved);
-    };
-  }, [enrollmentId, activeDay, activeDayDate, day1Date, loading, isFutureActiveDay]);
+    return () => window.removeEventListener("portal-mml-saved", onMmlSaved);
+  }, [enrollmentId, activeDay, activeDayDate, day1Date]);
 
   const resetFormState = () => {
     loadedUpdatedAtRef.current = null;

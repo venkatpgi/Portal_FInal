@@ -11,11 +11,14 @@ export function gaCheckMatchesQuery(entry, query) {
   if (!q) return true;
   const name = collapseSearchSpaces(entry?.mother_name);
   const id = String(entry?.mother_uid || "").trim().toLowerCase();
+  const sid = String(entry?.screening_id || "").trim().toLowerCase();
   const idQuery = q.replace(/ /g, "");
   const entryNo = idQuery.replace(/^#/, "");
   if (/^\d+$/.test(entryNo) && String(entry?.id) === entryNo) return true;
   if (idQuery.startsWith("#")) return false;
-  return name.includes(q) || (idQuery && id.includes(idQuery));
+  return name.includes(q)
+    || (idQuery && id.includes(idQuery))
+    || (sid && (sid.includes(q) || sid.includes(idQuery)));
 }
 
 export function filterGaChecks(entries, query) {

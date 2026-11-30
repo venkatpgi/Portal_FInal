@@ -18,6 +18,7 @@ import { formatCaffeineMgPerKg, typicalCaffeineLoadingMg } from "./utils/caffein
 import { designationForCompletedBy, completedByNameOptions, nameWithoutDr } from "./utils/completedByDesignation";
 import { helperLocationOptions, locationLabel, normalizeHelperLocation } from "./utils/helperLocation";
 import { printPatientPdf } from "./utils/printPatientPdf";
+import { cloneFormSnapshot } from "./utils/editModeGuard";
 import { classifyVeryPretermCentile } from "./data/intergrowthVeryPreterm";
 import {
   ArrowLeft, ArrowRight, Save, Home,
@@ -25,6 +26,11 @@ import {
   CheckCircle, AlertTriangle, XCircle, AlertCircle,
 } from "lucide-react";
 import FieldLogicBadge, { FieldLogicLegend } from "./components/FieldLogicBadge";
+import {
+  formDSecondIdBadgeTitle,
+  formDSecondIdFromBirthB,
+  formDSecondIdLabel,
+} from "./utils/formBabyCarryFromB";
 
 /* ══════════════════════════════════════════════════════
    VALIDATION ENGINE
@@ -366,6 +372,7 @@ export default function FormD() {
 
   const [isSaved,   setIsSaved]   = useState(false);
   const [isEditing, setIsEditing] = useState(false);
+  const editBaselineRef = useRef(null);
   const [message,   setMessage]   = useState("");
   const [showSaveSuccess, setShowSaveSuccess] = useState(false);
   const [touched,   setTouched]   = useState({});
@@ -597,7 +604,7 @@ export default function FormD() {
         setFormData({
           ...emptyFormD(),
           enrollment_id:   b?.enrollment_id || enrollmentId,
-          annual_number:   b?.baby_annual_no || "",
+          annual_number:   formDSecondIdFromBirthB(b, siteName),
           gestation_weeks: pd1Weeks,
           gestation_days:  pd1Days,
           original_gestation_weeks: pd1Weeks,
@@ -794,7 +801,7 @@ export default function FormD() {
 
   /* ── Auto-save every 10s (only when dirty — never create empty shells) ── */
   const autoSave = useCallback(async () => {
-    if (isSaved && !isEditing) return;
+    if (isSaved) return;
     if (!formData.enrollment_id || !navigator.onLine || !isDirty) return;
     setAutoSaveStatus("saving");
     try {
@@ -851,7 +858,7 @@ export default function FormD() {
   };
 
   /* ── Payload builder (shared by save, auto-save, save-for-later) ── */
-  const buildAutoPayload = useCallback(() => ({
+  const buildAutoPayload = useCallback((forSave = false) => ({
     enrollment_id:      formData.enrollment_id,
     gestation_weeks:    num(formData.gestation_weeks),
     gestation_days:     num(formData.gestation_days),
@@ -908,8 +915,9 @@ export default function FormD() {
     completed_by:  formData.completed_by,
     designation:   formData.designation,
     completion_date: formData.date || null,
-    // Green tick: this form's own Save validation passes (validateForm).
-    is_complete: Object.keys(validateForm(formData)).length === 0,
+    ...(forSave
+      ? { is_complete: Object.keys(validateForm(formData)).length === 0 }
+      : {}),
   }), [formData]); // eslint-disable-line
 
   /* ── Save logic: unchanged payload ── */
@@ -961,7 +969,7 @@ export default function FormD() {
     // where editing one copy and forgetting the other would silently make
     // the "Save" button send different data than autosave. Now both paths
     // build the payload exactly one way.
-    const payload = buildAutoPayload();
+    const payload = buildAutoPayload(true);
     try {
       if (isRecordSaved) {
         await api.put(`/postnatal-day1/${formData.enrollment_id}`, payload);
@@ -987,6 +995,7 @@ export default function FormD() {
       setMessage("✅ Form D saved successfully");
       setShowSaveSuccess(true);
       setIsSaved(true); setIsEditing(false);
+      editBaselineRef.current = null;
       setLastSaved(new Date()); setIsDirty(false);
       setTimeout(() => setMessage(""), 3000);
     } catch (err) {
@@ -1075,7 +1084,7 @@ export default function FormD() {
       {isSaved && isEditing && (
         <div className="editing-mode-banner">
           <span className="editing-mode-dot" />
-          Editing Mode Active — changes will be saved when you click Save
+          Editing mode — use Save or Done Editing to discard changes (no auto-save)
         </div>
       )}
 
@@ -1114,13 +1123,21 @@ export default function FormD() {
                 {isSaved && (
                   <button type="button"
                     className={`btn-edit-form-header${isEditing ? " editing-active" : ""}`}
-                    onClick={() => setIsEditing(p => {
-                      const next = !p;
-                      if (!next) {
+                    onClick={() => {
+                      if (!isEditing) {
+                        editBaselineRef.current = cloneFormSnapshot(formData);
+                        setIsEditing(true);
+                        return;
+                      }
+                      if (isDirty && editBaselineRef.current) {
+                        setFormData(editBaselineRef.current);
+                        setIsDirty(false);
+                      } else {
                         setIsDirty(false);
                       }
-                      return next;
-                    })}>
+                      editBaselineRef.current = null;
+                      setIsEditing(false);
+                    }}>
                     {isEditing ? "✓ Done Editing" : "Edit Form"}
                   </button>
                 )}
@@ -1144,7 +1161,7 @@ export default function FormD() {
                     <input value={formData.enrollment_id || "—"} readOnly className="readonly-input" />
                   </div>
                   <div className="form-group">
-                    <label>2. Annual Number <FieldLogicBadge type="carried" title="Auto from Form B baby annual number — Birth & Resuscitation" /></label>
+                    <label>2. {formDSecondIdLabel(formData.site_name)} <FieldLogicBadge type="carried" title={formDSecondIdBadgeTitle(formData.site_name)} /></label>
                     <input value={formData.annual_number || ""} readOnly className="readonly-input" />
                   </div>
                 </div>

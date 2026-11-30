@@ -422,7 +422,8 @@ def parse_resp_c_entries(payload: Any, record_date: Optional[str]) -> Dict[str, 
             _push_int(out["desaturation"], row.get("desaturation_episodes"))
             _push_int(out["severe_desat"], row.get("severe_desaturation_episodes"))
 
-    if entries is None:
+    collected = any(out[k] for k in out)
+    if entries is None or not collected:
         _push_int(out["apnea"], data.get("apnea_episodes"))
         _push_int(out["desaturation"], data.get("desaturation_episodes"))
         _push_int(out["severe_desat"], data.get("severe_desaturation_episodes"))
@@ -441,8 +442,7 @@ def compute_resp_c_autofill(readings: Dict[str, List[int]]) -> Dict[str, Any]:
         if vals:
             result["has_rows"] = True
             total = sum(vals)
-            if total > 0:
-                result[field] = str(total)
+            result[field] = str(total)
     return result
 
 
