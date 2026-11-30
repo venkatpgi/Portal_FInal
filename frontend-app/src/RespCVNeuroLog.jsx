@@ -900,14 +900,14 @@ function SectionCard({ icon: Icon, iconEmoji, title, answered, total, children, 
 }
 
 /* ── Lock Confirmation Modal ── */
-function SubmitModal({ day, completionPct, onConfirm, onCancel, submitting }) {
+function SubmitModal({ day, dayName, completionPct, onConfirm, onCancel, submitting }) {
   return (
     <div className="rcn-modal-overlay">
       <div className="rcn-modal">
         <div className="rcn-modal-header">
           <div className="rcn-modal-icon rcn-modal-icon--lock"><Lock size={22} /></div>
           <div>
-            <h3 className="rcn-modal-title">Lock Day {day} Data</h3>
+            <h3 className="rcn-modal-title">Lock {dayName || `Day ${day}`} data</h3>
             <p className="rcn-modal-subtitle">This record will become read-only</p>
           </div>
           <button className="rcn-modal-close" onClick={onCancel} type="button">
@@ -935,7 +935,7 @@ function SubmitModal({ day, completionPct, onConfirm, onCancel, submitting }) {
             <Lock size={14} />
             <span>
               After locking, you will not be able to edit this data.
-              Are you sure you want to lock Day {day}?
+              Are you sure you want to lock {dayName || `Day ${day}`}?
             </span>
           </div>
           {completionPct < 100 && (
@@ -999,6 +999,8 @@ export default function RespCVNeuroLog() {
   const [day1Date, setDay1Date] = useState("");
   const [birthTime, setBirthTime] = useState("");
   const [birthDate, setBirthDate] = useState("");   // real date of birth (age); day1Date = first sheet
+  // Sheets are named by date like the paper flow sheet (PI 2026-11-30): "Sheet 20 Nov".
+  const sheetName = (n) => (day1Date && n ? `Sheet ${sheetLabel(calendarDateForNicuDay(day1Date, n))}` : `Day ${n}`);
   const [gaWeeks, setGaWeeks] = useState(null);
   const [gaDays, setGaDays] = useState(0);
   const [completedDays, setCompletedDays] = useState([]);
@@ -2100,7 +2102,7 @@ export default function RespCVNeuroLog() {
     if (isAfterStay) {
       if (!silent) {
         const what = patientInfo.status === "Died" ? "died" : "left the hospital";
-        setMessage(`This baby ${what} on Day ${dischargeDay}: no entries after that day.`);
+        setMessage(`This baby ${what} on ${sheetName(dischargeDay)}: no entries after that day.`);
       }
       return false;
     }
@@ -2447,7 +2449,7 @@ export default function RespCVNeuroLog() {
       {isSaved && isOverrideActiveDay && (
         <div className="editing-mode-banner">
           <span className="editing-mode-dot" />
-          Day {activeDay} reopened by override — you are correcting a locked day. Lock it again when done.
+          {sheetName(activeDay)} reopened by override — you are correcting a locked day. Lock it again when done.
         </div>
       )}
 
@@ -2557,15 +2559,15 @@ export default function RespCVNeuroLog() {
                     onClick={() => !isLocked && switchActiveDay(d)}
                     disabled={isFuture || isDischarge}
                     title={
-                      isDischarge ? (patientInfo.status === "Died" ? `Day ${d} — Baby died` : `Day ${d} — Patient discharged`)
-                      : isFuture   ? `Day ${d} — not available yet (unlocks on its calendar date)`
-                      : isMissed   ? `Day ${d} — no data was ever entered (missed)`
-                      : `Day ${d} · ${cfg.label}${meta.pct ? ` · ${meta.pct}%` : ""}`
+                      isDischarge ? (patientInfo.status === "Died" ? `${sheetName(d)} — Baby died` : `${sheetName(d)} — Patient discharged`)
+                      : isFuture   ? `${sheetName(d)} — not available yet (unlocks on its calendar date)`
+                      : isMissed   ? `${sheetName(d)} — no data was ever entered (missed)`
+                      : `${sheetName(d)} · ${cfg.label}${meta.pct ? ` · ${meta.pct}%` : ""}`
                     }
                   >
                     {/* Sheets are named by date like the paper flow sheet (PI 2026-11-30) */}
                     <span className="rcn-day-label">
-                      {day1Date ? sheetLabel(calendarDateForNicuDay(day1Date, d)) : `Day ${d}`}
+                      {day1Date ? sheetLabel(calendarDateForNicuDay(day1Date, d)) : `${sheetName(d)}`}
                     </span>
                     <span className="rcn-day-date">
                       {isDischarge ? "🏠" : (d === 1 && birthTime ? `from ${birthTime}` : "08:00–08:00")}
@@ -2579,19 +2581,19 @@ export default function RespCVNeuroLog() {
                       type="button"
                       className="rcn-day-badge rcn-day-badge--list"
                       onClick={(e) => handleToggleMissing(d, e)}
-                      title={`Day ${d} — see what's still missing`}
-                      aria-label={`See missing fields for Day ${d}`}
+                      title={`${sheetName(d)} — see what's still missing`}
+                      aria-label={`See missing fields for ${sheetName(d)}`}
                     >
                       <ListChecks size={10} strokeWidth={2.5} />
                     </button>
                   )}
                   {!isActive && !isFuture && !isDischarge && !isMissed && st === STATUS.COMPLETE && (
-                    <span className="rcn-day-badge rcn-day-badge--ok" title={`Day ${d} — 100% complete`} aria-hidden="true">
+                    <span className="rcn-day-badge rcn-day-badge--ok" title={`${sheetName(d)} — 100% complete`} aria-hidden="true">
                       <Check size={10} strokeWidth={3} />
                     </span>
                   )}
                   {!isActive && !isFuture && !isDischarge && !isMissed && st === STATUS.SUBMITTED && (
-                    <span className="rcn-day-badge rcn-day-badge--locked" title={`Day ${d} — submitted`} aria-hidden="true">
+                    <span className="rcn-day-badge rcn-day-badge--locked" title={`${sheetName(d)} — submitted`} aria-hidden="true">
                       <Lock size={9} strokeWidth={2.5} />
                     </span>
                   )}
@@ -2618,7 +2620,7 @@ export default function RespCVNeuroLog() {
                   setTotalDays(next);
                   setActiveDay(next);
                 }}
-                title={`Add Day ${totalDays + 1}`}
+                title={`Add ${sheetName(totalDays + 1)}`}
               >
                 <span className="rcn-day-add-plus">+</span>
                 <span className="rcn-day-add-label">Day</span>
@@ -2633,7 +2635,7 @@ export default function RespCVNeuroLog() {
               style={{ top: missingPopoverPos.top, left: missingPopoverPos.left }}
             >
               <div className="rcn-day-missing-pop-head">
-                <span>Day {missingPopoverDay} — missing fields</span>
+                <span>{sheetName(missingPopoverDay)} — missing fields</span>
                 <button
                   type="button"
                   className="rcn-day-missing-pop-close"
@@ -2664,7 +2666,7 @@ export default function RespCVNeuroLog() {
                 className="rcn-day-missing-pop-goto"
                 onClick={() => { switchActiveDay(missingPopoverDay); setMissingPopoverDay(null); }}
               >
-                Go to Day {missingPopoverDay} <ArrowRight size={12} />
+                Go to {sheetName(missingPopoverDay)} <ArrowRight size={12} />
               </button>
             </div>,
             document.body
@@ -2696,7 +2698,7 @@ export default function RespCVNeuroLog() {
               <AlertOctagon size={13} />
               <span>
                 {missedDays.length} day{missedDays.length > 1 ? "s" : ""} with no data entered
-                (Day {missedDays.join(", Day ")}) — still open for entry; lock them manually once reviewed.
+                ({missedDays.map(sheetName).join(", ")}) — still open for entry; lock them manually once reviewed.
               </span>
             </div>
           )}
@@ -2717,7 +2719,7 @@ export default function RespCVNeuroLog() {
         <div className="rcn-summary">
           <div className="rcn-summary-left">
             <h2 className="rcn-summary-title">
-              Day {activeDay}
+              {sheetName(activeDay)}
               {isPastActiveDay && !isSubmitted && (
                 <span className="rcn-past-day-tag" title="This day's calendar date has passed, but it stays editable until you manually lock it">
                   Past day — still editable
@@ -2793,7 +2795,7 @@ export default function RespCVNeuroLog() {
                 <span style={{ fontSize: 18 }}>🏠</span>
                 <div className="rcn-status-banner-text">
                   <strong>{patientInfo.status === "Died" ? "Baby died" : "Patient Discharged"}</strong>
-                  <span>Day {dischargeDay} was the last NICU day. Data entry beyond this point is locked.</span>
+                  <span>{sheetName(dischargeDay)} was the last NICU sheet. Data entry beyond this point is locked.</span>
                 </div>
               </div>
             )}
@@ -2803,7 +2805,7 @@ export default function RespCVNeuroLog() {
               <div className="rcn-status-banner rcn-status-banner--submitted">
                 <Lock size={15} />
                 <div className="rcn-status-banner-text">
-                  <strong>Day {activeDay} Submitted &amp; Locked</strong>
+                  <strong>{sheetName(activeDay)} Submitted &amp; Locked</strong>
                   <span>
                     Submitted by {submittedBy || "Site User"}
                     {submittedAt ? ` · ${new Date(submittedAt).toLocaleString("en-GB", { day:"2-digit", month:"short", hour:"2-digit", minute:"2-digit" })}` : ""}
@@ -3536,6 +3538,7 @@ export default function RespCVNeuroLog() {
       {showModal && (
         <SubmitModal
           day={activeDay}
+          dayName={sheetName(activeDay)}
           completionPct={completionPct}
           onConfirm={handleSubmit}
           onCancel={() => setShowModal(false)}
@@ -3582,7 +3585,7 @@ export default function RespCVNeuroLog() {
                                 onClick={() => { switchActiveDay(day); setShowTableView(false); }}
                                 title="Go to this day"
                               >
-                                Day {day}
+                                {sheetName(day)}
                               </button>
                               <span className="rcn-table-view-day-status">
                                 <span className="rcn-table-view-status-dot" style={{ background: cfg.dot }} />
@@ -3625,7 +3628,7 @@ export default function RespCVNeuroLog() {
             <div className="rcn-modal-header">
               <div className="rcn-modal-icon"><History size={18} /></div>
               <div>
-                <h3 className="rcn-modal-title">Day {activeDay} History</h3>
+                <h3 className="rcn-modal-title">{sheetName(activeDay)} History</h3>
                 <p className="rcn-modal-subtitle">Every save, submit, and override for this day</p>
               </div>
               <button className="rcn-modal-close" type="button" onClick={() => setShowAuditModal(false)}>
@@ -3673,7 +3676,7 @@ export default function RespCVNeuroLog() {
             <div className="rcn-modal-header">
               <div className="rcn-modal-icon"><Unlock size={18} /></div>
               <div>
-                <h3 className="rcn-modal-title">Override &amp; Unlock Day {activeDay}</h3>
+                <h3 className="rcn-modal-title">Override &amp; Unlock {sheetName(activeDay)}</h3>
                 <p className="rcn-modal-subtitle">Temporarily reopens this locked day for a correction</p>
               </div>
               <button className="rcn-modal-close" type="button" onClick={() => setShowOverrideModal(false)}>
@@ -3682,7 +3685,7 @@ export default function RespCVNeuroLog() {
             </div>
             <div className="rcn-modal-body">
               <p style={{ fontSize: 12.5, color: "#475569", marginTop: 0 }}>
-                This reopens Day {activeDay} for 2 hours so it can be corrected. The reason below
+                This reopens {sheetName(activeDay)} for 2 hours so it can be corrected. The reason below
                 is saved to the audit trail.
               </p>
               <textarea
@@ -3719,8 +3722,8 @@ export default function RespCVNeuroLog() {
                     setOverrideReason("");
                     setShowOverrideModal(false);
                     setMessage(isReadOnlyUser(user)
-                      ? `🔓 Day ${activeDay} reopened for 2 hours for the site staff to correct`
-                      : `🔓 Day ${activeDay} reopened for 2 hours`);
+                      ? `🔓 ${sheetName(activeDay)} reopened for 2 hours for the site staff to correct`
+                      : `🔓 ${sheetName(activeDay)} reopened for 2 hours`);
                   } catch (err) {
                     setMessage("⚠️ Could not unlock — " + (err?.response?.data?.detail || "try again"));
                   } finally {
@@ -3750,7 +3753,7 @@ export default function RespCVNeuroLog() {
             type="button"
             className="btn rcn-history-btn"
             onClick={fetchAuditHistory}
-            title={`View correction history for Day ${activeDay}`}
+            title={`View correction history for ${sheetName(activeDay)}`}
           >
             <History size={15}/> History
           </button>
@@ -3772,7 +3775,7 @@ export default function RespCVNeuroLog() {
             onClick={() => setIsEditing(true)}
             title="Enable editing of saved data"
           >
-            <Edit size={13} /> Edit Day {activeDay}
+            <Edit size={13} /> Edit {sheetName(activeDay)}
           </button>
         )}
 
@@ -3783,12 +3786,12 @@ export default function RespCVNeuroLog() {
         {isOverrideActiveDay ? (
           <>
             <div className="rcn-locked-badge rcn-locked-badge--override" title="Temporarily reopened by the site PI or Global PI">
-              <Unlock size={13} /> Day {activeDay} Reopened (Override)
+              <Unlock size={13} /> {sheetName(activeDay)} Reopened (Override)
             </div>
             {canSubmit ? (
               <button type="button" className="btn btn-lock-day" onClick={() => setShowModal(true)}
                 title="Lock this day — you won't be able to edit it after confirming">
-                <Lock size={15} /> Lock Day {activeDay}
+                <Lock size={15} /> Lock {sheetName(activeDay)}
               </button>
             ) : (
               <button type="button" className="btn btn-draft" onClick={handleSave}>
@@ -3799,7 +3802,7 @@ export default function RespCVNeuroLog() {
         ) : isSubmitted ? (
           <>
             <div className="rcn-locked-badge">
-              <Lock size={13} /> Day {activeDay} Locked
+              <Lock size={13} /> {sheetName(activeDay)} Locked
             </div>
             {(isSuperadmin || isPI || isOversightUser(user)) && (
               <button
@@ -3814,7 +3817,7 @@ export default function RespCVNeuroLog() {
           </>
         ) : isFutureActiveDay ? (
           <div className="rcn-locked-badge" title="Data can only be entered on the day's own calendar date">
-            <Lock size={13} /> Day {activeDay} Not Available Yet
+            <Lock size={13} /> {sheetName(activeDay)} Not Available Yet
           </div>
         ) : (
           <>
@@ -3831,7 +3834,7 @@ export default function RespCVNeuroLog() {
                 onClick={() => setShowModal(true)}
                 title="Lock this day — you won't be able to edit it after confirming"
               >
-                <Lock size={15} /> Lock Day {activeDay}
+                <Lock size={15} /> Lock {sheetName(activeDay)}
               </button>
             )}
           </>
@@ -3859,7 +3862,7 @@ export default function RespCVNeuroLog() {
       <SaveSuccessModal
         open={showSaveSuccess}
         onClose={() => setShowSaveSuccess(false)}
-        message={`Day ${activeDay} has been saved successfully.`}
+        message={`${sheetName(activeDay)} has been saved successfully.`}
       />
     </>
   );
