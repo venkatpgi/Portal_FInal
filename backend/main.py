@@ -8242,11 +8242,13 @@ def get_resp_cv_neuro_day(
 
 
 def _mml_on_and_today(db: Session, enrollment_id: str, calendar_ymd: str):
-    """DMS sheet for `calendar_ymd` and today's sheet (Helper overlay).
+    """DMS rows for helper calendar day (8am–8am) + today's open scratchpad.
 
-    enrollment-status prefetches every sheet onto db.info['portal_mml_cache']
-    so scoring a filled stay does not re-query the same row per field per day.
+    Includes the next calendar row for overnight (00:00–07:59) readings.
+    enrollment-status prefetches every sheet onto db.info['portal_mml_cache'].
     """
+    from datetime import date as date_type, timedelta
+
     today_ymd = _mml_sheet_date()
     on_key = str(calendar_ymd)[:10] if calendar_ymd else None
     cache = db.info.get("portal_mml_cache") if hasattr(db, "info") else None
@@ -8266,15 +8268,23 @@ def _mml_on_and_today(db: Session, enrollment_id: str, calendar_ymd: str):
         )
 
     on_row = row_for(on_key)
+    next_key = None
+    if on_key:
+        try:
+            next_key = (date_type.fromisoformat(on_key) + timedelta(days=1)).isoformat()
+        except ValueError:
+            next_key = None
+    next_row = row_for(next_key) if next_key else None
     today_row = on_row if today_ymd == on_key else row_for(today_ymd)
-    return on_row, today_row
+    return on_row, next_row, today_row
 
 
 def _mml_helper1_resp_b_autofill(db: Session, enrollment_id: str, calendar_ymd: str) -> dict:
     """5.2.B blood gas aggregates for Helper 2 #8–#10 on a calendar date."""
-    on_row, today_row = _mml_on_and_today(db, enrollment_id, calendar_ymd)
+    on_row, next_row, today_row = _mml_on_and_today(db, enrollment_id, calendar_ymd)
     return autofill_resp_b_from_mml_rows(
         on_row,
+        next_row,
         today_row,
         helper_calendar_date=calendar_ymd,
     )
@@ -8282,9 +8292,10 @@ def _mml_helper1_resp_b_autofill(db: Session, enrollment_id: str, calendar_ymd: 
 
 def _mml_helper1_resp_c_autofill(db: Session, enrollment_id: str, calendar_ymd: str) -> dict:
     """5.2.C episode sums for Helper 2 #13–#15 on a calendar date."""
-    on_row, today_row = _mml_on_and_today(db, enrollment_id, calendar_ymd)
+    on_row, next_row, today_row = _mml_on_and_today(db, enrollment_id, calendar_ymd)
     return autofill_resp_c_from_mml_rows(
         on_row,
+        next_row,
         today_row,
         helper_calendar_date=calendar_ymd,
     )
@@ -8292,9 +8303,10 @@ def _mml_helper1_resp_c_autofill(db: Session, enrollment_id: str, calendar_ymd: 
 
 def _mml_helper1_resp_autofill(db: Session, enrollment_id: str, calendar_ymd: str) -> dict:
     """5.2.A aggregates for Helper 2 #3–#5 on a calendar date."""
-    on_row, today_row = _mml_on_and_today(db, enrollment_id, calendar_ymd)
+    on_row, next_row, today_row = _mml_on_and_today(db, enrollment_id, calendar_ymd)
     return autofill_from_mml_rows(
         on_row,
+        next_row,
         today_row,
         helper_calendar_date=calendar_ymd,
     )
@@ -8307,9 +8319,10 @@ def _mml_helper1_list_field_autofill(
     """Presence of a DMS list-type field (5.1.C Vasoactive Drugs, 5.1.D PDA
     Medical Rx, 5.2.D Postnatal Steroids) on a calendar date -- these 3
     blocks were captured but had zero downstream consumer (2026-09 audit)."""
-    on_row, today_row = _mml_on_and_today(db, enrollment_id, calendar_ymd)
+    on_row, next_row, today_row = _mml_on_and_today(db, enrollment_id, calendar_ymd)
     return autofill_list_field_from_mml_rows(
         on_row,
+        next_row,
         today_row,
         block_key=block_key,
         list_key=list_key,
@@ -9174,8 +9187,10 @@ def _overlay_helper5_from_mml(db, enrollment_id, record, cal):
     """Read-time DMS overlay for a Helper 5 day (in-memory only, never
     committed). Shared by the day GET and /summary so the summary's
     completion % is computed on exactly what the page shows."""
-    on_row, today_row = _mml_on_and_today(db, enrollment_id, cal)
-    autofill = compute_helper5_day_autofill(on_row, today_row, helper_calendar_date=cal)
+    on_row, next_row, today_row = _mml_on_and_today(db, enrollment_id, cal)
+    autofill = compute_helper5_day_autofill(
+        on_row, next_row, today_row, helper_calendar_date=cal,
+    )
     overlay_helper5_day_from_mml(record, autofill)
 
 

@@ -45,6 +45,8 @@ import json
 import re
 from typing import Any, Dict, List, Optional
 
+from dms_day_window import entry_in_window
+
 from mml_resp_a_autofill import NOT_RECORDED_LABEL, parse_resp_b_ph_rows
 
 
@@ -107,11 +109,8 @@ def _block_values(mml_row: Any, block_key: str, entry_key: str, legacy_attr: str
         for entry in block:
             if not isinstance(entry, dict):
                 continue
-            if not sheet_is_helper:
-                raw_d = entry.get("date")
-                ds = _normalize_ymd(raw_d) if raw_d not in (None, "") else record_date
-                if ds and ds != helper_calendar_date:
-                    continue
+            if not entry_in_window(helper_calendar_date, entry, record_date):
+                continue
             val = _to_float(entry.get(entry_key))
             if val is not None:
                 values.append(val)

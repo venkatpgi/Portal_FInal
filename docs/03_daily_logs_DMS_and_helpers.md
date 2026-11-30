@@ -66,7 +66,10 @@ time input shows anything else as blank.
 
 Flowsheets 5.1.A / 5.3.A / 5.4.A: "Log every" 1, 2, 3, 6, 8 or 12 h
 (6/8/12 added 2026-10-20); 5.7.A Weight: 12 or 24 h. The cadence only
-changes which empty slots are shown, never stored readings.
+changes which empty slots are shown, never stored readings. Sheet **display**
+uses the same **08:00–08:00** window as Helpers (slots from 08:00 through
+the night to 07:xx next calendar morning); legacy readings stay on their saved
+rows and are merged into the correct window on load.
 
 DMS saves: entries are merged by id, explicit deletes honoured
 (`concurrent_writes.merge_mml_entries_json`, chapter 01 §5).

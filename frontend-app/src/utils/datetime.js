@@ -648,14 +648,15 @@ export function mmlMaxAllowedTimeForSheetDate(sheetDateYmd, now = new Date()) {
   return `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
 }
 
-/** Earliest HH:mm on a DMS sheet: birth clock on the date of birth, else 00:00. */
+/** Earliest HH:mm on a DMS sheet: 08:00 (8am–8am day); on DOB, not before time of birth. */
 export function mmlMinAllowedTimeForSheetDate(sheetDateYmd, dobYmd, tobHm) {
-  if (!sheetDateYmd || !dobYmd) return "00:00";
-  if (sheetDateYmd < String(dobYmd).slice(0, 10)) return "23:59";
-  if (sheetDateYmd > String(dobYmd).slice(0, 10)) return "00:00";
+  const startHm = `${pad2(NICU_DAY_GRACE_HOUR)}:00`;
+  if (!sheetDateYmd) return startHm;
+  if (!dobYmd || sheetDateYmd !== String(dobYmd).slice(0, 10)) return startHm;
   const t = String(tobHm || "").match(/^(\d{1,2}):(\d{2})/);
-  if (!t) return "00:00";
-  return `${pad2(Number(t[1]))}:${t[2]}`;
+  if (!t) return startHm;
+  const tob = `${pad2(Number(t[1]))}:${t[2]}`;
+  return tob > startHm ? tob : startHm;
 }
 
 export function mmlClampTimeForSheetDate(sheetDateYmd, timeHm, now = new Date()) {

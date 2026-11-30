@@ -22,6 +22,7 @@ import {
   mmlClampTimeForSheetDate,
   isDateTimeInFuture,
   mmlMinAllowedTimeForSheetDate,
+  mmlMaxCalendarDate,
 } from "./utils/datetime";
 import {
   readRememberedMmlSheetDate,
@@ -30,6 +31,14 @@ import {
 } from "./utils/helperSession";
 import { getMapCpapMode, validateMapCpap } from "./utils/mapCpapMode";
 import { birthMoment, dayOfLifeSpan, dayOfLifeSwitchOn, describeDayOfLife } from "./utils/dayOfLife";
+import {
+  dmsExpectedSlots,
+  dmsSlotCalendarDate,
+  dmsWindowEnd,
+  dmsWindowStart,
+  mergeHydratedEntries,
+  minutesFromWindowStart,
+} from "./utils/dmsDayWindow";
 import { isDateTimeBeforeBirth } from "./utils/clinicalDateBounds";
 import {
   mmlEntriesFromSheet,
@@ -1167,7 +1176,7 @@ function CoverageTimeline({ tableRows, blockKey, sheetDateYmd = "" }) {
    the same expectedSlots/buildFlowsheetRows row-building. */
 
 const GI_MILK_TYPES = ["FM", "EBM", "BM", "PDHM"];
-const GI_MILK_LABELS = { BM: "BM — Breast milk" };
+const GI_MILK_LABELS = {};
 // "Log every" cadences for the hourly flowsheets (feeds, glucose, vitals);
 // 6/8/12 h added for stable babies (PI 2026-10-20).
 const HOURLY_FREQUENCY_OPTIONS = [1, 2, 3, 6, 8, 12];
@@ -1178,12 +1187,9 @@ function minutesTo24h(mins) {
   return `${pad2(h)}:${pad2(m)}`;
 }
 
-/** 24h "HH:MM" slot start times for a given hourly cadence. */
+/** 8am–8am NICU day slot starts for a given hourly cadence. */
 function expectedSlots(frequencyHours) {
-  const stepMin = Math.max(1, Number(frequencyHours) || 2) * 60;
-  const slots = [];
-  for (let m = 0; m < 24 * 60; m += stepMin) slots.push(minutesTo24h(m));
-  return slots;
+  return dmsExpectedSlots(frequencyHours);
 }
 
 /** Full displayed row list: every entry currently in state (including one
@@ -1227,6 +1233,7 @@ function deriveOpenedVitalsSlots(cvAList) {
 function buildFlowsheetRows(
   entries, frequencyHours, isToday, nowMinutes, minMinutes = null,
   valueKeys = null, openedSlots = null, showAllSavedRows = false,
+  anchorYmd = "",
 ) {
   const real = entries || [];
   const slots = expectedSlots(frequencyHours);
@@ -1238,6 +1245,16 @@ function buildFlowsheetRows(
     // A reading from the tablet has a time but no slot_time (the app has no
     // slots): file it under the slot its time falls in (PI 2026-10-21).
     let slot = e.slot_time;
+    if (!slot && anchorYmd) {
+      const step = Math.max(1, Number(frequencyHours) || 2);
+      const ymd = e.date || anchorYmd;
+      const pos = minutesFromWindowStart(anchorYmd, ymd, e.time);
+      if (pos != null && pos >= 0) {
+        const idx = Math.floor(pos / (step * 60));
+        const slotList = dmsExpectedSlots(frequencyHours);
+        if (idx < slotList.length) slot = slotList[idx];
+      }
+    }
     if (!slot) {
       const t = hhmmToMinutes(e.time);
       if (t != null) slot = minutesTo24h(Math.floor(t / stepMin) * stepMin);
@@ -1256,8 +1273,18 @@ function buildFlowsheetRows(
       matched.forEach(e => rows.push({ kind: "filled", slot, entry: e }));
     } else {
       const slotMin = hhmmToMinutes(slot);
+      const slotYmd = anchorYmd ? dmsSlotCalendarDate(anchorYmd, slot) : anchorYmd;
       const isBeforeBirth = minMinutes != null && slotMin != null && slotMin < minMinutes;
-      const isFuture = isToday && slotMin != null && slotMin > nowMinutes;
+      let isFuture = false;
+      if (isToday && anchorYmd) {
+        const d = new Date();
+        const nowHm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+        const slotPos = minutesFromWindowStart(anchorYmd, slotYmd, slot);
+        const nowPos = minutesFromWindowStart(anchorYmd, realCalendarDateYmd(), nowHm);
+        if (slotPos != null && nowPos != null) isFuture = slotPos > nowPos;
+      } else if (isToday && slotMin != null) {
+        isFuture = slotMin > nowMinutes;
+      }
       rows.push({
         kind: isBeforeBirth ? "before-birth" : isFuture ? "upcoming" : "missing",
         slot,
@@ -1266,8 +1293,22 @@ function buildFlowsheetRows(
   }
   orphans.forEach(e => rows.push({ kind: "filled", slot: e.slot_time || "", entry: e, orphan: true }));
   rows.sort((a, b) => {
-    const am = hhmmToMinutes(a.entry ? a.entry.time : a.slot) ?? 0;
-    const bm = hhmmToMinutes(b.entry ? b.entry.time : b.slot) ?? 0;
+    const aEnt = a.entry;
+    const bEnt = b.entry;
+    const am = anchorYmd
+      ? (minutesFromWindowStart(
+          anchorYmd,
+          aEnt?.date || anchorYmd,
+          aEnt?.time || aEnt?.slot_time || a.slot,
+        ) ?? hhmmToMinutes(aEnt ? aEnt.time : a.slot) ?? 0)
+      : (hhmmToMinutes(aEnt ? aEnt.time : a.slot) ?? 0);
+    const bm = anchorYmd
+      ? (minutesFromWindowStart(
+          anchorYmd,
+          bEnt?.date || anchorYmd,
+          bEnt?.time || bEnt?.slot_time || b.slot,
+        ) ?? hhmmToMinutes(bEnt ? bEnt.time : b.slot) ?? 0)
+      : (hhmmToMinutes(bEnt ? bEnt.time : b.slot) ?? 0);
     return am - bm;
   });
   return rows;
@@ -1326,14 +1367,14 @@ function GiFeedFlowsheet({
   entries, frequencyHours, onChangeFrequency, onChangeField, onAdd, onRemove,
   disabled, sheetDate, errors, allowAdd = true, dolSwitch = null, showAllSavedRows = false,
 }) {
-  const isToday = sheetDate === realCalendarDateYmd();
+  const isToday = sheetDate === mmlMaxCalendarDate();
   const nowMinutes = (() => {
     const d = new Date();
     return d.getHours() * 60 + d.getMinutes();
   })();
   const rows = withDolDivider(
     buildFlowsheetRows(
-      entries, frequencyHours, isToday, nowMinutes, null, null, null, showAllSavedRows,
+      entries, frequencyHours, isToday, nowMinutes, null, null, null, showAllSavedRows, sheetDate,
     ),
     dolSwitch,
   );
@@ -1584,7 +1625,7 @@ function ScheduledFlowsheet({
   allowAdd = true, dolSwitch = null, minTimeHm = "00:00", openedSlots = null,
   showAllSavedRows = false,
 }) {
-  const isToday = sheetDate === realCalendarDateYmd();
+  const isToday = sheetDate === mmlMaxCalendarDate();
   const nowMinutes = (() => {
     const d = new Date();
     return d.getHours() * 60 + d.getMinutes();
@@ -1594,6 +1635,7 @@ function ScheduledFlowsheet({
   const rows = withDolDivider(
     buildFlowsheetRows(
       entries, frequencyHours, isToday, nowMinutes, minMinutes, valueKeys, openedSlots, showAllSavedRows,
+      sheetDate,
     ),
     dolSwitch,
   );
@@ -2161,9 +2203,14 @@ export default function MinimalMonitoringLog() {
   const dolSwitch = useMemo(() => dayOfLifeSwitchOn(birth, sheetDate), [birth, sheetDate]);
   const sheetDol = useMemo(() => {
     if (!birth || !sheetDate) return null;
-    const from = new Date(`${sheetDate}T00:00:00`);
-    return dayOfLifeSpan(birth, from, new Date(from.getTime() + 86400000));
-  }, [birth, sheetDate]);
+    const from = dmsWindowStart(sheetDate, dobYmd, tobHm);
+    const to = dmsWindowEnd(sheetDate);
+    if (!from || !to) {
+      const cal = new Date(`${sheetDate}T00:00:00`);
+      return dayOfLifeSpan(birth, cal, new Date(cal.getTime() + 86400000));
+    }
+    return dayOfLifeSpan(birth, from, to);
+  }, [birth, sheetDate, dobYmd, tobHm]);
   const notRequiredNow = useMemo(
     () => activeNotRequired(entries, notRequiredBlocks),
     [entries, notRequiredBlocks],
@@ -2263,7 +2310,10 @@ export default function MinimalMonitoringLog() {
         ...prev,
         [block]: [
           ...list,
-          freshEntry({ slot_time: slotTime, time: slotTime, ...extraFields }, sheetDate),
+          freshEntry(
+            { slot_time: slotTime, time: slotTime, ...extraFields },
+            dmsSlotCalendarDate(sheetDate, slotTime),
+          ),
         ],
       };
     });
@@ -2427,11 +2477,26 @@ export default function MinimalMonitoringLog() {
     setSaveTick(0);
     deletedIdsRef.current = new Set();
     try {
-      const res = await api.get(`/minimal-monitoring/${enrollmentId}/on/${ymd}`);
+      const nextYmd = toDateOnlyValue(new Date(new Date(`${ymd}T12:00:00`).getTime() + 86400000));
+      const [res, resNext] = await Promise.all([
+        api.get(`/minimal-monitoring/${enrollmentId}/on/${ymd}`),
+        api.get(`/minimal-monitoring/${enrollmentId}/on/${nextYmd}`).catch(() => ({ data: null })),
+      ]);
       const data = res?.data || {};
       const recordDate = data.record_date || ymd;
       setSheetDate(recordDate);
-      const hydrated = ensureTrailingDraftRows(hydrateEntries(data), recordDate);
+      const hydratedRaw = hydrateEntries(data);
+      const hydrated = ensureTrailingDraftRows(
+        mergeHydratedEntries(
+          recordDate,
+          hydratedRaw,
+          resNext?.data ? hydrateEntries(resNext.data) : {},
+          nextYmd,
+          dobYmd,
+          tobHm,
+        ),
+        recordDate,
+      );
       setEntries(hydrated);
       setOpenedVitalsSlots(deriveOpenedVitalsSlots(hydrated.cv_a));
       setGiFeedFrequencyHours(data.gi_feed_frequency_hours || 2);

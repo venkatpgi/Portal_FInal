@@ -8,6 +8,8 @@ import json
 import re
 from typing import Any, Dict, List, Optional
 
+from dms_day_window import entry_in_window
+
 PRESSURE_MODES = frozenset({"NIPPV", "SIMV", "AC", "A/C", "PSV", "HFOV"})
 LOW_FLOW_MODES = frozenset({"NC", "HFNC"})
 INVASIVE_ETT_MODES = frozenset({"SIMV", "AC", "PSV", "HFOV"})
@@ -114,11 +116,8 @@ def parse_resp_a_entries(payload: Any, record_date: Optional[str]) -> List[Dict[
         for row in resp_a:
             if not isinstance(row, dict):
                 continue
-            if not sheet_is_helper:
-                raw_d = row.get("date")
-                ds = _normalize_ymd(raw_d) if raw_d not in (None, "") else sheet_date
-                if effective and ds and ds != effective:
-                    continue
+            if not entry_in_window(effective or sheet_date or "", row, sheet_date):
+                continue
             modes = _modes_list(row)
             has_nums = any(
                 row.get(k) not in (None, "")
@@ -245,11 +244,8 @@ def _fio2_vals_from_resp_a_hourly(payload: Any, helper_calendar_date: str) -> Li
     for row in hourly:
         if not isinstance(row, dict):
             continue
-        if not sheet_is_helper:
-            raw_d = row.get("date")
-            ds = _normalize_ymd(raw_d) if raw_d not in (None, "") else sheet_date
-            if effective and ds and ds != effective:
-                continue
+        if not entry_in_window(effective or sheet_date or "", row, sheet_date):
+            continue
         _push_num(vals, row.get("max_fio2"))
     return vals
 
@@ -411,11 +407,8 @@ def parse_resp_c_entries(payload: Any, record_date: Optional[str]) -> Dict[str, 
         for row in resp_c:
             if not isinstance(row, dict):
                 continue
-            if not sheet_is_helper:
-                raw_d = row.get("date")
-                ds = _normalize_ymd(raw_d) if raw_d not in (None, "") else sheet_date
-                if effective and ds and ds != effective:
-                    continue
+            if not entry_in_window(effective or sheet_date or "", row, sheet_date):
+                continue
             if not _mml_json_entry_has_data(row):
                 continue
             _push_int(out["apnea"], row.get("apnea_episodes"))
@@ -534,11 +527,8 @@ def parse_resp_b_entries(payload: Any, record_date: Optional[str]) -> Dict[str, 
         for row in resp_b:
             if not isinstance(row, dict):
                 continue
-            if not sheet_is_helper:
-                raw_d = row.get("date")
-                ds = _normalize_ymd(raw_d) if raw_d not in (None, "") else sheet_date
-                if effective and ds and ds != effective:
-                    continue
+            if not entry_in_window(effective or sheet_date or "", row, sheet_date):
+                continue
             if not _mml_json_entry_has_data(row):
                 continue
             _push_gas(out["ph"], row.get("ph"))
@@ -605,11 +595,8 @@ def parse_resp_b_ph_rows(payload: Any, record_date: Optional[str]) -> List[Dict[
         for row in resp_b:
             if not isinstance(row, dict):
                 continue
-            if not sheet_is_helper:
-                raw_d = row.get("date")
-                ds = _normalize_ymd(raw_d) if raw_d not in (None, "") else sheet_date
-                if effective and ds and ds != effective:
-                    continue
+            if not entry_in_window(effective or sheet_date or "", row, sheet_date):
+                continue
             if not _mml_json_entry_has_data(row):
                 continue
             append_ph(row.get("ph"), row)
@@ -728,11 +715,8 @@ def _list_field_values(payload: Any, record_date: Optional[str], block_key: str,
         for row in block:
             if not isinstance(row, dict):
                 continue
-            if not sheet_is_helper:
-                raw_d = row.get("date")
-                ds = _normalize_ymd(raw_d) if raw_d not in (None, "") else sheet_date
-                if effective and ds and ds != effective:
-                    continue
+            if not entry_in_window(effective or sheet_date or "", row, sheet_date):
+                continue
             vals = row.get(list_key)
             if isinstance(vals, list):
                 out.extend(str(v).strip() for v in vals if str(v).strip())
