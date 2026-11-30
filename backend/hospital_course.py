@@ -60,10 +60,16 @@ def discharge_weight(weights: list[tuple[str, str, float]], end: date) -> tuple[
     return (ok[-1][2], ok[-1][0]) if ok else None
 
 
-def build(dob: date | None, end: date | None, helper5, helper4, weights, resp: dict, gi: dict) -> dict:
+def build(dob: date | None, end: date | None, helper5, helper4, weights, resp: dict, gi: dict,
+          sheet1: date | None = None) -> dict:
+    """sheet1 = first flow sheet date (sheet_day.py, PI 2026-11-30): Helper days
+    count from it; length of stay and ages count from the date of birth."""
     if not end:
         return {"has_data": False, "why": "Enter the discharge date (or date of death) first."}
-    last_day = (end - dob).days + 1 if dob else None
+    sheet1 = sheet1 or dob
+    last_day = (end - sheet1).days + 1 if sheet1 else None
+    shift = (sheet1 - dob).days if (sheet1 and dob) else 0
+    full_feeds = age_full_feeds(helper4)
     w = discharge_weight(weights, end)
     out = {
         "has_data": True,
@@ -74,7 +80,7 @@ def build(dob: date | None, end: date | None, helper5, helper4, weights, resp: d
         "vent_days": resp.get("imv_days") or 0,
         "cpap_days": resp.get("cpap_days") or 0,
         "pn_days_summary": gi.get("pn_days") or 0,
-        "age_full_feeds_summary": age_full_feeds(helper4),
+        "age_full_feeds_summary": (full_feeds + shift) if full_feeds is not None else None,
         "discharge_weight": w[0] if w else None,
         "discharge_weight_date": w[1] if w else None,
     }

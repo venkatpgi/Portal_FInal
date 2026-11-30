@@ -20,3 +20,16 @@ def test_legacy_pre8_on_anchor_excluded_from_anchor():
     assert entry_in_window(anchor, e, anchor) is False
     prev = "2026-01-09"
     assert entry_in_window(prev, e, anchor) is True
+
+def test_born_before_0800_readings_go_to_night_sheet_from_birth():
+    dob, tob = "2026-11-30", "03:00"
+    early = {"date": dob, "time": "05:00", "glucose": 60}
+    assert entry_in_window("2026-11-29", early, dob, dob, tob) is True
+    assert entry_in_window(dob, early, dob, dob, tob) is False
+    assert window_start("2026-11-29", dob, tob).strftime("%Y-%m-%d %H:%M") == "2026-11-30 03:00"
+
+
+def test_born_evening_first_sheet_starts_at_birth():
+    dob, tob = "2026-11-30", "20:00"
+    assert window_start(dob, dob, tob).strftime("%H:%M") == "20:00"
+    assert entry_in_window(dob, {"date": "2026-12-01", "time": "07:30"}, "2026-12-01", dob, tob) is True

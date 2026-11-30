@@ -1,4 +1,5 @@
 /** DMS sheet window: 08:00 on anchor YYYY-MM-DD → 08:00 next calendar day. */
+import { firstSheetDate } from "./sheetDay";
 import { NICU_DAY_GRACE_HOUR, parseDateOnly, toDateOnlyValue } from "./datetime";
 
 export const DMS_DAY_START_HOUR = NICU_DAY_GRACE_HOUR;
@@ -34,9 +35,11 @@ export function dmsWindowStart(anchorYmd, dobYmd, tobHm) {
   if (!anchorYmd) return null;
   let start = combineDateAndHm(anchorYmd, `${String(DMS_DAY_START_HOUR).padStart(2, "0")}:00`);
   if (!start) return null;
-  if (dobYmd && anchorYmd === String(dobYmd).slice(0, 10) && tobHm) {
-    const bt = combineDateAndHm(anchorYmd, tobHm);
-    if (bt && bt > start) start = bt;
+  // The first sheet starts at birth (PI 2026-11-30, option B): born before
+  // 08:00 -> the night sheet dated the day before birth (utils/sheetDay.js).
+  if (dobYmd && tobHm && anchorYmd === firstSheetDate(dobYmd, tobHm)) {
+    const bt = combineDateAndHm(String(dobYmd).slice(0, 10), tobHm);
+    if (bt) start = bt;
   }
   return start;
 }

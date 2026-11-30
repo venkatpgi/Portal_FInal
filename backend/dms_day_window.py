@@ -1,4 +1,5 @@
 """DMS NICU sheet window: 08:00 on anchor date → 08:00 next calendar day (local).
+The first sheet starts at birth; see sheet_day.py for which date it carries.
 
 record_date on each row is the anchor (same calendar date as Helper NICU day).
 """
@@ -64,10 +65,19 @@ def window_start(anchor_ymd: str, dob_ymd: Optional[str] = None, tob_hm: Optiona
     start = combine_local(anchor, f"{DMS_DAY_START_HOUR:02d}:00")
     if not start:
         return None
-    if dob_ymd and _norm_ymd(dob_ymd) == anchor and tob_hm:
-        bt = combine_local(anchor, tob_hm)
-        if bt and bt > start:
-            start = bt
+    # The first sheet starts at birth (PI 2026-11-30, option B): born before
+    # 08:00 -> the night sheet dated the day before birth (sheet_day.py).
+    dob = _norm_ymd(dob_ymd)
+    if dob and tob_hm:
+        from sheet_day import first_sheet_date
+        try:
+            first = first_sheet_date(date.fromisoformat(dob), tob_hm)
+        except ValueError:
+            first = None
+        if first and anchor == first.isoformat():
+            bt = combine_local(dob, tob_hm)
+            if bt:
+                start = bt
     return start
 
 

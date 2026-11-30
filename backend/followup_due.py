@@ -110,6 +110,7 @@ def babies(db, sites, eids=None) -> list[dict]:
     from gestation_at_birth import ga_at_birth_days
     from models import BirthResuscitation, MetabRenalVascEyeDayLog, NeonatalMorbidities, PostnatalDay1, Screening, StudyOutcomes
     from stay_end import end_of_stay
+    from sheet_day import first_sheet_for
     from trial_dates import trial_start
 
     q = (db.query(BirthResuscitation, Screening.site_name)
@@ -144,7 +145,8 @@ def babies(db, sites, eids=None) -> list[dict]:
         eid, dob = br.enrollment_id, br.date_of_birth
         ga = ga_at_birth_days(br, form_d_map.get(eid))
         nm = form_h.get(eid)
-        end = end_of_stay(dob, nm.discharge_date if nm else None, nm.outcome if nm else None, death_days[eid])
+        end = end_of_stay(first_sheet_for(br), nm.discharge_date if nm else None, nm.outcome if nm else None,
+                          death_days[eid])   # Helper days count from the first sheet (PI 2026-11-30)
         died = bool(end and end["died"]) or (nm is not None and nm.outcome == "Died")
         so = form_i.get(eid)
         fi_died, fi_date, _ = form_i_death(so) if so is not None else (False, None, None)

@@ -248,9 +248,15 @@ def check_formA_possible_same_woman(ctx):
             for (site, sid), others in sorted(pairs.items())]
 
 
+def _first_sheet(dob, tob):
+    from sheet_day import first_sheet_date
+    return first_sheet_date(dob, tob)
+
+
 def check_day1_date_mismatch(ctx):
     return [finding(ctx["site_of_eid"].get(r[0]), "enrollment", r[0], "Form E Day 1 date differs from birth date",
-                    f"{r[0]}: Form E Day 1 date {r[1]} vs Form B date of birth {r[2]}; helper days and PMA dates will shift.",
+                    f"{r[0]}: Form E Day 1 date {r[1]} vs first flow sheet {_first_sheet(r[2], r[3])} "
+                    f"(Form B date of birth {r[2]}); helper days will shift.",
                     {"day1": str(r[1]), "dob": str(r[2])}, ctx["now"])
             for r in ctx["day1_mismatch"]]
 
@@ -607,10 +613,13 @@ def _entries_after_stay(db) -> list:
     forms = {r[0]: r for r in db.execute(text(
         "SELECT enrollment_id, discharge_date, outcome, death_time FROM neonatal_morbidities ORDER BY id"))}
     out = []
-    for eid, dob in db.execute(text("SELECT enrollment_id, date_of_birth FROM birth_resuscitation "
-                                    "WHERE enrollment_id IS NOT NULL")):
+    from sheet_day import first_sheet_date
+    for eid, dob, tob in db.execute(text("SELECT enrollment_id, date_of_birth, time_of_birth FROM birth_resuscitation "
+                                         "WHERE enrollment_id IS NOT NULL")):
         h = forms.get(eid)
-        end = end_of_stay(_day(dob), _day(h[1]) if h else None, h[2] if h else None, deaths.get(eid, []),
+        # Helper days count from the first flow sheet (PI 2026-11-30)
+        end = end_of_stay(first_sheet_date(_day(dob), tob), _day(h[1]) if h else None, h[2] if h else None,
+                          deaths.get(eid, []),
                           h[3] if h else None)
         if not end or end["day"] is None:
             continue
@@ -739,11 +748,13 @@ def _context(db, now: datetime, today: date) -> dict:
         "dms_weights": _dms_weights(db),
         "ranged_rows": _ranged_rows(db),
         "weight_kg": {r["enrollment_id"]: (r["birth_weight"] / 1000.0) for r in formb_w(db)},
-        "day1_mismatch": db.execute(text("""
-            SELECT n.enrollment_id, n.day1_date, b.date_of_birth
+        # Day 1 date should be the first flow sheet (PI 2026-11-30): the date
+        # of birth, or the day before for a birth before 08:00 (sheet_day.py).
+        "day1_mismatch": [r for r in db.execute(text("""
+            SELECT n.enrollment_id, n.day1_date, b.date_of_birth, b.time_of_birth
             FROM nicu_admission n JOIN birth_resuscitation b ON b.enrollment_id = n.enrollment_id
-            WHERE n.day1_date IS NOT NULL AND b.date_of_birth IS NOT NULL AND n.day1_date <> b.date_of_birth
-        """)).all(),
+            WHERE n.day1_date IS NOT NULL AND b.date_of_birth IS NOT NULL
+        """)).all() if r[1] != _first_sheet(r[2], r[3])],
     }
 
 

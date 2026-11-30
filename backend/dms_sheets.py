@@ -33,7 +33,7 @@ def sheet_mode(on: date, now: datetime, dob: date | None, end: date | None, lock
     if on > now.date():
         return {"mode": "closed", "reason": "This date is in the future."}
     if dob and on < dob:
-        return {"mode": "closed", "reason": "This date is before the date of birth."}
+        return {"mode": "closed", "reason": "This date is before the baby's first sheet (birth)."}
     if end and on > end:
         return {"mode": "closed", "reason": "This date is after the end of stay."}
     if locked_by:
@@ -67,8 +67,11 @@ def locked_helpers(db, enrollment_id: str, dob: date | None) -> dict[date, list[
 def _context(db, enrollment_id: str):
     from models import BirthResuscitation
     from stay_end import stay_end
+    from sheet_day import first_sheet_for
     br = db.query(BirthResuscitation).filter(BirthResuscitation.enrollment_id == enrollment_id).first()
-    dob = br.date_of_birth if br else None
+    # "dob" in this module = the FIRST SHEET date (PI 2026-11-30): the date of
+    # birth, or the night sheet before it for a birth before 08:00.
+    dob = first_sheet_for(br)
     end = stay_end(db, enrollment_id)
     return dob, (end["date"] if end else None)
 

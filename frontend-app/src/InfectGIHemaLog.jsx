@@ -1,3 +1,4 @@
+import { firstSheetDate, sheetLabel } from "./utils/sheetDay";
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useParams, useNavigate } from "react-router-dom";
@@ -861,6 +862,7 @@ export default function InfectGIHemaLog() {
   // Day 1 date — Form B date_of_birth only (read-only in UI).
   const [day1Date, setDay1Date] = useState("");
   const [birthTime, setBirthTime] = useState("");
+  const [birthDate, setBirthDate] = useState("");   // real date of birth (age); day1Date = first sheet
   const [gaWeeks, setGaWeeks] = useState(null);
   const [gaDays, setGaDays] = useState(0);
   const [completedDays, setCompletedDays] = useState([]);
@@ -1445,7 +1447,9 @@ export default function InfectGIHemaLog() {
         const res = await api.get(`/birth-resuscitation/${enrollmentId}`);
         const b = res?.data || {};
         if (b.date_of_birth) {
-          setDay1Date(normalizeHelperDob(b.date_of_birth));
+          // Helper days follow the flow sheet; Day 1 = the first sheet (PI 2026-11-30)
+          setDay1Date(firstSheetDate(normalizeHelperDob(b.date_of_birth), b.time_of_birth));
+          setBirthDate(normalizeHelperDob(b.date_of_birth));
           setBirthTime(b.time_of_birth ? String(b.time_of_birth).slice(0, 5) : "");
         }
         if (b.birth_weight != null && b.birth_weight !== "") {
@@ -1470,7 +1474,7 @@ export default function InfectGIHemaLog() {
         setGaWeeks(gestWeeks ?? null);
         setGaDays(gestDays ?? 0);
 
-        const dob = normalizeHelperDob(b.date_of_birth);
+        const dob = firstSheetDate(normalizeHelperDob(b.date_of_birth), b.time_of_birth);   // first sheet
         const dischDay = nicuDayForCalendarYmd(dob, b.discharge_date);
         if (dischDay != null) setDischargeDay(dischDay);
         timelineDisch = dischDay;
@@ -2144,12 +2148,12 @@ export default function InfectGIHemaLog() {
                       : `Day ${d} · ${cfg.label}${meta.pct ? ` · ${meta.pct}%` : ""}`
                     }
                   >
-                    <span className="rcn-day-label">Day {d}</span>
+                    {/* Sheets are named by date like the paper flow sheet (PI 2026-11-30) */}
+                    <span className="rcn-day-label">
+                      {day1Date ? sheetLabel(calendarDateForNicuDay(day1Date, d)) : `Day ${d}`}
+                    </span>
                     <span className="rcn-day-date">
-                      {isDischarge ? "🏠" : (() => {
-                        if (!day1Date) return "";
-                        return formatDateToDDMMYYYY(calendarDateForNicuDay(day1Date, d));
-                      })()}
+                      {isDischarge ? "🏠" : (d === 1 && birthTime ? `from ${birthTime}` : "08:00–08:00")}
                     </span>
                   </button>
                   {!isActive && !isFuture && !isDischarge && (isMissed || st === STATUS.LATE) && (
@@ -2305,7 +2309,7 @@ export default function InfectGIHemaLog() {
                 </span>
               )}
             </h2>
-            <DayOfLifeNote dob={day1Date} tob={birthTime} day={activeDay} gaWeeks={gaWeeks} gaDays={gaDays} />
+            <DayOfLifeNote dob={birthDate || day1Date} sheet1={day1Date} tob={birthTime} day={activeDay} gaWeeks={gaWeeks} gaDays={gaDays} />
             <div className="rcn-summary-meta">
               <Clock size={13} />
               <span>{isSaved ? "Completed" : "Not yet started"}</span>

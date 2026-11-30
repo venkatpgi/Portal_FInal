@@ -271,12 +271,15 @@ def autofill_from_mml_rows(*mml_rows: Any, helper_calendar_date: str) -> Dict[st
     return out
 
 
-def calendar_date_for_nicu_day_from_birth(birth_date, nicu_day: int) -> Optional[str]:
+def calendar_date_for_nicu_day_from_birth(birth_date, nicu_day: int, birth_time=None) -> Optional[str]:
+    """Sheet date of Helper day N: counted from the FIRST flow sheet
+    (sheet_day.py, PI 2026-11-30), so pass the time of birth."""
     if birth_date is None or nicu_day is None or int(nicu_day) < 1:
         return None
     from datetime import timedelta
+    from sheet_day import first_sheet_date
 
-    d = birth_date + timedelta(days=int(nicu_day) - 1)
+    d = first_sheet_date(birth_date, birth_time) + timedelta(days=int(nicu_day) - 1)
     return d.isoformat()
 
 

@@ -106,6 +106,11 @@ def compose(baby: dict, events: list, form: dict, day1: date | None, today: date
         when = when or (day1 + timedelta(days=day - 1) if day1 and day else None)
         if day is None and when and day1:
             day = (when - day1).days + 1
+        # "(Day N)" in the letter = day of life from the date of birth; day1 is
+        # the first flow sheet, which is the day before birth for a birth before
+        # 08:00 (PI 2026-11-30).
+        if when and baby.get("dob"):
+            day = (when - baby["dob"]).days + 1
         if when is None or when <= today:
             dated.append((when or date.max, day or 0, text))
     lines = [f"{_date(w) if w != date.max else 'Date ' + NOT_RECORDED}"
@@ -145,6 +150,7 @@ def build(db, enrollment_id: str, form: dict, today: date | None = None) -> str:
         baby = {"dob": br.date_of_birth, "gestation": ga, "birth_weight": br.birth_weight, "gender": br.gender,
                 "delivery_mode": br.delivery_mode, "twin": baby_label(br.baby_number, br.number_of_babies)}
     terms = ae_terms_of((ae.events if ae else None), collect_ae_candidates(db, enrollment_id).get("candidates"))
-    day1 = (nicu.day1_date if nicu else None) or baby.get("dob")
+    from sheet_day import first_sheet_for
+    day1 = first_sheet_for(br) or (nicu.day1_date if nicu else None) or baby.get("dob")
     events = course_events(logs(RespCVNeuroDayLog), logs(InfectGIHemaDayLog), logs(MetabRenalVascEyeDayLog), terms)
     return compose(baby, events, {**form, "enrollment_id": enrollment_id}, day1, today or clinical_today())
