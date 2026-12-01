@@ -648,6 +648,21 @@ export function mmlMaxAllowedTimeForSheetDate(sheetDateYmd, now = new Date()) {
   return `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
 }
 
+/** Last stamp time on the morning after anchor (end of 8 AM–7 AM sheet). */
+export function mmlMaxTimeOnDmsNextMorning(anchorYmd, entryDateYmd, now = new Date()) {
+  if (!anchorYmd || !entryDateYmd) return "07:59";
+  const d = parseDateOnly(anchorYmd);
+  if (!d) return "07:59";
+  d.setDate(d.getDate() + 1);
+  const nextYmd = toDateOnlyValue(d);
+  if (entryDateYmd !== nextYmd) return "07:59";
+  const todayReal = realCalendarDateYmd(now);
+  if (entryDateYmd > todayReal) return "00:00";
+  if (entryDateYmd < todayReal) return "07:59";
+  const hm = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+  return hm <= "07:59" ? hm : "07:59";
+}
+
 /** Earliest HH:mm on a DMS sheet: 08:00 (8am–8am day); on DOB, not before time of birth. */
 export function mmlMinAllowedTimeForSheetDate(sheetDateYmd, dobYmd, tobHm) {
   const startHm = `${pad2(NICU_DAY_GRACE_HOUR)}:00`;
@@ -656,7 +671,7 @@ export function mmlMinAllowedTimeForSheetDate(sheetDateYmd, dobYmd, tobHm) {
   const t = String(tobHm || "").match(/^(\d{1,2}):(\d{2})/);
   if (!t) return startHm;
   const tob = `${pad2(Number(t[1]))}:${t[2]}`;
-  return tob > startHm ? tob : startHm;
+  return tob;
 }
 
 export function mmlClampTimeForSheetDate(sheetDateYmd, timeHm, now = new Date()) {
@@ -664,6 +679,23 @@ export function mmlClampTimeForSheetDate(sheetDateYmd, timeHm, now = new Date())
   const max = mmlMaxAllowedTimeForSheetDate(sheetDateYmd, now);
   const hm = String(timeHm).slice(0, 5);
   return hm <= max ? hm : max;
+}
+
+/** Clamp manual stamp time to [earliest on sheet, latest allowed today]. */
+export function mmlClampStampTimeForSheetDate(
+  sheetDateYmd,
+  timeHm,
+  dobYmd,
+  tobHm,
+  now = new Date(),
+) {
+  if (!timeHm) return timeHm;
+  let hm = String(timeHm).slice(0, 5);
+  const min = mmlMinAllowedTimeForSheetDate(sheetDateYmd, dobYmd, tobHm);
+  const max = mmlMaxAllowedTimeForSheetDate(sheetDateYmd, now);
+  if (hm < min) hm = min;
+  if (hm > max) hm = max;
+  return hm;
 }
 
 /** Combine local YYYY-MM-DD + HH:mm into a Date (local). */

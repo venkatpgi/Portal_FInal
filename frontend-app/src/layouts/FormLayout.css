@@ -27,11 +27,18 @@
   overflow-x: hidden;
 }
 
+body.portal-training-site .form-layout-content {
+  padding-bottom: calc(100px + var(--training-banner-height, 36px));
+}
+
 /* Tablet landscape / narrow desktop — less side padding, room for fields */
 @media (max-width: 1280px) {
   .form-layout-content {
     padding: 28px 24px 110px;
     max-width: 100%;
+  }
+  body.portal-training-site .form-layout-content {
+    padding-bottom: calc(110px + var(--training-banner-height, 36px));
   }
 }
 
@@ -47,6 +54,9 @@
   .form-layout-content {
     padding: 16px 16px 120px;
   }
+  body.portal-training-site .form-layout-content {
+    padding-bottom: calc(120px + var(--training-banner-height, 36px));
+  }
 }
 
 /* Tablet portrait / large phone */
@@ -54,11 +64,17 @@
   .form-layout-content {
     padding: 16px 12px 130px;
   }
+  body.portal-training-site .form-layout-content {
+    padding-bottom: calc(130px + var(--training-banner-height, 36px));
+  }
 }
 
 @media (max-width: 480px) {
   .form-layout-content {
     padding: 12px 10px 140px;
+  }
+  body.portal-training-site .form-layout-content {
+    padding-bottom: calc(140px + var(--training-banner-height, 36px));
   }
 }
 
@@ -71,6 +87,10 @@
   box-sizing: border-box;
   padding: 24px 24px 100px;
   overflow-x: hidden;
+}
+
+body.portal-training-site .form-layout-container {
+  padding-bottom: calc(100px + var(--training-banner-height, 36px));
 }
 
 @media (max-width: 1280px) {

@@ -8279,36 +8279,61 @@ def _mml_on_and_today(db: Session, enrollment_id: str, calendar_ymd: str):
     return on_row, next_row, today_row
 
 
+def _mml_birth_window_ctx(db: Session, enrollment_id: str):
+    dob_ymd = None
+    tob_hm = None
+    birth = (
+        db.query(BirthResuscitation)
+        .filter(BirthResuscitation.enrollment_id == enrollment_id)
+        .first()
+    )
+    if birth:
+        if birth.date_of_birth is not None:
+            dob_ymd = birth.date_of_birth.isoformat()
+        if birth.time_of_birth:
+            tob_hm = str(birth.time_of_birth)[:5]
+    return dob_ymd, tob_hm
+
+
 def _mml_helper1_resp_b_autofill(db: Session, enrollment_id: str, calendar_ymd: str) -> dict:
     """5.2.B blood gas aggregates for Helper 2 #8–#10 on a calendar date."""
+    dob_ymd, tob_hm = _mml_birth_window_ctx(db, enrollment_id)
     on_row, next_row, today_row = _mml_on_and_today(db, enrollment_id, calendar_ymd)
     return autofill_resp_b_from_mml_rows(
         on_row,
         next_row,
         today_row,
         helper_calendar_date=calendar_ymd,
+        dob_ymd=dob_ymd,
+        tob_hm=tob_hm,
     )
 
 
 def _mml_helper1_resp_c_autofill(db: Session, enrollment_id: str, calendar_ymd: str) -> dict:
     """5.2.C episode sums for Helper 2 #13–#15 on a calendar date."""
+    dob_ymd, tob_hm = _mml_birth_window_ctx(db, enrollment_id)
     on_row, next_row, today_row = _mml_on_and_today(db, enrollment_id, calendar_ymd)
     return autofill_resp_c_from_mml_rows(
         on_row,
         next_row,
         today_row,
         helper_calendar_date=calendar_ymd,
+        dob_ymd=dob_ymd,
+        tob_hm=tob_hm,
     )
 
 
 def _mml_helper1_resp_autofill(db: Session, enrollment_id: str, calendar_ymd: str) -> dict:
     """5.2.A aggregates for Helper 2 #3–#5 on a calendar date."""
+    dob_ymd, tob_hm = _mml_birth_window_ctx(db, enrollment_id)
     on_row, next_row, today_row = _mml_on_and_today(db, enrollment_id, calendar_ymd)
     return autofill_from_mml_rows(
         on_row,
         next_row,
         today_row,
         helper_calendar_date=calendar_ymd,
+        dob_ymd=dob_ymd,
+        tob_hm=tob_hm,
     )
 
 
@@ -8319,6 +8344,7 @@ def _mml_helper1_list_field_autofill(
     """Presence of a DMS list-type field (5.1.C Vasoactive Drugs, 5.1.D PDA
     Medical Rx, 5.2.D Postnatal Steroids) on a calendar date -- these 3
     blocks were captured but had zero downstream consumer (2026-09 audit)."""
+    dob_ymd, tob_hm = _mml_birth_window_ctx(db, enrollment_id)
     on_row, next_row, today_row = _mml_on_and_today(db, enrollment_id, calendar_ymd)
     return autofill_list_field_from_mml_rows(
         on_row,
@@ -8328,6 +8354,8 @@ def _mml_helper1_list_field_autofill(
         list_key=list_key,
         helper_calendar_date=calendar_ymd,
         value_map=value_map,
+        dob_ymd=dob_ymd,
+        tob_hm=tob_hm,
     )
 
 
@@ -9188,8 +9216,14 @@ def _overlay_helper5_from_mml(db, enrollment_id, record, cal):
     committed). Shared by the day GET and /summary so the summary's
     completion % is computed on exactly what the page shows."""
     on_row, next_row, today_row = _mml_on_and_today(db, enrollment_id, cal)
+    dob_ymd, tob_hm = _mml_birth_window_ctx(db, enrollment_id)
     autofill = compute_helper5_day_autofill(
-        on_row, next_row, today_row, helper_calendar_date=cal,
+        on_row,
+        next_row,
+        today_row,
+        helper_calendar_date=cal,
+        dob_ymd=dob_ymd,
+        tob_hm=tob_hm,
     )
     overlay_helper5_day_from_mml(record, autofill)
 

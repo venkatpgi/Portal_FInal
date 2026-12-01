@@ -57,25 +57,45 @@ def next_ymd(ymd: str) -> Optional[str]:
     return (date.fromisoformat(y) + timedelta(days=1)).isoformat()
 
 
+def _eight_on(ymd: str) -> Optional[datetime]:
+    return combine_local(ymd, f"{DMS_DAY_START_HOUR:02d}:00")
+
+
 def window_start(anchor_ymd: str, dob_ymd: Optional[str] = None, tob_hm: Optional[str] = None) -> Optional[datetime]:
     anchor = _norm_ymd(anchor_ymd)
     if not anchor:
         return None
-    start = combine_local(anchor, f"{DMS_DAY_START_HOUR:02d}:00")
-    if not start:
-        return None
-    if dob_ymd and _norm_ymd(dob_ymd) == anchor and tob_hm:
-        bt = combine_local(anchor, tob_hm)
-        if bt and bt > start:
-            start = bt
-    return start
+    dob = _norm_ymd(dob_ymd) if dob_ymd else None
+    if dob and anchor == dob:
+        eight = _eight_on(anchor)
+        if tob_hm:
+            bt = combine_local(anchor, tob_hm)
+            if bt and eight:
+                if bt < eight:
+                    return bt
+                return bt
+        return eight
+    prev = prev_ymd(anchor)
+    if prev:
+        return _eight_on(prev)
+    return _eight_on(anchor)
 
 
-def window_end(anchor_ymd: str) -> Optional[datetime]:
-    nxt = next_ymd(anchor_ymd)
-    if not nxt:
+def window_end(anchor_ymd: str, dob_ymd: Optional[str] = None, tob_hm: Optional[str] = None) -> Optional[datetime]:
+    anchor = _norm_ymd(anchor_ymd)
+    if not anchor:
         return None
-    return combine_local(nxt, f"{DMS_DAY_START_HOUR:02d}:00")
+    dob = _norm_ymd(dob_ymd) if dob_ymd else None
+    if dob and anchor == dob:
+        eight = _eight_on(anchor)
+        if tob_hm:
+            bt = combine_local(anchor, tob_hm)
+            if bt and eight and bt >= eight:
+                nxt = next_ymd(anchor)
+                return combine_local(nxt, f"{DMS_DAY_START_HOUR:02d}:00") if nxt else None
+        return eight
+    # Each helper calendar day ends at 08:00 on that anchor date (exclusive).
+    return _eight_on(anchor)
 
 
 def entry_datetime(entry: dict, stored_record_date: Optional[str]) -> Optional[datetime]:
@@ -102,7 +122,7 @@ def entry_in_window(
     if not anchor:
         return False
     start = window_start(anchor, dob_ymd, tob_hm)
-    end = window_end(anchor)
+    end = window_end(anchor, dob_ymd, tob_hm)
     if not start or not end:
         return stored == anchor
 

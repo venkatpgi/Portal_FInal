@@ -253,8 +253,7 @@ export const MML_TABLE_VIEW_GROUPS = [
   {
     section: "5.2 Respiratory",
     rows: [
-      { id: "resp_a", label: "5.2.A Respiratory support", block: "resp_a" },
-      { id: "resp_a_hourly", label: "5.2.A Hourly max FiO₂", block: "resp_a_hourly", keys: ["max_fio2"] },
+      { id: "resp_a", label: "5.2.A Respiratory support", blocks: ["resp_a", "resp_a_hourly"] },
       { id: "resp_b", label: "5.2.B Blood gas", block: "resp_b" },
       { id: "resp_c", label: "5.2.C Apnea / desaturation", block: "resp_c" },
       { id: "resp_d", label: "5.2.D Postnatal steroids", block: "resp_d" },
@@ -351,14 +350,11 @@ export function formatMmlTableDetailLines(entries, row) {
           e.time_range && `range ${e.time_range}`,
           modes,
           ans(e.max_fio2) && `FiO₂ max ${e.max_fio2}%`,
-          ans(e.max_map_cpap) && `MAP/CPAP ${e.max_map_cpap}`,
+          ans(e.max_map_cpap) && `MAP ${e.max_map_cpap}`,
+          ans(e.max_map_cpap_secondary) && `CPAP ${e.max_map_cpap_secondary}`,
         ].filter(Boolean);
         return parts.length ? `${prefix(e)}${parts.join(" · ")}` : "";
       }).filter(Boolean);
-    case "resp_a_hourly":
-      return list
-        .filter(e => ans(e.max_fio2))
-        .map(e => `${prefix(e)}max FiO₂ ${e.max_fio2}%`);
     case "resp_b":
       return list.map(e => {
         const p = [
@@ -469,11 +465,13 @@ export function formatMmlTableCell(entries, row) {
     case "resp_a":
       return joinBrief(list, e => {
         const modes = Array.isArray(e.respiratory_modes) ? e.respiratory_modes.join(", ") : e.respiratory_modes;
-        const parts = [e.time_range || modes, e.max_fio2 && `FiO₂ max ${e.max_fio2}%`].filter(Boolean);
+        const parts = [
+          e.time_range,
+          modes,
+          ans(e.max_fio2) && `FiO₂ max ${e.max_fio2}%`,
+        ].filter(Boolean);
         return parts.join(" · ");
       });
-    case "resp_a_hourly":
-      return joinBrief(list, e => (ans(e.max_fio2) ? `max ${e.max_fio2}%` : ""));
     case "resp_b":
       return joinBrief(list, e => {
         const p = [ans(e.ph) && `pH ${e.ph}`, ans(e.pao2) && `PaO₂ ${e.pao2}`, ans(e.paco2) && `PaCO₂ ${e.paco2}`]
@@ -556,7 +554,9 @@ export function mmlTableDrillBlock(row) {
   if (row.id === "neuro") return "neuro_combined";
   if (row.id === "cv_a_temp") return "cv_a_temp";
   if (row.id === "cv_a_bp") return "cv_a";
-  return row.block || row.blocks?.[0] || null;
+  const block = row.block || row.blocks?.[0] || null;
+  if (block === "resp_a_hourly") return "resp_a";
+  return block;
 }
 
 export function mmlRowEmptyForDays(row, days) {

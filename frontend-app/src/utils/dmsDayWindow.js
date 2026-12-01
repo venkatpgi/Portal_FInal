@@ -1,7 +1,13 @@
 /** DMS sheet window: 08:00 on anchor YYYY-MM-DD → 08:00 next calendar day. */
-import { NICU_DAY_GRACE_HOUR, parseDateOnly, toDateOnlyValue } from "./datetime";
+import { formatTimeAmPm, NICU_DAY_GRACE_HOUR, parseDateOnly, toDateOnlyValue } from "./datetime";
 
 export const DMS_DAY_START_HOUR = NICU_DAY_GRACE_HOUR;
+
+/** Scheduled flowsheets (feeds, vitals, glucose, weight): 08:00 → 07:00 next morning. */
+export const DMS_FLOWSHEET_DAY_LABEL = "8:00 AM–7:00 AM";
+
+/** Respiratory support hourly sheet stays on the full 08:00→08:00 display (FiO₂ / modes). */
+export const DMS_RESP_FLOWSHEET_DAY_LABEL = "8:00 AM–8:00 AM";
 
 const HM_RE = /^(\d{1,2}):(\d{2})/;
 
@@ -30,21 +36,67 @@ export function addDaysYmd(ymd, delta) {
   return toDateOnlyValue(d);
 }
 
+const eightOnYmd = (ymd) =>
+  combineDateAndHm(ymd, `${String(DMS_DAY_START_HOUR).padStart(2, "0")}:00`);
+
 export function dmsWindowStart(anchorYmd, dobYmd, tobHm) {
   if (!anchorYmd) return null;
-  let start = combineDateAndHm(anchorYmd, `${String(DMS_DAY_START_HOUR).padStart(2, "0")}:00`);
-  if (!start) return null;
-  if (dobYmd && anchorYmd === String(dobYmd).slice(0, 10) && tobHm) {
-    const bt = combineDateAndHm(anchorYmd, tobHm);
-    if (bt && bt > start) start = bt;
+  const dob = dobYmd ? String(dobYmd).slice(0, 10) : null;
+  if (dob && anchorYmd === dob) {
+    const eight = eightOnYmd(anchorYmd);
+    if (tobHm) {
+      const bt = combineDateAndHm(anchorYmd, tobHm);
+      if (bt) return bt;
+    }
+    return eight;
   }
-  return start;
+  const prev = addDaysYmd(anchorYmd, -1);
+  return prev ? eightOnYmd(prev) : eightOnYmd(anchorYmd);
 }
 
-export function dmsWindowEnd(anchorYmd) {
-  const nxt = addDaysYmd(anchorYmd, 1);
-  return nxt ? combineDateAndHm(nxt, `${String(DMS_DAY_START_HOUR).padStart(2, "0")}:00`) : null;
+export function dmsWindowEnd(anchorYmd, dobYmd = null, tobHm = null) {
+  if (!anchorYmd) return null;
+  const dob = dobYmd ? String(dobYmd).slice(0, 10) : null;
+  if (dob && anchorYmd === dob) {
+    const eight = eightOnYmd(anchorYmd);
+    if (tobHm) {
+      const bt = combineDateAndHm(anchorYmd, tobHm);
+      if (bt && eight && bt >= eight) {
+        const nxt = addDaysYmd(anchorYmd, 1);
+        return nxt ? eightOnYmd(nxt) : null;
+      }
+    }
+    return eight;
+  }
+  return eightOnYmd(anchorYmd);
 }
+
+/** Inclusive end of the nursing day for banners (07:00 on the morning after anchor). */
+export function dmsWindowEndInclusive(anchorYmd, dobYmd = null, tobHm = null) {
+  const end = dmsWindowEnd(anchorYmd, dobYmd, tobHm);
+  if (!end) return null;
+  const d = new Date(end.getTime());
+  d.setHours(d.getHours() - 1);
+  return d;
+}
+
+/** Calendar date for a manual stamp on an anchor sheet (pre-08:00 → next calendar day). */
+export function dmsCalendarDateForStamp(anchorYmd, timeHm) {
+  if (!anchorYmd || !timeHm) return anchorYmd;
+  const t = parseHm(timeHm);
+  if (!t) return anchorYmd;
+  if (t.h < DMS_DAY_START_HOUR) return addDaysYmd(anchorYmd, 1);
+  return anchorYmd;
+}
+
+/** Map clock minutes (0–1439) to 0–1439 on a NICU-day timeline starting at 08:00. */
+export function minutesOnNicuDayTimeline(clockMinutes) {
+  if (clockMinutes == null || !Number.isFinite(clockMinutes)) return null;
+  return (clockMinutes - DMS_DAY_START_HOUR * 60 + 24 * 60) % (24 * 60);
+}
+
+/** Hour labels on the coverage strip (8 AM start through 7 AM). */
+export const NICU_COVERAGE_HOUR_MARKS = [8, 12, 16, 20, 0, 4, 7];
 
 export function entryDateTime(entry, storedRecordDate) {
   if (!entry) return null;
@@ -57,7 +109,7 @@ export function entryDateTime(entry, storedRecordDate) {
 export function entryInDmsWindow(anchorYmd, entry, storedRecordDate, dobYmd, tobHm) {
   if (!anchorYmd) return false;
   const start = dmsWindowStart(anchorYmd, dobYmd, tobHm);
-  const end = dmsWindowEnd(anchorYmd);
+  const end = dmsWindowEnd(anchorYmd, dobYmd, tobHm);
   if (!start || !end) return String(storedRecordDate).slice(0, 10) === anchorYmd;
   const dt = entryDateTime(entry, storedRecordDate);
   if (dt) return dt >= start && dt < end;
@@ -80,6 +132,26 @@ export function dmsExpectedSlots(frequencyHours) {
   return slots;
 }
 
+/** Scheduled slot start only, e.g. 08:00 → "08:00 am" (feeds / vitals / glucose — not respiratory). */
+export function formatDmsSlotStart(slotHm) {
+  const t = parseHm(slotHm);
+  if (!t) return slotHm || "—";
+  const ap = t.h >= 12 ? "pm" : "am";
+  let h12 = t.h % 12;
+  if (h12 === 0) h12 = 12;
+  return `${String(h12).padStart(2, "0")}:${String(t.mi).padStart(2, "0")} ${ap}`;
+}
+
+/** Hour block on the flowsheet, e.g. 08:00 → "8:00 AM – 9:00 AM" (respiratory support only). */
+export function formatDmsSlotRange(slotHm, frequencyHours = 1) {
+  const t = parseHm(slotHm);
+  if (!t) return slotHm || "—";
+  const stepMin = Math.max(1, Number(frequencyHours) || 1) * 60;
+  const endM = (t.minutes + stepMin) % (24 * 60);
+  const endHm = `${String(Math.floor(endM / 60)).padStart(2, "0")}:${String(endM % 60).padStart(2, "0")}`;
+  return `${formatTimeAmPm(slotHm)} – ${formatTimeAmPm(endHm)}`;
+}
+
 /** Calendar date for a slot on this anchor (post-midnight slots → next day). */
 export function dmsSlotCalendarDate(anchorYmd, slotHm) {
   const t = parseHm(slotHm);
@@ -88,11 +160,41 @@ export function dmsSlotCalendarDate(anchorYmd, slotHm) {
   return anchorYmd;
 }
 
-export function minutesFromWindowStart(anchorYmd, entryYmd, hm) {
+export function minutesFromWindowStart(anchorYmd, entryYmd, hm, dobYmd = null, tobHm = null) {
   const dt = combineDateAndHm(entryYmd, hm);
-  const start = dmsWindowStart(anchorYmd);
+  const start = dmsWindowStart(anchorYmd, dobYmd, tobHm);
   if (!dt || !start) return null;
   return Math.round((dt - start) / 60000);
+}
+
+/**
+ * Scheduled slot cannot be filled before time of birth on the birth-date sheet.
+ * Pre-08:00 slots (00:00–07:xx) use clock time vs TOB; other slots use NICU window position.
+ */
+export function flowsheetSlotIsBeforeBirth(anchorYmd, slotHm, minTimeHm, dobYmd = null, tobHm = null) {
+  if (!anchorYmd || !slotHm) return false;
+  const dob = dobYmd ? String(dobYmd).slice(0, 10) : null;
+  const tob = tobHm ? String(tobHm).trim().match(/^(\d{1,2}):(\d{2})/) : null;
+  const tobHmNorm = tob ? `${String(tob[1]).padStart(2, "0")}:${tob[2]}` : null;
+  const slotT = parseHm(slotHm);
+  const tobT = tobHmNorm ? parseHm(tobHmNorm) : null;
+  if (dob && anchorYmd === dob && tobT && slotT && slotT.h < DMS_DAY_START_HOUR) {
+    if (slotT.minutes < tobT.minutes) return true;
+  }
+  if (minTimeHm) {
+    const slotYmd = dmsSlotCalendarDate(anchorYmd, slotHm);
+    const slotPos = minutesFromWindowStart(anchorYmd, slotYmd, slotHm, dobYmd, tobHm);
+    const minYmd = dob && anchorYmd === dob ? dob : anchorYmd;
+    const minPos = minutesFromWindowStart(anchorYmd, minYmd, minTimeHm, dobYmd, tobHm);
+    if (slotPos != null && minPos != null) return slotPos < minPos;
+    const slotMin = slotT?.minutes;
+    const minMin = parseHm(minTimeHm)?.minutes;
+    if (slotMin != null && minMin != null && dob && anchorYmd === dob
+        && slotYmd === dob && slotMin < minMin) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function filterEntriesForDmsSheet(anchorYmd, entries, storedRecordDate, dobYmd, tobHm) {
@@ -182,7 +284,7 @@ export function splitEntriesForPersist(anchorYmd, mergedEntries, dobYmd, tobHm) 
     (mergedEntries[block] || []).forEach((entry) => {
       const dt = entryDateTime(entry, anchorYmd);
       const start = dmsWindowStart(anchorYmd, dobYmd, tobHm);
-      const end = dmsWindowEnd(anchorYmd);
+      const end = dmsWindowEnd(anchorYmd, dobYmd, tobHm);
       let target = primary;
       if (dt && end && dt >= combineDateAndHm(nextYmd, "00:00") && dt < end) {
         target = nextDay;
@@ -218,10 +320,10 @@ export function formatDmsSheetWindowEndpoint(dt) {
 export function describeDmsSheetWindowBanner(anchorYmd, dobYmd = null, tobHm = null) {
   if (!anchorYmd) return null;
   const from = dmsWindowStart(anchorYmd, dobYmd, tobHm);
-  const to = dmsWindowEnd(anchorYmd);
+  const to = dmsWindowEndInclusive(anchorYmd, dobYmd, tobHm);
   if (!from || !to) return null;
   return {
-    primary: `This sheet: ${formatDmsSheetWindowEndpoint(from)} → ${formatDmsSheetWindowEndpoint(to)} (IST)`,
-    secondary: "NICU day = sheet date · Now: if before 08:00, default open sheet = yesterday",
+    primary: `This sheet: ${formatDmsSheetWindowEndpoint(from)} → ${formatDmsSheetWindowEndpoint(to)} (IST, through 7:00 AM)`,
+    secondary: "NICU day = sheet date · 8:00 AM–7:00 AM · Before 08:00, default open sheet = yesterday",
   };
 }

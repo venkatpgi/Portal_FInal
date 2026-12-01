@@ -20,10 +20,13 @@ import {
   mmlDefaultSheetDate,
   mmlMaxAllowedTimeForSheetDate,
   mmlClampTimeForSheetDate,
+  mmlClampStampTimeForSheetDate,
+  mmlMaxTimeOnDmsNextMorning,
   isDateTimeInFuture,
   mmlMinAllowedTimeForSheetDate,
   mmlMaxCalendarDate,
 } from "./utils/datetime";
+import { buildMmlStampTimeWarnings, mmlStampTimeErrorMessage } from "./utils/mmlStampValidation";
 import {
   readRememberedMmlSheetDate,
   rememberMmlSheetDate,
@@ -37,15 +40,24 @@ import {
   dmsSlotCalendarDate,
   dmsWindowEnd,
   dmsWindowStart,
+  formatDmsSlotRange,
+  formatDmsSlotStart,
+  flowsheetSlotIsBeforeBirth,
   mergeHydratedEntries,
   minutesFromWindowStart,
+  DMS_FLOWSHEET_DAY_LABEL,
+  DMS_RESP_FLOWSHEET_DAY_LABEL,
+  dmsCalendarDateForStamp,
+  minutesOnNicuDayTimeline,
+  NICU_COVERAGE_HOUR_MARKS,
+  addDaysYmd,
 } from "./utils/dmsDayWindow";
-import { isDateTimeBeforeBirth } from "./utils/clinicalDateBounds";
 import {
   mmlEntriesFromSheet,
   mmlSheetHasSavedData,
   mmlTableDrillBlock,
 } from "./utils/mmlTableView";
+import { computeRespAAutofillFromMml } from "./utils/mmlRespASync";
 import MmlTableViewModal from "./MmlTableViewModal";
 import "./styles/RespCVNeuro.css";
 import "./styles/MinimalMonitoring.css";
@@ -86,7 +98,7 @@ const BLOCK_TO_SECTION = {
 const BLOCKS_BY_SECTION = {
   vitals: ["cv_a", "cv_a_temp"],
   cardiovascular: ["cv_b", "cv_c", "cv_d"],
-  respiratory: ["resp_a", "resp_a_hourly", "resp_b", "resp_c", "resp_d"],
+  respiratory: ["resp_a", "resp_b", "resp_c", "resp_d"],
   metabolic: ["met_a", "met_b"],
   gastrointestinal: ["gi_a", "gi_b"],
   neurological: ["neuro_combined"],
@@ -96,7 +108,7 @@ const BLOCKS_BY_SECTION = {
 
 /** Friendly label + one-line description shown in the field-picker list. */
 // Blocks rendered as scheduled flowsheets (slot-based rows, not a "new reading" draft).
-const FLOWSHEET_BLOCKS = new Set(["cv_a", "cv_a_temp", "met_a", "gi_a", "growth_a", "resp_a_hourly"]);
+const FLOWSHEET_BLOCKS = new Set(["cv_a", "cv_a_temp", "met_a", "gi_a", "growth_a", "resp_a"]);
 const CV_A_BP_KEYS = ["sbp", "dbp", "map_value"];
 const CV_A_TEMP_KEYS = ["axillary_temp"];
 const CV_A_BLANK = { axillary_temp: "", sbp: "", dbp: "", map_value: "" };
@@ -107,11 +119,15 @@ const BLOCK_META = {
   cv_b: { code: "5.1.C", label: "Fluid Bolus", desc: "Fluid bolus volume given" },
   cv_c: { code: "5.1.D", label: "Vasoactive Drugs", desc: "Agent, dose & unit" },
   cv_d: { code: "5.1.E", label: "PDA Medical Rx", desc: "Agent for medical Rx of PDA & dose" },
-  resp_a: { code: "5.2.A", label: "Respiratory Support", desc: "Time, mode, max MAP/CPAP, max FiO₂" },
+  resp_a: {
+    code: "5.2.A",
+    label: "Respiratory Support",
+    desc: "Hourly sheet: mode, CPAP/MAP, max FiO₂ (like feeds; FiO₂ syncs to Helper 3)",
+  },
   resp_a_hourly: {
     code: "5.2.A",
     label: "Hourly max FiO₂",
-    desc: "One max FiO₂ per hour — syncs to Helper 3 FiO₂ AUC on save",
+    desc: "Shown inside Respiratory Support",
   },
   resp_b: { code: "5.2.B", label: "Blood Gas", desc: "pH, PaO₂, PaCO₂" },
   resp_c: { code: "5.2.C", label: "Apnea / Desaturation", desc: "Apnea and desaturation episodes" },
@@ -313,7 +329,7 @@ function emptyEntries() {
     cv_b: [freshEntry({ fluid_bolus_given: "" })],
     cv_c: [freshEntry({ vasoactive_drugs: [], vasoactive_dose: "", vasoactive_unit: "" })],
     cv_d: [freshEntry({ pda_agent: [], pda_dose: "" })],
-    resp_a: [freshEntry({ time_range: "", respiratory_modes: [], max_map_cpap: "", max_map_cpap_secondary: "", max_fio2: "" })],
+    resp_a: [],
     resp_a_hourly: [],
     resp_b: [freshEntry({ ph: "", pao2: "", paco2: "" })],
     resp_c: [freshEntry({ apnea_episodes: "", desaturation_episodes: "", severe_desaturation_episodes: "" })],
@@ -371,14 +387,16 @@ function hydrateEntries(d) {
   };
   e.cv_c[0] = { ...e.cv_c[0], vasoactive_drugs: stringToList(d.vasoactive_drugs), vasoactive_dose: d.vasoactive_dose || "", vasoactive_unit: d.vasoactive_unit || "" };
   e.cv_d[0] = { ...e.cv_d[0], pda_agent: stringToList(d.pda_agent), pda_dose: d.pda_dose ?? "" };
-  e.resp_a[0] = {
-    ...e.resp_a[0],
-    time_range: d.respiratory_time || "",
-    respiratory_modes: stringToList(d.respiratory_modes),
-    max_map_cpap: d.max_map_cpap ?? "",
-    max_map_cpap_secondary: d.max_map_cpap_secondary ?? "",
-    max_fio2: d.max_fio2 ?? "",
-  };
+  if (d.respiratory_time != null || d.respiratory_modes != null
+    || d.max_map_cpap != null || d.max_map_cpap_secondary != null || d.max_fio2 != null) {
+    e.resp_a = [freshEntry({
+      time_range: d.respiratory_time || "",
+      respiratory_modes: stringToList(d.respiratory_modes),
+      max_map_cpap: d.max_map_cpap ?? "",
+      max_map_cpap_secondary: d.max_map_cpap_secondary ?? "",
+      max_fio2: d.max_fio2 ?? "",
+    }, d.record_date)];
+  }
   e.resp_b[0] = { ...e.resp_b[0], ph: d.ph ?? "", pao2: d.pao2 ?? "", paco2: d.paco2 ?? "" };
   e.resp_c[0] = { ...e.resp_c[0], apnea_episodes: d.apnea_episodes ?? "", desaturation_episodes: d.desaturation_episodes ?? "", severe_desaturation_episodes: d.severe_desaturation_episodes ?? "" };
   e.resp_d[0] = { ...e.resp_d[0], postnatal_steroids: stringToList(d.postnatal_steroids), steroid_dose: d.steroid_dose ?? "", steroid_other: d.steroid_other || "" };
@@ -407,6 +425,11 @@ function flattenEntries(entries) {
   const g = (key, i = 0) => (entries[key] && entries[key][i]) || {};
   const cvA = g("cv_a"); const cvB = g("cv_b"); const cvC = g("cv_c"); const cvD = g("cv_d");
   const rA = g("resp_a"); const rB = g("resp_b"); const rC = g("resp_c"); const rD = g("resp_d");
+  const respAForAgg = [
+    ...(entries.resp_a || []).filter(hasEntryData),
+    ...(entries.resp_a_hourly || []).filter(hasEntryData),
+  ];
+  const respAgg = computeRespAAutofillFromMml(respAForAgg, (n) => (n == null ? null : String(n)));
   const mA = g("met_a"); const mB = g("met_b");
   const giB = g("gi_b");
   // gi_a is now a per-slot flowsheet (many real entries, not just the
@@ -429,10 +452,14 @@ function flattenEntries(entries) {
     pda_agent: listToString(cvD.pda_agent),
     pda_dose: cvD.pda_dose === "" || cvD.pda_dose == null ? null : String(cvD.pda_dose),
     respiratory_time: rA.time_range || (rA.time ? rA.time : ""),
-    respiratory_modes: listToString(rA.respiratory_modes),
-    max_map_cpap: asNumber(rA.max_map_cpap),
-    max_map_cpap_secondary: asNumber(rA.max_map_cpap_secondary),
-    max_fio2: asNumber(rA.max_fio2),
+    respiratory_modes: respAgg.hasRows
+      ? listToString(respAgg.modesUnion)
+      : listToString(rA.respiratory_modes),
+    max_map_cpap: respAgg.hasRows ? asNumber(respAgg.map_cpap) : asNumber(rA.max_map_cpap),
+    max_map_cpap_secondary: respAgg.hasRows
+      ? asNumber(respAgg.map_cpap_secondary)
+      : asNumber(rA.max_map_cpap_secondary),
+    max_fio2: respAgg.hasRows ? asNumber(respAgg.max_fio2) : asNumber(rA.max_fio2),
     ph: asNumber(rB.ph),
     pao2: asNumber(rB.pao2),
     paco2: asNumber(rB.paco2),
@@ -545,7 +572,9 @@ function mergeServerOnlyEntries(local, server, skipIds) {
 /** Stored blocks behind a picker block (5.5 Neurological = neuro_a + neuro_b).
  *  5.1.B Temperature is a UI block; readings still live on cv_a. */
 function storedBlocks(blockKey) {
-  return blockKey === "neuro_combined" ? ["neuro_a", "neuro_b"] : [blockKey];
+  if (blockKey === "neuro_combined") return ["neuro_a", "neuro_b"];
+  if (blockKey === "resp_a") return ["resp_a", "resp_a_hourly"];
+  return [blockKey];
 }
 
 function entryHasKeys(entry, keys) {
@@ -555,6 +584,10 @@ function entryHasKeys(entry, keys) {
 const blockHasData = (entries, block) => {
   if (block === "cv_a_temp") return (entries.cv_a || []).some(e => entryHasKeys(e, CV_A_TEMP_KEYS));
   if (block === "cv_a") return (entries.cv_a || []).some(e => entryHasKeys(e, CV_A_BP_KEYS));
+  if (block === "resp_a") {
+    return (entries.resp_a_hourly || []).some(hasEntryData)
+      || (entries.resp_a || []).some(hasEntryData);
+  }
   return (entries[block] || []).some(hasEntryData);
 };
 
@@ -659,7 +692,7 @@ function MetricCard({ label, value, tone = "blue" }) {
 const MML_DATE_STAMP_HINT =
   "Must be on or before the active sheet date — cannot be in the future";
 const MML_TIME_STAMP_HINT =
-  "Cannot be later than the current time on the selected date";
+  "Not before birth on the birth date; not before 08:00 on other sheet dates. Cannot be later than the current time on the selected date.";
 
 /** Info icon + popover for field validation rules (hover, tap, keyboard). */
 function FieldValidationInfo({ hint }) {
@@ -1076,6 +1109,11 @@ function blockProgressForPicker(blockKey, counts) {
     const b = counts.byBlock.neuro_b || { done: 0, total: 0 };
     return { done: a.done + b.done, total: a.total + b.total };
   }
+  if (blockKey === "resp_a") {
+    const r = counts.byBlock.resp_a || { done: 0, total: 0 };
+    const h = counts.byBlock.resp_a_hourly || { done: 0, total: 0 };
+    return { done: r.done + h.done, total: r.total + h.total };
+  }
   return counts.byBlock[blockKey] || { done: 0, total: 0 };
 }
 
@@ -1106,19 +1144,27 @@ function coverageSpanForEntry(entry, blockKey) {
   return { from: t, to: null };
 }
 
-const COVERAGE_HOUR_MARKS = [0, 4, 8, 12, 16, 20, 24];
+const COVERAGE_HOUR_MARKS_MIDNIGHT = [0, 4, 8, 12, 16, 20, 24];
 
 /** Horizontal 24h strip marking WHEN today's saved readings landed, so a gap
  *  is obvious at a glance without implying every hour needs an entry — DMS
  *  is event-driven ("jot spot values as they occur"), not a fixed schedule,
  *  so this is a coverage reference, not a must-fill grid. */
 function CoverageTimeline({ tableRows, blockKey, sheetDateYmd = "" }) {
+  const useNicuStrip = blockKey !== "resp_a";
   const spans = tableRows
-    .map(({ entry, idx }) => ({ idx, ...coverageSpanForEntry(entry, blockKey) }))
-    .filter(s => s.from != null);
+    .map(({ entry, idx }) => {
+      const span = coverageSpanForEntry(entry, blockKey);
+      if (!span || span.from == null) return null;
+      if (!useNicuStrip) return { idx, ...span };
+      const from = minutesOnNicuDayTimeline(span.from);
+      const to = span.to != null ? minutesOnNicuDayTimeline(span.to) : null;
+      return { idx, from, to };
+    })
+    .filter(Boolean);
   const coverageLabel = sheetDateYmd && sheetDateYmd !== realCalendarDateYmd()
-    ? `this sheet (${formatDateToDDMMYYYY(sheetDateYmd)})`
-    : "today";
+    ? `this sheet (${formatDateToDDMMYYYY(sheetDateYmd)} · ${DMS_FLOWSHEET_DAY_LABEL})`
+    : `today (${DMS_FLOWSHEET_DAY_LABEL})`;
 
   if (!spans.length) {
     return (
@@ -1149,11 +1195,16 @@ function CoverageTimeline({ tableRows, blockKey, sheetDateYmd = "" }) {
         })}
       </div>
       <div className="mml-coverage-hours">
-        {COVERAGE_HOUR_MARKS.map(h => (
-          <span key={h} className="mml-coverage-hour-label" style={{ left: `${(h / 24) * 100}%` }}>
-            {pad2(h % 24)}
-          </span>
-        ))}
+        {(useNicuStrip ? NICU_COVERAGE_HOUR_MARKS : COVERAGE_HOUR_MARKS_MIDNIGHT).map((h) => {
+          const leftPct = useNicuStrip
+            ? ((minutesOnNicuDayTimeline(h * 60) / 1440) * 100)
+            : ((h / 24) * 100);
+          return (
+            <span key={h} className="mml-coverage-hour-label" style={{ left: `${leftPct}%` }}>
+              {pad2(h % 24)}
+            </span>
+          );
+        })}
       </div>
     </div>
   );
@@ -1180,7 +1231,7 @@ const GI_MILK_TYPES = ["FM", "EBM", "BM", "PDHM"];
 const GI_MILK_LABELS = {};
 // "Log every" cadences for the hourly flowsheets (feeds, glucose, vitals);
 // 6/8/12 h added for stable babies (PI 2026-10-20).
-const HOURLY_FREQUENCY_OPTIONS = [1, 2, 3, 6, 8, 12];
+const HOURLY_FREQUENCY_OPTIONS = [1, 2, 3, 6, 8];
 
 function minutesTo24h(mins) {
   const h = Math.floor(mins / 60);
@@ -1232,9 +1283,9 @@ function deriveOpenedVitalsSlots(cvAList) {
 }
 
 function buildFlowsheetRows(
-  entries, frequencyHours, isToday, nowMinutes, minMinutes = null,
+  entries, frequencyHours, isToday, nowMinutes, minTimeHm = null,
   valueKeys = null, openedSlots = null, showAllSavedRows = false,
-  anchorYmd = "",
+  anchorYmd = "", dobYmd = null, tobHm = null,
 ) {
   const real = entries || [];
   const slots = expectedSlots(frequencyHours);
@@ -1249,7 +1300,7 @@ function buildFlowsheetRows(
     if (!slot && anchorYmd) {
       const step = Math.max(1, Number(frequencyHours) || 2);
       const ymd = e.date || anchorYmd;
-      const pos = minutesFromWindowStart(anchorYmd, ymd, e.time);
+      const pos = minutesFromWindowStart(anchorYmd, ymd, e.time, dobYmd, tobHm);
       if (pos != null && pos >= 0) {
         const idx = Math.floor(pos / (step * 60));
         const slotList = dmsExpectedSlots(frequencyHours);
@@ -1275,13 +1326,15 @@ function buildFlowsheetRows(
     } else {
       const slotMin = hhmmToMinutes(slot);
       const slotYmd = anchorYmd ? dmsSlotCalendarDate(anchorYmd, slot) : anchorYmd;
-      const isBeforeBirth = minMinutes != null && slotMin != null && slotMin < minMinutes;
+      const isBeforeBirth = flowsheetSlotIsBeforeBirth(
+        anchorYmd, slot, minTimeHm, dobYmd, tobHm,
+      );
       let isFuture = false;
-      if (isToday && anchorYmd) {
+      if (!isBeforeBirth && isToday && anchorYmd) {
         const d = new Date();
         const nowHm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-        const slotPos = minutesFromWindowStart(anchorYmd, slotYmd, slot);
-        const nowPos = minutesFromWindowStart(anchorYmd, realCalendarDateYmd(), nowHm);
+        const slotPos = minutesFromWindowStart(anchorYmd, slotYmd, slot, dobYmd, tobHm);
+        const nowPos = minutesFromWindowStart(anchorYmd, realCalendarDateYmd(), nowHm, dobYmd, tobHm);
         if (slotPos != null && nowPos != null) isFuture = slotPos > nowPos;
       } else if (isToday && slotMin != null) {
         isFuture = slotMin > nowMinutes;
@@ -1293,25 +1346,23 @@ function buildFlowsheetRows(
     }
   }
   orphans.forEach(e => rows.push({ kind: "filled", slot: e.slot_time || "", entry: e, orphan: true }));
-  rows.sort((a, b) => {
-    const aEnt = a.entry;
-    const bEnt = b.entry;
-    const am = anchorYmd
-      ? (minutesFromWindowStart(
-          anchorYmd,
-          aEnt?.date || anchorYmd,
-          aEnt?.time || aEnt?.slot_time || a.slot,
-        ) ?? hhmmToMinutes(aEnt ? aEnt.time : a.slot) ?? 0)
-      : (hhmmToMinutes(aEnt ? aEnt.time : a.slot) ?? 0);
-    const bm = anchorYmd
-      ? (minutesFromWindowStart(
-          anchorYmd,
-          bEnt?.date || anchorYmd,
-          bEnt?.time || bEnt?.slot_time || b.slot,
-        ) ?? hhmmToMinutes(bEnt ? bEnt.time : b.slot) ?? 0)
-      : (hhmmToMinutes(bEnt ? bEnt.time : b.slot) ?? 0);
-    return am - bm;
-  });
+
+  const flowsheetRowSortPos = (row) => {
+    const hm = row.entry?.time || row.entry?.slot_time || row.slot;
+    if (!hm) return 1e9;
+    if (anchorYmd) {
+      let ymd = row.entry?.date || anchorYmd;
+      const slotHm = row.entry?.slot_time || row.slot;
+      if (slotHm) ymd = dmsSlotCalendarDate(anchorYmd, slotHm);
+      const pos = minutesFromWindowStart(anchorYmd, ymd, hm, dobYmd, tobHm);
+      if (pos != null) return pos;
+      const idx = slots.indexOf(row.slot || row.entry?.slot_time || "");
+      if (idx >= 0) return idx;
+    }
+    return hhmmToMinutes(hm) ?? 1e9;
+  };
+
+  rows.sort((a, b) => flowsheetRowSortPos(a) - flowsheetRowSortPos(b));
   return rows;
 }
 
@@ -1367,6 +1418,7 @@ function computeGiSummary(entries, frequencyHours) {
 function GiFeedFlowsheet({
   entries, frequencyHours, onChangeFrequency, onChangeField, onAdd, onRemove,
   disabled, sheetDate, errors, allowAdd = true, dolSwitch = null, showAllSavedRows = false,
+  minTimeHm = "08:00", dobYmd = null, tobHm = null,
 }) {
   const isToday = sheetDate === mmlMaxCalendarDate();
   const nowMinutes = (() => {
@@ -1375,12 +1427,14 @@ function GiFeedFlowsheet({
   })();
   const rows = withDolDivider(
     buildFlowsheetRows(
-      entries, frequencyHours, isToday, nowMinutes, null, null, null, showAllSavedRows, sheetDate,
+      entries, frequencyHours, isToday, nowMinutes, minTimeHm, null, null, showAllSavedRows, sheetDate,
+      dobYmd, tobHm,
     ),
     dolSwitch,
   );
   const summary = computeGiSummary(entries, frequencyHours);
   const timeMax = mmlMaxAllowedTimeForSheetDate(sheetDate);
+  const slotLabel = (slot) => formatDmsSlotStart(slot);
 
   return (
     <div className="mml-flowsheet">
@@ -1394,7 +1448,9 @@ function GiFeedFlowsheet({
               disabled={disabled}>{h}h</button>
           ))}
         </div>
-        <span className="mml-flowsheet-freq-note">{expectedSlots(frequencyHours).length} rows / 24h</span>
+        <span className="mml-flowsheet-freq-note">
+          {expectedSlots(frequencyHours).length} rows · {DMS_FLOWSHEET_DAY_LABEL} (NICU day)
+        </span>
       </div>
 
       <div className="mml-flowsheet-table-wrap">
@@ -1412,11 +1468,13 @@ function GiFeedFlowsheet({
           <tbody>
             {rows.map((row, i) => {
               if (row.kind === "dol") return <DolDividerRow key={`dol-${i}`} row={row} colSpan={6} />;
-              if (row.kind === "upcoming") {
+              if (row.kind === "upcoming" || row.kind === "before-birth") {
                 return (
                   <tr key={`up-${row.slot}-${i}`} className="mml-flowsheet-row mml-flowsheet-row--upcoming">
-                    <td className="mml-flowsheet-slot">{formatTimeAmPm(row.slot)}</td>
-                    <td colSpan={4} className="mml-flowsheet-placeholder-label">Upcoming</td>
+                    <td className="mml-flowsheet-slot">{slotLabel(row.slot)}</td>
+                    <td colSpan={4} className="mml-flowsheet-placeholder-label">
+                      {row.kind === "before-birth" ? "Before birth —" : "Upcoming"}
+                    </td>
                     <td />
                   </tr>
                 );
@@ -1426,7 +1484,7 @@ function GiFeedFlowsheet({
                   <tr key={`miss-${row.slot}-${i}`}
                     className={`mml-flowsheet-row mml-flowsheet-row--missing${disabled || !allowAdd ? "" : " mml-flowsheet-row--clickable"}`}
                     onClick={() => !disabled && allowAdd && onAdd(row.slot)}>
-                    <td className="mml-flowsheet-slot">{formatTimeAmPm(row.slot)}</td>
+                    <td className="mml-flowsheet-slot">{slotLabel(row.slot)}</td>
                     <td colSpan={4} className="mml-flowsheet-placeholder-label">
                       {disabled || !allowAdd ? "Not logged" : "Not logged — tap to add"}
                     </td>
@@ -1441,7 +1499,7 @@ function GiFeedFlowsheet({
                 <tr key={e.id}
                   className={`mml-flowsheet-row${err ? " mml-flowsheet-row--error" : ""}`}
                   title={row.orphan ? "Doesn't match the current frequency's slots — kept as its own reading" : undefined}>
-                  <td className="mml-flowsheet-slot">{row.slot ? formatTimeAmPm(row.slot) : "—"}</td>
+                  <td className="mml-flowsheet-slot">{row.slot ? slotLabel(row.slot) : "—"}</td>
                   <td>
                     <input type="time" className="mml-flowsheet-time-input" value={e.time || ""}
                       max={timeMax} disabled={disabled}
@@ -1513,6 +1571,167 @@ function GiFeedFlowsheet({
         </div>
       </div>
       <p className="mml-flowsheet-legend">FM = Formula Milk · EBM = Expressed Breast Milk · BM = Breast milk · PDHM = Pasteurized Donor Human Milk</p>
+    </div>
+  );
+}
+
+const RESP_MODE_OPTIONS = ["NC", "HFNC", "CPAP", "NIPPV", "SIMV", "A/C", "PSV", "HFOV"];
+
+function applyRespHourlyModeFields(entry, nextModes) {
+  const prevMode = getMapCpapMode(entry?.respiratory_modes || []);
+  const nextMode = getMapCpapMode(nextModes);
+  const patch = { respiratory_modes: nextModes };
+  if (prevMode === "CPAP" && nextMode === "BOTH") {
+    patch.max_map_cpap_secondary = entry.max_map_cpap || "";
+    patch.max_map_cpap = "";
+  } else if (prevMode === "BOTH" && nextMode === "CPAP") {
+    patch.max_map_cpap = entry.max_map_cpap_secondary || "";
+    patch.max_map_cpap_secondary = "";
+  } else if (nextMode === "NA") {
+    patch.max_map_cpap = "";
+    patch.max_map_cpap_secondary = "";
+  } else if (nextMode !== "BOTH") {
+    patch.max_map_cpap_secondary = "";
+  }
+  return patch;
+}
+
+/** 5.2.A — hourly sheet (mode, CPAP/MAP, FiO₂) like feeds; syncs FiO₂ to Helper 3. */
+function RespiratorySupportFlowsheet({
+  entries, onChangeField, onAdd, onRemove, disabled, sheetDate, errors, allowAdd = true,
+  dolSwitch = null, minTimeHm = "08:00", showAllSavedRows = false, dobYmd = null, tobHm = null,
+}) {
+  const isToday = sheetDate === mmlMaxCalendarDate();
+  const nowMinutes = (() => {
+    const d = new Date();
+    return d.getHours() * 60 + d.getMinutes();
+  })();
+  const valueKeys = ["respiratory_modes", "max_map_cpap", "max_map_cpap_secondary", "max_fio2"];
+  const slotLabel = (slot) => formatDmsSlotRange(slot, 1);
+  const rows = withDolDivider(
+    buildFlowsheetRows(
+      entries, 1, isToday, nowMinutes, minTimeHm, valueKeys, null, showAllSavedRows, sheetDate,
+      dobYmd, tobHm,
+    ),
+    dolSwitch,
+  );
+
+  return (
+    <div className="mml-flowsheet mml-flowsheet--resp">
+      <div className="mml-flowsheet-freq-row">
+        <span className="mml-flowsheet-freq-label">Log every</span>
+        <div className="mml-flowsheet-freq-pills">
+          <span className="mml-flowsheet-freq-btn mml-flowsheet-freq-btn--on">1h</span>
+        </div>
+        <span className="mml-flowsheet-freq-note">
+          24 rows · {DMS_RESP_FLOWSHEET_DAY_LABEL} (NICU day) · max FiO₂ saves to Helper 3 FiO₂ AUC
+        </span>
+      </div>
+
+      <div className="mml-flowsheet-table-wrap mml-flowsheet-table-wrap--wide">
+        <table className="mml-flowsheet-table mml-flowsheet-table--resp">
+          <thead>
+            <tr>
+              <th>Sched.</th>
+              <th>Mode</th>
+              <th>Max CPAP<br /><span className="mml-flowsheet-th-unit">cm H₂O</span></th>
+              <th>Max MAP<br /><span className="mml-flowsheet-th-unit">cm H₂O</span></th>
+              <th>Max FiO₂<br /><span className="mml-flowsheet-th-unit">%</span></th>
+              <th aria-hidden="true" />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, i) => {
+              if (row.kind === "dol") return <DolDividerRow key={`dol-${i}`} row={row} colSpan={6} />;
+              if (row.kind === "upcoming" || row.kind === "before-birth") {
+                return (
+                  <tr key={`up-${row.slot}-${i}`} className="mml-flowsheet-row mml-flowsheet-row--upcoming">
+                    <td className="mml-flowsheet-slot">{slotLabel(row.slot)}</td>
+                    <td colSpan={4} className="mml-flowsheet-placeholder-label">
+                      {row.kind === "before-birth" ? "Before birth —" : "Upcoming"}
+                    </td>
+                    <td />
+                  </tr>
+                );
+              }
+              if (row.kind === "missing") {
+                return (
+                  <tr key={`miss-${row.slot}-${i}`}
+                    className={`mml-flowsheet-row mml-flowsheet-row--missing${disabled || !allowAdd ? "" : " mml-flowsheet-row--clickable"}`}
+                    onClick={() => !disabled && allowAdd && onAdd(row.slot)}>
+                    <td className="mml-flowsheet-slot">{slotLabel(row.slot)}</td>
+                    <td colSpan={4} className="mml-flowsheet-placeholder-label">
+                      {disabled || !allowAdd ? "Not logged" : "Not logged — tap to add"}
+                    </td>
+                    <td />
+                  </tr>
+                );
+              }
+              const e = row.entry;
+              const mapMode = getMapCpapMode(e.respiratory_modes || []);
+              const isNA = mapMode === "NA";
+              const isBoth = mapMode === "BOTH";
+              const rowErr = errors[`resp_a_hourly.${e.id}.max_fio2`]
+                || errors[`resp_a_hourly.${e.id}.max_map_cpap`]
+                || errors[`resp_a_hourly.${e.id}.max_map_cpap_secondary`];
+              return (
+                <tr key={e.id}
+                  className={`mml-flowsheet-row${rowErr ? " mml-flowsheet-row--error" : ""}`}
+                  title={row.orphan ? "Outside scheduled slots — kept as saved" : undefined}>
+                  <td className="mml-flowsheet-slot">{row.slot ? slotLabel(row.slot) : "—"}</td>
+                  <td className="mml-resp-flowsheet-mode">
+                    <PillMulti
+                      options={RESP_MODE_OPTIONS}
+                      value={Array.isArray(e.respiratory_modes) ? e.respiratory_modes : stringToList(e.respiratory_modes)}
+                      disabled={disabled}
+                      onChange={(v) => {
+                        Object.entries(applyRespHourlyModeFields(e, v)).forEach(([k, val]) => {
+                          onChangeField(e.id, k, val);
+                        });
+                      }}
+                    />
+                  </td>
+                  <td>
+                    {!isNA && (isBoth || mapMode === "CPAP") ? (
+                      <input type="number" step="any" className="mml-flowsheet-num-input"
+                        value={isBoth ? (e.max_map_cpap_secondary ?? "") : (e.max_map_cpap ?? "")}
+                        disabled={disabled}
+                        onChange={ev => onChangeField(
+                          e.id,
+                          isBoth ? "max_map_cpap_secondary" : "max_map_cpap",
+                          ev.target.value,
+                        )} />
+                    ) : <span className="mml-flowsheet-dash">—</span>}
+                  </td>
+                  <td>
+                    {!isNA && (isBoth || mapMode === "MAP") ? (
+                      <input type="number" step="any" className="mml-flowsheet-num-input"
+                        value={e.max_map_cpap ?? ""}
+                        disabled={disabled}
+                        onChange={ev => onChangeField(e.id, "max_map_cpap", ev.target.value)} />
+                    ) : <span className="mml-flowsheet-dash">—</span>}
+                  </td>
+                  <td>
+                    <input type="number" step="any" className="mml-flowsheet-num-input"
+                      data-range={DMS_RANGE_KEYS["resp_a_hourly.max_fio2"]}
+                      value={e.max_fio2 ?? ""}
+                      disabled={disabled}
+                      onChange={ev => onChangeField(e.id, "max_fio2", ev.target.value)} />
+                  </td>
+                  <td className="mml-flowsheet-row-action">
+                    {!disabled && (
+                      <button type="button" className="mml-flowsheet-remove-btn" title="Remove this reading"
+                        onClick={() => onRemove(e.id)}>
+                        <Trash2 size={11} />
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -1623,20 +1842,20 @@ function columnGroups(columns) {
 function ScheduledFlowsheet({
   blockKey, columns, entries, frequencyHours, onChangeFrequency, onChangeField, onAdd, onRemove,
   disabled, sheetDate, errors, frequencyOptions = HOURLY_FREQUENCY_OPTIONS,
-  allowAdd = true, dolSwitch = null, minTimeHm = "00:00", openedSlots = null,
-  showAllSavedRows = false,
+  allowAdd = true, dolSwitch = null, minTimeHm = "08:00", openedSlots = null,
+  showAllSavedRows = false, dobYmd = null, tobHm = null,
 }) {
   const isToday = sheetDate === mmlMaxCalendarDate();
   const nowMinutes = (() => {
     const d = new Date();
     return d.getHours() * 60 + d.getMinutes();
   })();
-  const minMinutes = hhmmToMinutes(minTimeHm);
   const valueKeys = (columns || []).map(c => c.key);
+  const slotLabel = (slot) => formatDmsSlotStart(slot);
   const rows = withDolDivider(
     buildFlowsheetRows(
-      entries, frequencyHours, isToday, nowMinutes, minMinutes, valueKeys, openedSlots, showAllSavedRows,
-      sheetDate,
+      entries, frequencyHours, isToday, nowMinutes, minTimeHm, valueKeys, openedSlots, showAllSavedRows,
+      sheetDate, dobYmd, tobHm,
     ),
     dolSwitch,
   );
@@ -1644,7 +1863,7 @@ function ScheduledFlowsheet({
   const groups = columnGroups(columns);
   const hasGroups = groups.some(g => g.label);
   const timeMax = mmlMaxAllowedTimeForSheetDate(sheetDate);
-  const timeMin = minTimeHm || "00:00";
+  const timeMin = minTimeHm || "08:00";
 
   return (
     <div className="mml-flowsheet">
@@ -1658,7 +1877,9 @@ function ScheduledFlowsheet({
               disabled={disabled}>{h}h</button>
           ))}
         </div>
-        <span className="mml-flowsheet-freq-note">{expectedSlots(frequencyHours).length} rows / 24h</span>
+        <span className="mml-flowsheet-freq-note">
+          {expectedSlots(frequencyHours).length} rows · {DMS_FLOWSHEET_DAY_LABEL} (NICU day)
+        </span>
       </div>
 
       <div className="mml-flowsheet-table-wrap">
@@ -1689,9 +1910,9 @@ function ScheduledFlowsheet({
               if (row.kind === "upcoming" || row.kind === "before-birth") {
                 return (
                   <tr key={`up-${row.slot}-${i}`} className="mml-flowsheet-row mml-flowsheet-row--upcoming">
-                    <td className="mml-flowsheet-slot">{formatTimeAmPm(row.slot)}</td>
+                    <td className="mml-flowsheet-slot">{slotLabel(row.slot)}</td>
                     <td colSpan={columns.length + 1} className="mml-flowsheet-placeholder-label">
-                      {row.kind === "before-birth" ? "Before birth" : "Upcoming"}
+                      {row.kind === "before-birth" ? "Before birth —" : "Upcoming"}
                     </td>
                     <td />
                   </tr>
@@ -1702,7 +1923,7 @@ function ScheduledFlowsheet({
                   <tr key={`miss-${row.slot}-${i}`}
                     className={`mml-flowsheet-row mml-flowsheet-row--missing${disabled || !allowAdd ? "" : " mml-flowsheet-row--clickable"}`}
                     onClick={() => !disabled && allowAdd && onAdd(row.slot)}>
-                    <td className="mml-flowsheet-slot">{formatTimeAmPm(row.slot)}</td>
+                    <td className="mml-flowsheet-slot">{slotLabel(row.slot)}</td>
                     <td colSpan={columns.length + 1} className="mml-flowsheet-placeholder-label">
                       {disabled || !allowAdd ? "Not logged" : "Not logged — tap to add"}
                     </td>
@@ -1716,7 +1937,7 @@ function ScheduledFlowsheet({
                 <tr key={e.id}
                   className={`mml-flowsheet-row${err ? " mml-flowsheet-row--error" : ""}`}
                   title={row.orphan ? "Doesn't match the current frequency's slots — kept as its own reading" : undefined}>
-                  <td className="mml-flowsheet-slot">{row.slot ? formatTimeAmPm(row.slot) : "—"}</td>
+                  <td className="mml-flowsheet-slot">{row.slot ? slotLabel(row.slot) : "—"}</td>
                   <td>
                     <input type="time" className="mml-flowsheet-time-input" value={e.time || ""}
                       min={timeMin} max={timeMax} disabled={disabled}
@@ -1774,7 +1995,7 @@ function ScheduledFlowsheet({
 function EntryBlock({
   blockKey, code, subsectionTitle, entries, onChangeEntry, onAdd, onRemove, disabled, blankFactory, children, fixedDate,
   errors = {}, allowNew = true, addLabel = "Log another reading", drugCfg = null, onStartDrugRow = null,
-  sheetDateYmd = "",
+  sheetDateYmd = "", dobYmd = "", tobHm = "", birth = null, onEntryStampError = null,
 }) {
   const fieldErr = (idx, key) => errors[`${blockKey}.${idx}.${key}`];
   const rowHasErr = (idx) =>
@@ -1814,9 +2035,19 @@ function EntryBlock({
   const timelines = drugCfg ? drugTimelines(tableRows.map(r => r.entry), drugCfg) : [];
   /** 5.2.A uses time range in the form; other blocks use stamp time here + in the table. */
   const hideStampTime = blockKey === "resp_a";
-  const entryDate = fixedDate || draft.date || "";
+  const sheetAnchor = sheetDateYmd || fixedDate || "";
+  const entryDate = fixedDate
+    ? dmsCalendarDateForStamp(sheetAnchor, draft.time || "")
+    : (draft.date || sheetAnchor || "");
   const maxSheetDate = realCalendarDateYmd();
-  const stampTimeMax = mmlMaxAllowedTimeForSheetDate(entryDate);
+  const nextSheetYmd = sheetAnchor ? addDaysYmd(sheetAnchor, 1) : null;
+  const onNextMorning = !!(fixedDate && nextSheetYmd && entryDate === nextSheetYmd);
+  const stampTimeMin = onNextMorning
+    ? "00:00"
+    : mmlMinAllowedTimeForSheetDate(entryDate, dobYmd, tobHm);
+  const stampTimeMax = onNextMorning
+    ? mmlMaxTimeOnDmsNextMorning(sheetAnchor, entryDate)
+    : mmlMaxAllowedTimeForSheetDate(entryDate);
   const historyDayLabel = sheetDateYmd && sheetDateYmd !== realCalendarDateYmd()
     ? `this sheet (${formatDateToDDMMYYYY(sheetDateYmd)})`
     : "today";
@@ -1840,6 +2071,11 @@ function EntryBlock({
       )}
       {showForm && (
       <div className={`mml-entry mml-entry--draft${editIdx >= 0 ? " mml-entry--editing" : ""}`}>
+        {!hideStampTime && fieldErr(draftIdx, "time") && (
+          <p className="mml-stamp-error-alert" role="alert">
+            {fieldErr(draftIdx, "time")}
+          </p>
+        )}
         <div className="mml-entry-head">
           <div className="mml-entry-meta">
             <span className="mml-draft-badge">
@@ -1854,7 +2090,7 @@ function EntryBlock({
               <input
                 type="date"
                 className={`rcn-text-input mml-date-input${fieldErr(draftIdx, "date") ? " rcn-text-input--error" : ""}`}
-                value={fixedDate || draft.date || ""}
+                value={entryDate}
                 max={maxSheetDate}
                 readOnly={!!fixedDate}
                 disabled={disabled || !!fixedDate}
@@ -1880,19 +2116,33 @@ function EntryBlock({
                   type="time"
                   className={`rcn-text-input mml-time-input${fieldErr(draftIdx, "time") ? " rcn-text-input--error" : ""}`}
                   value={draft.time || ""}
+                  min={stampTimeMin}
                   max={stampTimeMax}
                   disabled={disabled}
                   aria-invalid={fieldErr(draftIdx, "time") ? "true" : undefined}
                   onChange={e => {
-                    const v = mmlClampTimeForSheetDate(
-                      entryDate,
-                      e.target.value,
+                    const raw = e.target.value;
+                    const stampDate = fixedDate && sheetAnchor
+                      ? dmsCalendarDateForStamp(sheetAnchor, raw)
+                      : entryDate;
+                    if (fixedDate && stampDate !== draft.date) {
+                      onChangeEntry(draftIdx, "date", stampDate);
+                    }
+                    const v = mmlClampStampTimeForSheetDate(
+                      stampDate,
+                      raw,
+                      dobYmd,
+                      tobHm,
                     );
+                    const warn = mmlStampTimeErrorMessage(v || raw, stampDate, {
+                      birth, dobYmd, tobHm, sheetAnchor: sheetAnchor || null,
+                    });
                     onChangeEntry(draftIdx, "time", v);
+                    onEntryStampError?.(blockKey, draftIdx, "time", warn || null);
                   }}
                 />
                 {fieldErr(draftIdx, "time") && (
-                  <span className="rcn-field-error">{fieldErr(draftIdx, "time")}</span>
+                  <span className="rcn-field-error mml-stamp-field-error">{fieldErr(draftIdx, "time")}</span>
                 )}
               </label>
             )}
@@ -1956,7 +2206,17 @@ function EntryBlock({
                     ].filter(Boolean).join(" ") || undefined}
                   >
                     <td>{entry.date ? formatDateToDDMMYYYY(entry.date) : "—"}</td>
-                    {!hideStampTime && <td>{entry.time || "—"}</td>}
+                    {!hideStampTime && (
+                      <td
+                        className={fieldErr(idx, "time") ? "mml-history-cell--warn mml-history-time-cell" : "mml-history-time-cell"}
+                        title={fieldErr(idx, "time") || undefined}
+                      >
+                        <span>{entry.time ? formatTimeAmPm(entry.time) : "—"}</span>
+                        {fieldErr(idx, "time") && (
+                          <span className="mml-history-time-error" role="alert">{fieldErr(idx, "time")}</span>
+                        )}
+                      </td>
+                    )}
                     {fieldsMeta.map(f => {
                       const cellErr = fieldErr(idx, f.key);
                       return (
@@ -2147,6 +2407,7 @@ export default function MinimalMonitoringLog() {
 
   const openSection = (key) => { setActiveSection(key); setActiveBlock(null); setView("fields"); };
   const openBlock = (key) => {
+    if (key === "resp_a_hourly") key = "resp_a";
     // Guarantee a blank "new reading" row is waiting at the end of this
     // field's array before showing it — if the last reading already has data
     // (e.g. it was filled in a previous visit today), start a fresh one so
@@ -2205,7 +2466,7 @@ export default function MinimalMonitoringLog() {
   const sheetDol = useMemo(() => {
     if (!birth || !sheetDate) return null;
     const from = dmsWindowStart(sheetDate, dobYmd, tobHm);
-    const to = dmsWindowEnd(sheetDate);
+    const to = dmsWindowEnd(sheetDate, dobYmd, tobHm);
     if (!from || !to) {
       const cal = new Date(`${sheetDate}T00:00:00`);
       return dayOfLifeSpan(birth, cal, new Date(cal.getTime() + 86400000));
@@ -2222,10 +2483,31 @@ export default function MinimalMonitoringLog() {
   );
   const counts = useMemo(() => countProgress(entries, notRequiredNow), [entries, notRequiredNow]);
   const liveFieldWarnings = useMemo(
-    () => ({ ...buildRespBBloodGasWarnings(entries), ...buildDrugDoseWarnings(entries) }),
-    [entries],
+    () => ({
+      ...buildRespBBloodGasWarnings(entries),
+      ...buildDrugDoseWarnings(entries),
+      ...buildMmlStampTimeWarnings(entries, { birth, dobYmd, tobHm, sheetDate }),
+    }),
+    [entries, birth, dobYmd, tobHm, sheetDate],
   );
-  const drugErrors = useMemo(() => ({ ...liveFieldWarnings, ...errors }), [liveFieldWarnings, errors]);
+  const entryBlockErrors = useMemo(
+    () => ({ ...liveFieldWarnings, ...errors }),
+    [liveFieldWarnings, errors],
+  );
+  const drugErrors = entryBlockErrors;
+
+  const setEntryStampError = useCallback((block, idx, key, msg) => {
+    const id = `${block}.${idx}.${key}`;
+    setErrors(prev => {
+      if (!msg) {
+        if (!(id in prev)) return prev;
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      }
+      return { ...prev, [id]: msg };
+    });
+  }, []);
 
   const setEntryField = (block, idx, key, value) => {
     setEntries(prev => {
@@ -2629,6 +2911,16 @@ export default function MinimalMonitoringLog() {
       }
     });
     (entries.resp_a_hourly || []).filter(hasEntryData).forEach((e) => {
+      const mode = getMapCpapMode(e.respiratory_modes || []);
+      if (mode === "BOTH") {
+        const cpapErr = validateMapCpap(e.max_map_cpap_secondary, "CPAP");
+        if (cpapErr) next[`resp_a_hourly.${e.id}.max_map_cpap_secondary`] = cpapErr;
+        const mapErr = validateMapCpap(e.max_map_cpap, "MAP");
+        if (mapErr) next[`resp_a_hourly.${e.id}.max_map_cpap`] = mapErr;
+      } else if (mode && mode !== "NA") {
+        const mapErr = validateMapCpap(e.max_map_cpap, mode);
+        if (mapErr) next[`resp_a_hourly.${e.id}.max_map_cpap`] = mapErr;
+      }
       if (e.max_fio2 !== "" && e.max_fio2 != null
         && (Number(e.max_fio2) < 21 || Number(e.max_fio2) > 100)) {
         next[`resp_a_hourly.${e.id}.max_fio2`] = "Enter 21 to 100";
@@ -2682,40 +2974,10 @@ export default function MinimalMonitoringLog() {
       }
     });
 
-    Object.keys(entries).forEach(blockKey => {
-      const list = entries[blockKey] || [];
-      list.forEach((e, i) => {
-        const isOpenDraft = i === list.length - 1 && !hasEntryData(e);
-        if (isOpenDraft) return;
-        if (e.date && e.date > maxEntryDate) {
-          next[`${blockKey}.${i}.date`] = "Date cannot be in the future";
-        }
-        if (blockKey === "resp_a") {
-          const { from, to } = parseTimeRange(e.time_range || "");
-          const d = e.date || sheetDate || maxEntryDate;
-          if (from && isDateTimeInFuture(d, from)) {
-            next[`${blockKey}.${i}.time_range`] = "Time cannot be in the future";
-          } else if (to && isDateTimeInFuture(d, to)) {
-            next[`${blockKey}.${i}.time_range`] = "Time cannot be in the future";
-          }
-        } else if (e.time && isDateTimeInFuture(e.date || sheetDate, e.time)) {
-          next[`${blockKey}.${i}.time`] = "Time cannot be in the future";
-        }
-        const stampDate = e.date || sheetDate;
-        if (dobYmd && stampDate && stampDate < dobYmd) {
-          next[`${blockKey}.${i}.date`] = "Date cannot be before date of birth";
-        }
-        if (birth && e.time && isDateTimeBeforeBirth(stampDate, e.time, birth)) {
-          next[`${blockKey}.${i}.time`] = "Time cannot be before birth";
-        }
-        if (blockKey === "resp_a") {
-          const { from } = parseTimeRange(e.time_range || "");
-          if (birth && from && isDateTimeBeforeBirth(stampDate, from, birth)) {
-            next[`${blockKey}.${i}.time_range`] = "Time cannot be before birth";
-          }
-        }
-      });
-    });
+    Object.assign(
+      next,
+      buildMmlStampTimeWarnings(entries, { birth, dobYmd, tobHm, sheetDate }),
+    );
 
     return next;
   };
@@ -2756,6 +3018,20 @@ export default function MinimalMonitoringLog() {
       snapshot = commitFilledDraftRows(snapshot, dateYmd);
       entriesRef.current = snapshot;
       setEntries(snapshot);
+    }
+    const stampIssues = buildMmlStampTimeWarnings(snapshot, {
+      birth,
+      dobYmd,
+      tobHm,
+      sheetDate: dateYmd,
+    });
+    if (Object.keys(stampIssues).length) {
+      setErrors(prev => ({ ...prev, ...stampIssues }));
+      const first = stampIssues[Object.keys(stampIssues)[0]];
+      const banner = first || "Fix reading times before saving (cannot be before birth).";
+      setMessage(silent ? `Not saved — ${banner}` : banner);
+      setTimeout(() => setMessage(""), silent ? 6000 : 7000);
+      return false;
     }
     setSaving(true);
     try {
@@ -2897,6 +3173,8 @@ export default function MinimalMonitoringLog() {
             dolSwitch={dolSwitch}
             errors={errors}
             minTimeHm={mmlMinAllowedTimeForSheetDate(sheetDate, dobYmd, tobHm)}
+            dobYmd={dobYmd}
+            tobHm={tobHm}
             openedSlots={openedVitalsSlots.bp}
             showAllSavedRows={showAllSavedFlowsheet}
           />
@@ -2918,14 +3196,16 @@ export default function MinimalMonitoringLog() {
             dolSwitch={dolSwitch}
             errors={errors}
             minTimeHm={mmlMinAllowedTimeForSheetDate(sheetDate, dobYmd, tobHm)}
+            dobYmd={dobYmd}
+            tobHm={tobHm}
             openedSlots={openedVitalsSlots.temp}
             showAllSavedRows={showAllSavedFlowsheet}
           />
         );
       case "cv_b":
         return (
-          <EntryBlock allowNew={allowNew} fixedDate={sheetDate || ""} sheetDateYmd={sheetDate} blockKey="cv_b" code="5.1.C" entries={entries.cv_b} disabled={!isEditable}
-            errors={errors}
+          <EntryBlock allowNew={allowNew} fixedDate={sheetDate || ""} sheetDateYmd={sheetDate} dobYmd={dobYmd} tobHm={tobHm} birth={birth} onEntryStampError={setEntryStampError} blockKey="cv_b" code="5.1.C" entries={entries.cv_b} disabled={!isEditable}
+            errors={entryBlockErrors}
             onChangeEntry={(i, k, v) => setEntryField("cv_b", i, k, v)}
             onAdd={blank => addEntry("cv_b", blank)} onRemove={i => removeEntry("cv_b", i)}
             blankFactory={() => freshEntry({ fluid_bolus_given: "" }, sheetDate)}>
@@ -2945,8 +3225,10 @@ export default function MinimalMonitoringLog() {
         return (
           <EntryBlock allowNew={allowNew} addLabel="Add" drugCfg={DRUG_BLOCKS.cv_c}
             onStartDrugRow={(fields, save) => startDrugRow("cv_c", fields, save)}
-            fixedDate={sheetDate || ""} blockKey="cv_c" code="5.1.D" entries={entries.cv_c} disabled={!isEditable}
-            errors={drugErrors}
+            fixedDate={sheetDate || ""} dobYmd={dobYmd} tobHm={tobHm} blockKey="cv_c" code="5.1.D" entries={entries.cv_c} disabled={!isEditable}
+            errors={entryBlockErrors}
+            birth={birth}
+            onEntryStampError={setEntryStampError}
             onChangeEntry={(i, k, v) => setEntryField("cv_c", i, k, v)}
             onAdd={blank => addEntry("cv_c", blank)} onRemove={i => removeEntry("cv_c", i)}
             blankFactory={() => freshEntry({ vasoactive_drugs: [], vasoactive_dose: "", vasoactive_unit: "" }, sheetDate)}>
@@ -2975,8 +3257,10 @@ export default function MinimalMonitoringLog() {
         return (
           <EntryBlock allowNew={allowNew} addLabel="Add" drugCfg={DRUG_BLOCKS.cv_d}
             onStartDrugRow={(fields, save) => startDrugRow("cv_d", fields, save)}
-            fixedDate={sheetDate || ""} blockKey="cv_d" code="5.1.E" entries={entries.cv_d} disabled={!isEditable}
-            errors={drugErrors}
+            fixedDate={sheetDate || ""} dobYmd={dobYmd} tobHm={tobHm} blockKey="cv_d" code="5.1.E" entries={entries.cv_d} disabled={!isEditable}
+            errors={entryBlockErrors}
+            birth={birth}
+            onEntryStampError={setEntryStampError}
             onChangeEntry={(i, k, v) => setEntryField("cv_d", i, k, v)}
             onAdd={blank => addEntry("cv_d", blank)} onRemove={i => removeEntry("cv_d", i)}
             blankFactory={() => freshEntry({ pda_agent: [], pda_dose: "" }, sheetDate)}>
@@ -2998,84 +3282,33 @@ export default function MinimalMonitoringLog() {
           </EntryBlock>
         );
       case "resp_a":
-        return (
-          <EntryBlock allowNew={allowNew} fixedDate={sheetDate || ""} sheetDateYmd={sheetDate} blockKey="resp_a" code="5.2.A" entries={entries.resp_a} disabled={!isEditable}
-            errors={errors}
-            onChangeEntry={(i, k, v) => setEntryField("resp_a", i, k, v)}
-            onAdd={blank => addEntry("resp_a", blank)} onRemove={i => removeEntry("resp_a", i)}
-            blankFactory={() => freshEntry({
-              time_range: "", respiratory_modes: [], max_map_cpap: "", max_map_cpap_secondary: "", max_fio2: "",
-            }, sheetDate)}>
-            {(e, i) => (
-              <>
-                <Item n={1} label="Time: Btw" sub="AM/PM range" wide>
-                  <TimeRangePicker
-                    value={e.time_range}
-                    dateYmd={e.date || sheetDate || ""}
-                    onChange={v => setEntryField("resp_a", i, "time_range", v)}
-                    disabled={!isEditable} />
-                </Item>
-                <Item n={2} label="Mode">
-                  <PillMulti options={["NC", "HFNC", "CPAP", "NIPPV", "SIMV", "A/C", "PSV", "HFOV"]}
-                    value={e.respiratory_modes || []}
-                    onChange={(v) => {
-                      const prevMode = getMapCpapMode(e.respiratory_modes || []);
-                      const nextMode = getMapCpapMode(v);
-                      setEntryField("resp_a", i, "respiratory_modes", v);
-                      if (prevMode === "CPAP" && nextMode === "BOTH") {
-                        setEntryField("resp_a", i, "max_map_cpap_secondary", e.max_map_cpap || "");
-                        setEntryField("resp_a", i, "max_map_cpap", "");
-                      } else if (prevMode === "BOTH" && nextMode === "CPAP") {
-                        setEntryField("resp_a", i, "max_map_cpap", e.max_map_cpap_secondary || "");
-                        setEntryField("resp_a", i, "max_map_cpap_secondary", "");
-                      } else if (nextMode === "NA") {
-                        setEntryField("resp_a", i, "max_map_cpap", "");
-                        setEntryField("resp_a", i, "max_map_cpap_secondary", "");
-                      } else if (nextMode !== "BOTH") {
-                        setEntryField("resp_a", i, "max_map_cpap_secondary", "");
-                      }
-                    }}
-                    disabled={!isEditable} />
-                </Item>
-                <RespAMapCpapFields
-                  entry={e}
-                  disabled={!isEditable}
-                  fieldErr={(key) => err("resp_a", i, key)}
-                  onChangeField={(key, v) => setEntryField("resp_a", i, key, v)}
-                />
-                <Item n={4} label="Max FiO₂ of the hour" hint="Must be between 21 and 100 (%)" error={err("resp_a", i, "max_fio2")}>
-                  <Num value={e.max_fio2} onChange={v => setEntryField("resp_a", i, "max_fio2", v)}
-                    disabled={!isEditable} unit="%" error={err("resp_a", i, "max_fio2")} />
-                </Item>
-              </>
-            )}
-          </EntryBlock>
-        );
       case "resp_a_hourly":
         return (
-          <ScheduledFlowsheet
-            blockKey="resp_a_hourly"
-            columns={RESP_A_HOURLY_COLUMNS}
+          <RespiratorySupportFlowsheet
             entries={entries.resp_a_hourly}
-            frequencyHours={1}
-            onChangeFrequency={() => {}}
             onChangeField={(id, k, v) => setFlowsheetEntryField("resp_a_hourly", id, k, v)}
-            onAdd={slot => addFlowsheetEntry("resp_a_hourly", slot, { max_fio2: "" })}
+            onAdd={slot => addFlowsheetEntry("resp_a_hourly", slot, {
+              respiratory_modes: [],
+              max_map_cpap: "",
+              max_map_cpap_secondary: "",
+              max_fio2: "",
+            })}
             onRemove={id => removeFlowsheetEntry("resp_a_hourly", id)}
             disabled={!isEditable}
             sheetDate={sheetDate}
+            errors={entryBlockErrors}
             allowAdd={allowNew}
             dolSwitch={dolSwitch}
-            errors={errors}
-            frequencyOptions={[1]}
             minTimeHm={mmlMinAllowedTimeForSheetDate(sheetDate, dobYmd, tobHm)}
+            dobYmd={dobYmd}
+            tobHm={tobHm}
             showAllSavedRows={showAllSavedFlowsheet}
           />
         );
       case "resp_b":
         return (
-          <EntryBlock allowNew={allowNew} fixedDate={sheetDate || ""} sheetDateYmd={sheetDate} blockKey="resp_b" code="5.2.B" entries={entries.resp_b} disabled={!isEditable}
-            errors={errors}
+          <EntryBlock allowNew={allowNew} fixedDate={sheetDate || ""} sheetDateYmd={sheetDate} dobYmd={dobYmd} tobHm={tobHm} birth={birth} onEntryStampError={setEntryStampError} blockKey="resp_b" code="5.2.B" entries={entries.resp_b} disabled={!isEditable}
+            errors={entryBlockErrors}
             onChangeEntry={(i, k, v) => setEntryField("resp_b", i, k, v)}
             onAdd={blank => addEntry("resp_b", blank)} onRemove={i => removeEntry("resp_b", i)}
             blankFactory={() => freshEntry({ ph: "", pao2: "", paco2: "" }, sheetDate)}>
@@ -3099,8 +3332,8 @@ export default function MinimalMonitoringLog() {
         );
       case "resp_c":
         return (
-          <EntryBlock allowNew={allowNew} fixedDate={sheetDate || ""} sheetDateYmd={sheetDate} blockKey="resp_c" code="5.2.C" entries={entries.resp_c} disabled={!isEditable}
-            errors={errors}
+          <EntryBlock allowNew={allowNew} fixedDate={sheetDate || ""} sheetDateYmd={sheetDate} dobYmd={dobYmd} tobHm={tobHm} birth={birth} onEntryStampError={setEntryStampError} blockKey="resp_c" code="5.2.C" entries={entries.resp_c} disabled={!isEditable}
+            errors={entryBlockErrors}
             onChangeEntry={(i, k, v) => setEntryField("resp_c", i, k, v)}
             onAdd={blank => addEntry("resp_c", blank)} onRemove={i => removeEntry("resp_c", i)}
             blankFactory={() => freshEntry({ apnea_episodes: "", desaturation_episodes: "", severe_desaturation_episodes: "" }, sheetDate)}>
@@ -3129,8 +3362,8 @@ export default function MinimalMonitoringLog() {
         return (
           <EntryBlock allowNew={allowNew} addLabel="Add" drugCfg={DRUG_BLOCKS.resp_d}
             onStartDrugRow={(fields, save) => startDrugRow("resp_d", fields, save)}
-            fixedDate={sheetDate || ""} blockKey="resp_d" code="5.2.D" entries={entries.resp_d} disabled={!isEditable}
-            errors={drugErrors}
+            fixedDate={sheetDate || ""} dobYmd={dobYmd} tobHm={tobHm} birth={birth} onEntryStampError={setEntryStampError} blockKey="resp_d" code="5.2.D" entries={entries.resp_d} disabled={!isEditable}
+            errors={entryBlockErrors}
             onChangeEntry={(i, k, v) => setEntryField("resp_d", i, k, v)}
             onAdd={blank => addEntry("resp_d", blank)} onRemove={i => removeEntry("resp_d", i)}
             blankFactory={() => freshEntry({ postnatal_steroids: [], steroid_dose: "", steroid_other: "" }, sheetDate)}>
@@ -3179,13 +3412,15 @@ export default function MinimalMonitoringLog() {
             dolSwitch={dolSwitch}
             errors={errors}
             minTimeHm={mmlMinAllowedTimeForSheetDate(sheetDate, dobYmd, tobHm)}
+            dobYmd={dobYmd}
+            tobHm={tobHm}
             showAllSavedRows={showAllSavedFlowsheet}
           />
         );
       case "met_b":
         return (
-          <EntryBlock allowNew={allowNew} fixedDate={sheetDate || ""} sheetDateYmd={sheetDate} blockKey="met_b" code="5.3.B" entries={entries.met_b} disabled={!isEditable}
-            errors={errors}
+          <EntryBlock allowNew={allowNew} fixedDate={sheetDate || ""} sheetDateYmd={sheetDate} dobYmd={dobYmd} tobHm={tobHm} birth={birth} onEntryStampError={setEntryStampError} blockKey="met_b" code="5.3.B" entries={entries.met_b} disabled={!isEditable}
+            errors={entryBlockErrors}
             onChangeEntry={(i, k, v) => setEntryField("met_b", i, k, v)}
             onAdd={blank => addEntry("met_b", blank)} onRemove={i => removeEntry("met_b", i)}
             blankFactory={() => freshEntry({ alp: "", total_calcium: "", phosphorus: "" }, sheetDate)}>
@@ -3221,13 +3456,16 @@ export default function MinimalMonitoringLog() {
             allowAdd={allowNew}
             dolSwitch={dolSwitch}
             errors={errors}
+            minTimeHm={mmlMinAllowedTimeForSheetDate(sheetDate, dobYmd, tobHm)}
+            dobYmd={dobYmd}
+            tobHm={tobHm}
             showAllSavedRows={showAllSavedFlowsheet}
           />
         );
       case "gi_b":
         return (
-          <EntryBlock allowNew={allowNew} fixedDate={sheetDate || ""} sheetDateYmd={sheetDate} blockKey="gi_b" code="5.4.B" entries={entries.gi_b} disabled={!isEditable}
-            errors={errors}
+          <EntryBlock allowNew={allowNew} fixedDate={sheetDate || ""} sheetDateYmd={sheetDate} dobYmd={dobYmd} tobHm={tobHm} birth={birth} onEntryStampError={setEntryStampError} blockKey="gi_b" code="5.4.B" entries={entries.gi_b} disabled={!isEditable}
+            errors={entryBlockErrors}
             onChangeEntry={(i, k, v) => setEntryField("gi_b", i, k, v)}
             onAdd={blank => addEntry("gi_b", blank)} onRemove={i => removeEntry("gi_b", i)}
             blankFactory={() => freshEntry({ direct_bilirubin: "" }, sheetDate)}>
@@ -3247,11 +3485,15 @@ export default function MinimalMonitoringLog() {
               allowNew={allowNew}
               fixedDate={sheetDate || ""}
               sheetDateYmd={sheetDate}
+              dobYmd={dobYmd}
+              tobHm={tobHm}
+              birth={birth}
+              onEntryStampError={setEntryStampError}
               blockKey="neuro_a"
               subsectionTitle="Ventriculomegaly"
               entries={entries.neuro_a}
               disabled={!isEditable}
-              errors={errors}
+              errors={entryBlockErrors}
               onChangeEntry={(i, k, v) => setEntryField("neuro_a", i, k, v)}
               onAdd={blank => addEntry("neuro_a", blank)}
               onRemove={i => removeEntry("neuro_a", i)}
@@ -3279,11 +3521,15 @@ export default function MinimalMonitoringLog() {
               allowNew={allowNew}
               fixedDate={sheetDate || ""}
               sheetDateYmd={sheetDate}
+              dobYmd={dobYmd}
+              tobHm={tobHm}
+              birth={birth}
+              onEntryStampError={setEntryStampError}
               blockKey="neuro_b"
               subsectionTitle="Doppler"
               entries={entries.neuro_b}
               disabled={!isEditable}
-              errors={errors}
+              errors={entryBlockErrors}
               onChangeEntry={(i, k, v) => setEntryField("neuro_b", i, k, v)}
               onAdd={blank => addEntry("neuro_b", blank)}
               onRemove={i => removeEntry("neuro_b", i)}
@@ -3310,8 +3556,8 @@ export default function MinimalMonitoringLog() {
         );
       case "heme_a":
         return (
-          <EntryBlock allowNew={allowNew} addLabel="Add" fixedDate={sheetDate || ""} blockKey="heme_a" code="5.6.A" entries={entries.heme_a} disabled={!isEditable}
-            errors={errors}
+          <EntryBlock allowNew={allowNew} addLabel="Add" fixedDate={sheetDate || ""} dobYmd={dobYmd} tobHm={tobHm} birth={birth} onEntryStampError={setEntryStampError} blockKey="heme_a" code="5.6.A" entries={entries.heme_a} disabled={!isEditable}
+            errors={entryBlockErrors}
             onChangeEntry={(i, k, v) => setEntryField("heme_a", i, k, v)}
             onAdd={blank => addEntry("heme_a", blank)} onRemove={i => removeEntry("heme_a", i)}
             blankFactory={() => freshEntry({ transfusion_products: [], transfusion_count: "", prbc_volume: "" }, sheetDate)}>
@@ -3366,6 +3612,8 @@ export default function MinimalMonitoringLog() {
             dolSwitch={dolSwitch}
             errors={errors}
             minTimeHm={mmlMinAllowedTimeForSheetDate(sheetDate, dobYmd, tobHm)}
+            dobYmd={dobYmd}
+            tobHm={tobHm}
             showAllSavedRows={showAllSavedFlowsheet}
           />
           {weightWarn && (
@@ -3557,11 +3805,9 @@ export default function MinimalMonitoringLog() {
                   <h2>{BLOCK_META[activeBlock].label}</h2>
                 </div>
                 <p className="mml-fields-list-hint">
-                  {activeBlock === "resp_a"
-                    ? "Date is fixed to the sheet date above. Use the time range for respiratory support — click Save to add readings to the table below."
-                    : activeBlock === "resp_a_hourly"
-                      ? "Log the hour's highest FiO₂ in each scheduled row. Saving the sheet writes through to Helper 3 FiO₂ AUC for blank windows (or ones already filled from DMS)."
-                      : "Date is fixed to the sheet date above; time follows the sheet rules. Click Save to add readings to the table below."}
+                  {activeBlock === "resp_a" || activeBlock === "resp_a_hourly"
+                    ? "One hourly sheet for the day: tap a row, set mode, CPAP/MAP, and max FiO₂ for that hour. Saving syncs FiO₂ to Helper 3 AUC."
+                    : "Date is fixed to the sheet date above; time follows the sheet rules. Click Save to add readings to the table below."}
                 </p>
                 {storedBlocks(activeBlock).some(b => !blockHasData(entries, b)) && (() => {
                   const on = storedBlocks(activeBlock)
@@ -3621,6 +3867,7 @@ export default function MinimalMonitoringLog() {
         loading={tableViewLoading}
         allDays={tableViewAllDays}
         birth={birth}
+        patientMeta={patientInfo}
         onGotoDate={gotoSheetDateFromTable}
         onDrillRow={drillRowFromTable}
       />

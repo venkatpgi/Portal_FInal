@@ -10,6 +10,22 @@ from typing import Any, Dict, List, Optional
 
 from dms_day_window import entry_in_window
 
+
+def _win(
+    effective: Optional[str],
+    row: dict,
+    sheet_date: Optional[str],
+    dob_ymd: Optional[str] = None,
+    tob_hm: Optional[str] = None,
+) -> bool:
+    return entry_in_window(
+        effective or sheet_date or "",
+        row,
+        sheet_date,
+        dob_ymd,
+        tob_hm,
+    )
+
 PRESSURE_MODES = frozenset({"NIPPV", "SIMV", "AC", "A/C", "PSV", "HFOV"})
 LOW_FLOW_MODES = frozenset({"NC", "HFNC"})
 INVASIVE_ETT_MODES = frozenset({"SIMV", "AC", "PSV", "HFOV"})
@@ -77,7 +93,41 @@ def _push_num(arr: List[float], raw: Any) -> None:
         arr.append(n)
 
 
-def parse_resp_a_entries(payload: Any, record_date: Optional[str]) -> List[Dict[str, Any]]:
+def _mml_json_has_block(entries: Any, block_key: str) -> bool:
+    """entries_json flowsheet block exists — denormalized flat columns may be stale."""
+    return isinstance(entries, dict) and isinstance(entries.get(block_key), list)
+
+
+def _resp_a_json_authoritative(entries: Any) -> bool:
+    if _resp_a_hourly_sheet_has_entries(entries):
+        return True
+    return _mml_json_has_block(entries, "resp_a")
+
+
+def _resp_a_hourly_sheet_has_entries(entries: Any) -> bool:
+    """When hourly 5.2.A exists on the sheet, flat DB columns are a stale mirror — ignore them."""
+    hourly = (entries or {}).get("resp_a_hourly") if isinstance(entries, dict) else None
+    if not isinstance(hourly, list):
+        return False
+    for row in hourly:
+        if not isinstance(row, dict):
+            continue
+        modes = _modes_list(row)
+        has_nums = any(
+            row.get(k) not in (None, "")
+            for k in ("max_fio2", "max_map_cpap", "max_map_cpap_secondary")
+        )
+        if modes or has_nums:
+            return True
+    return False
+
+
+def parse_resp_a_entries(
+    payload: Any,
+    record_date: Optional[str],
+    dob_ymd: Optional[str] = None,
+    tob_hm: Optional[str] = None,
+) -> List[Dict[str, Any]]:
     if payload is None:
         return []
     if hasattr(payload, "__dict__"):
@@ -116,7 +166,7 @@ def parse_resp_a_entries(payload: Any, record_date: Optional[str]) -> List[Dict[
         for row in resp_a:
             if not isinstance(row, dict):
                 continue
-            if not entry_in_window(effective or sheet_date or "", row, sheet_date):
+            if not _win(effective, row, sheet_date, dob_ymd, tob_hm):
                 continue
             modes = _modes_list(row)
             has_nums = any(
@@ -128,6 +178,8 @@ def parse_resp_a_entries(payload: Any, record_date: Optional[str]) -> List[Dict[
 
     def append_flat() -> None:
         if effective and sheet_date and sheet_date != effective:
+            return
+        if _resp_a_json_authoritative(entries):
             return
         flat_modes = _modes_list({"respiratory_modes": data.get("respiratory_modes")})
         has_flat = bool(flat_modes) or any(
@@ -214,7 +266,56 @@ def mml_resp_a_autofill_for_sheet(mml_row: Any, helper_calendar_date: str) -> Di
     return compute_resp_a_autofill(rows)
 
 
-def _fio2_vals_from_resp_a_hourly(payload: Any, helper_calendar_date: str) -> List[float]:
+def parse_resp_a_hourly_support_rows(
+    payload: Any,
+    record_date: Optional[str],
+    dob_ymd: Optional[str] = None,
+    tob_hm: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """Hourly 5.2.A rows (mode / pressures / FiO₂) for Helper 2 daily aggregates."""
+    if payload is None:
+        return []
+    if hasattr(payload, "__dict__"):
+        data = {
+            k: getattr(payload, k)
+            for k in ("record_date", "entries_json")
+            if hasattr(payload, k)
+        }
+    else:
+        data = dict(payload)
+    entries = data.get("entries_json")
+    if isinstance(entries, str):
+        try:
+            entries = json.loads(entries)
+        except (TypeError, ValueError):
+            entries = None
+    hourly = (entries or {}).get("resp_a_hourly") if isinstance(entries, dict) else None
+    if not isinstance(hourly, list):
+        return []
+    sheet_date = _normalize_ymd(data.get("record_date")) or _normalize_ymd(record_date)
+    effective = _normalize_ymd(record_date) or sheet_date
+    rows: List[Dict[str, Any]] = []
+    for row in hourly:
+        if not isinstance(row, dict):
+            continue
+        if not _win(effective, row, sheet_date, dob_ymd, tob_hm):
+            continue
+        modes = _modes_list(row)
+        has_nums = any(
+            row.get(k) not in (None, "")
+            for k in ("max_fio2", "max_map_cpap", "max_map_cpap_secondary")
+        )
+        if modes or has_nums:
+            rows.append(row)
+    return rows
+
+
+def _fio2_vals_from_resp_a_hourly(
+    payload: Any,
+    helper_calendar_date: str,
+    dob_ymd: Optional[str] = None,
+    tob_hm: Optional[str] = None,
+) -> List[float]:
     if payload is None:
         return []
     if hasattr(payload, "__dict__"):
@@ -244,13 +345,18 @@ def _fio2_vals_from_resp_a_hourly(payload: Any, helper_calendar_date: str) -> Li
     for row in hourly:
         if not isinstance(row, dict):
             continue
-        if not entry_in_window(effective or sheet_date or "", row, sheet_date):
+        if not _win(effective, row, sheet_date, dob_ymd, tob_hm):
             continue
         _push_num(vals, row.get("max_fio2"))
     return vals
 
 
-def autofill_from_mml_rows(*mml_rows: Any, helper_calendar_date: str) -> Dict[str, Any]:
+def autofill_from_mml_rows(
+    *mml_rows: Any,
+    helper_calendar_date: str,
+    dob_ymd: Optional[str] = None,
+    tob_hm: Optional[str] = None,
+) -> Dict[str, Any]:
     """Merge 5.2.A from one or more MML day rows for a helper calendar date."""
     rows: List[Dict[str, Any]] = []
     hourly_fio2: List[float] = []
@@ -263,8 +369,9 @@ def autofill_from_mml_rows(*mml_rows: Any, helper_calendar_date: str) -> Dict[st
             continue
         if mid is not None:
             seen_ids.add(mid)
-        rows.extend(parse_resp_a_entries(mml, helper_calendar_date))
-        hourly_fio2.extend(_fio2_vals_from_resp_a_hourly(mml, helper_calendar_date))
+        rows.extend(parse_resp_a_entries(mml, helper_calendar_date, dob_ymd, tob_hm))
+        rows.extend(parse_resp_a_hourly_support_rows(mml, helper_calendar_date, dob_ymd, tob_hm))
+        hourly_fio2.extend(_fio2_vals_from_resp_a_hourly(mml, helper_calendar_date, dob_ymd, tob_hm))
     out = compute_resp_a_autofill(rows)
     if out.get("supp_o2") is not True and any(v > 21 for v in hourly_fio2):
         out["supp_o2"] = True
@@ -297,6 +404,10 @@ def _helper_resp_num_is_blank(field: str, val: Any) -> bool:
 def overlay_resp_cv_day_from_autofill(record, autofill: Dict[str, Any]) -> None:
     """In-memory overlay on GET (does not commit). MML 5.2.A daily max is source of truth."""
     if not autofill.get("has_rows"):
+        record.support_modes = ""
+        record.respiratory_support = False
+        record.endotracheal_intubation = False
+        record.supp_o2 = False
         return
     modes = autofill.get("modes_union") or []
     if modes:
@@ -305,6 +416,8 @@ def overlay_resp_cv_day_from_autofill(record, autofill: Dict[str, Any]) -> None:
         norm_modes = {("AC" if m == "A/C" else m) for m in modes}
         if norm_modes & INVASIVE_ETT_MODES:
             record.endotracheal_intubation = True
+        else:
+            record.endotracheal_intubation = False
 
     def set_float_field(field: str, val: Any, blocked: bool) -> None:
         if blocked or val is None or val == "":
@@ -330,6 +443,8 @@ def overlay_resp_cv_day_from_autofill(record, autofill: Dict[str, Any]) -> None:
 
     if autofill.get("supp_o2") is True:
         record.supp_o2 = True
+    else:
+        record.supp_o2 = False
 
 
 NOT_RECORDED_LABEL = "Not Recorded / Not Done"
@@ -365,7 +480,12 @@ def _push_int(arr: List[int], raw: Any) -> None:
         arr.append(n)
 
 
-def parse_resp_c_entries(payload: Any, record_date: Optional[str]) -> Dict[str, List[int]]:
+def parse_resp_c_entries(
+    payload: Any,
+    record_date: Optional[str],
+    dob_ymd: Optional[str] = None,
+    tob_hm: Optional[str] = None,
+) -> Dict[str, List[int]]:
     out: Dict[str, List[int]] = {
         "apnea": [],
         "desaturation": [],
@@ -407,7 +527,7 @@ def parse_resp_c_entries(payload: Any, record_date: Optional[str]) -> Dict[str, 
         for row in resp_c:
             if not isinstance(row, dict):
                 continue
-            if not entry_in_window(effective or sheet_date or "", row, sheet_date):
+            if not _win(effective, row, sheet_date, dob_ymd, tob_hm):
                 continue
             if not _mml_json_entry_has_data(row):
                 continue
@@ -416,7 +536,7 @@ def parse_resp_c_entries(payload: Any, record_date: Optional[str]) -> Dict[str, 
             _push_int(out["severe_desat"], row.get("severe_desaturation_episodes"))
 
     collected = any(out[k] for k in out)
-    if entries is None or not collected:
+    if not _mml_json_has_block(entries, "resp_c") and (entries is None or not collected):
         _push_int(out["apnea"], data.get("apnea_episodes"))
         _push_int(out["desaturation"], data.get("desaturation_episodes"))
         _push_int(out["severe_desat"], data.get("severe_desaturation_episodes"))
@@ -440,7 +560,10 @@ def compute_resp_c_autofill(readings: Dict[str, List[int]]) -> Dict[str, Any]:
 
 
 def autofill_resp_c_from_mml_rows(
-    *mml_rows: Any, helper_calendar_date: str
+    *mml_rows: Any,
+    helper_calendar_date: str,
+    dob_ymd: Optional[str] = None,
+    tob_hm: Optional[str] = None,
 ) -> Dict[str, Any]:
     merged: Dict[str, List[int]] = {
         "apnea": [],
@@ -456,7 +579,7 @@ def autofill_resp_c_from_mml_rows(
             continue
         if mid is not None:
             seen_ids.add(mid)
-        parsed = parse_resp_c_entries(mml, helper_calendar_date)
+        parsed = parse_resp_c_entries(mml, helper_calendar_date, dob_ymd, tob_hm)
         for k in merged:
             merged[k].extend(parsed.get(k) or [])
     return compute_resp_c_autofill(merged)
@@ -464,12 +587,19 @@ def autofill_resp_c_from_mml_rows(
 
 def overlay_resp_cv_episodes_from_mml(record, episode_autofill: Dict[str, Any]) -> None:
     """In-memory overlay on GET — DMS 5.2.C daily sums for Helper 2 #13–#15."""
-    if not episode_autofill.get("has_rows"):
-        return
-
     def blocked(field: str) -> bool:
         cur = getattr(record, field, None)
         return cur == NOT_RECORDED_LABEL
+
+    if not episode_autofill.get("has_rows"):
+        for field in (
+            "apnea_count",
+            "desaturation_count",
+            "severe_desaturation_count",
+        ):
+            if not blocked(field):
+                setattr(record, field, "")
+        return
 
     for field in (
         "apnea_count",
@@ -495,7 +625,12 @@ def _push_gas(arr: List[float], raw: Any) -> None:
         arr.append(n)
 
 
-def parse_resp_b_entries(payload: Any, record_date: Optional[str]) -> Dict[str, List[float]]:
+def parse_resp_b_entries(
+    payload: Any,
+    record_date: Optional[str],
+    dob_ymd: Optional[str] = None,
+    tob_hm: Optional[str] = None,
+) -> Dict[str, List[float]]:
     out: Dict[str, List[float]] = {"ph": [], "pao2": [], "paco2": []}
     if payload is None:
         return out
@@ -527,7 +662,7 @@ def parse_resp_b_entries(payload: Any, record_date: Optional[str]) -> Dict[str, 
         for row in resp_b:
             if not isinstance(row, dict):
                 continue
-            if not entry_in_window(effective or sheet_date or "", row, sheet_date):
+            if not _win(effective, row, sheet_date, dob_ymd, tob_hm):
                 continue
             if not _mml_json_entry_has_data(row):
                 continue
@@ -535,7 +670,7 @@ def parse_resp_b_entries(payload: Any, record_date: Optional[str]) -> Dict[str, 
             _push_gas(out["pao2"], row.get("pao2"))
             _push_gas(out["paco2"], row.get("paco2"))
 
-    if entries is None:
+    if not _mml_json_has_block(entries, "resp_b") and entries is None:
         _push_gas(out["ph"], data.get("ph"))
         _push_gas(out["pao2"], data.get("pao2"))
         _push_gas(out["paco2"], data.get("paco2"))
@@ -543,7 +678,12 @@ def parse_resp_b_entries(payload: Any, record_date: Optional[str]) -> Dict[str, 
     return out
 
 
-def parse_resp_b_ph_rows(payload: Any, record_date: Optional[str]) -> List[Dict[str, Any]]:
+def parse_resp_b_ph_rows(
+    payload: Any,
+    record_date: Optional[str],
+    dob_ymd: Optional[str] = None,
+    tob_hm: Optional[str] = None,
+) -> List[Dict[str, Any]]:
     """DMS 5.2.B rows with numeric pH → Helper 5 ph_readings_json shape."""
     if payload is None:
         return []
@@ -595,12 +735,12 @@ def parse_resp_b_ph_rows(payload: Any, record_date: Optional[str]) -> List[Dict[
         for row in resp_b:
             if not isinstance(row, dict):
                 continue
-            if not entry_in_window(effective or sheet_date or "", row, sheet_date):
+            if not _win(effective, row, sheet_date, dob_ymd, tob_hm):
                 continue
             if not _mml_json_entry_has_data(row):
                 continue
             append_ph(row.get("ph"), row)
-    elif entries is None:
+    elif not _mml_json_has_block(entries, "resp_b") and entries is None:
         append_ph(data.get("ph"), None)
 
     return out
@@ -628,7 +768,10 @@ def compute_resp_b_autofill(readings: Dict[str, List[float]]) -> Dict[str, Any]:
 
 
 def autofill_resp_b_from_mml_rows(
-    *mml_rows: Any, helper_calendar_date: str
+    *mml_rows: Any,
+    helper_calendar_date: str,
+    dob_ymd: Optional[str] = None,
+    tob_hm: Optional[str] = None,
 ) -> Dict[str, Any]:
     merged: Dict[str, List[float]] = {"ph": [], "pao2": [], "paco2": []}
     seen_ids = set()
@@ -640,7 +783,7 @@ def autofill_resp_b_from_mml_rows(
             continue
         if mid is not None:
             seen_ids.add(mid)
-        parsed = parse_resp_b_entries(mml, helper_calendar_date)
+        parsed = parse_resp_b_entries(mml, helper_calendar_date, dob_ymd, tob_hm)
         for k in merged:
             merged[k].extend(parsed.get(k) or [])
     return compute_resp_b_autofill(merged)
@@ -656,6 +799,12 @@ def _range_not_recorded(val: Any) -> bool:
 def overlay_resp_cv_blood_gas_from_mml(record, blood_gas: Dict[str, Any]) -> None:
     """In-memory overlay on GET — DMS 5.2.B for Helper 2 #8–#10."""
     if not blood_gas.get("has_rows"):
+        if not _range_not_recorded(getattr(record, "lowest_ph", None)):
+            record.lowest_ph = ""
+        if not _range_not_recorded(getattr(record, "pao2_range", None)):
+            record.pao2_range = ""
+        if not _range_not_recorded(getattr(record, "paco2_range", None)):
+            record.paco2_range = ""
         return
     if not _range_not_recorded(getattr(record, "lowest_ph", None)):
         lp = blood_gas.get("lowest_ph")
@@ -680,7 +829,14 @@ def overlay_resp_cv_blood_gas_from_mml(record, blood_gas: Dict[str, Any]) -> Non
 # behave in overlay_resp_cv_day_from_autofill — MML wins outright whenever it
 # has any qualifying entry, same as every other field in that function.
 
-def _list_field_values(payload: Any, record_date: Optional[str], block_key: str, list_key: str) -> List[str]:
+def _list_field_values(
+    payload: Any,
+    record_date: Optional[str],
+    block_key: str,
+    list_key: str,
+    dob_ymd: Optional[str] = None,
+    tob_hm: Optional[str] = None,
+) -> List[str]:
     """Distinct, non-empty values of a list-type field across one MML day
     row's `block_key` entries dated for `record_date` (same per-entry date
     matching as parse_resp_a_entries)."""
@@ -715,7 +871,7 @@ def _list_field_values(payload: Any, record_date: Optional[str], block_key: str,
         for row in block:
             if not isinstance(row, dict):
                 continue
-            if not entry_in_window(effective or sheet_date or "", row, sheet_date):
+            if not _win(effective, row, sheet_date, dob_ymd, tob_hm):
                 continue
             vals = row.get(list_key)
             if isinstance(vals, list):
@@ -734,8 +890,13 @@ def compute_list_field_autofill(values: List[str]) -> Dict[str, Any]:
 
 
 def autofill_list_field_from_mml_rows(
-    *mml_rows: Any, block_key: str, list_key: str, helper_calendar_date: str,
+    *mml_rows: Any,
+    block_key: str,
+    list_key: str,
+    helper_calendar_date: str,
     value_map: Optional[Dict[str, str]] = None,
+    dob_ymd: Optional[str] = None,
+    tob_hm: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Merge one MML block's list-type field across one or more MML day rows
     for a helper calendar date — same shape as autofill_from_mml_rows etc.
@@ -756,7 +917,11 @@ def autofill_list_field_from_mml_rows(
             continue
         if mid is not None:
             seen_ids.add(mid)
-        merged.extend(_list_field_values(mml, helper_calendar_date, block_key, list_key))
+        merged.extend(
+            _list_field_values(
+                mml, helper_calendar_date, block_key, list_key, dob_ymd, tob_hm
+            )
+        )
     if value_map:
         merged = [value_map.get(v, v) for v in merged]
     return compute_list_field_autofill(merged)
@@ -765,14 +930,13 @@ def autofill_list_field_from_mml_rows(
 def overlay_boolean_presence_from_mml(
     record: Any, autofill: Dict[str, Any], bool_field: str, list_field: Optional[str] = None,
 ) -> None:
-    """In-memory overlay on GET — sets `bool_field` True (and, if given,
-    joins `values` into `list_field`) whenever MML has a qualifying entry.
-    No blocking/override mechanism: `bool_field` has no `*_status` sidecar
-    on Helper 2's schema, same as respiratory_support/support_modes above."""
+    """In-memory overlay on GET — DMS presence is source of truth for bool/list pairs."""
     if not autofill.get("has_rows"):
+        setattr(record, bool_field, False)
+        if list_field is not None:
+            setattr(record, list_field, "")
         return
     setattr(record, bool_field, True)
-    if list_field:
+    if list_field is not None:
         values = autofill.get("values") or []
-        if values:
-            setattr(record, list_field, ", ".join(values))
+        setattr(record, list_field, ", ".join(values) if values else "")

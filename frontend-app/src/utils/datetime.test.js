@@ -21,7 +21,8 @@ test("audit timestamps are shown in IST", () => {
 
 test("DMS day-1 slots before birth are floored at time of birth", () => {
   expect(mmlMinAllowedTimeForSheetDate("2026-11-12", "2026-11-12", "15:00")).toBe("15:00");
-  expect(mmlMinAllowedTimeForSheetDate("2026-11-13", "2026-11-12", "15:00")).toBe("00:00");
+  expect(mmlMinAllowedTimeForSheetDate("2026-11-12", "2026-11-12", "07:00")).toBe("07:00");
+  expect(mmlMinAllowedTimeForSheetDate("2026-11-13", "2026-11-12", "15:00")).toBe("08:00");
 });
 
 test("parseWallClockDateTime keeps 05:50 as 05:50 even with a Z suffix", () => {

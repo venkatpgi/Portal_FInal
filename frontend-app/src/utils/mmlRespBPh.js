@@ -1,5 +1,6 @@
 /** DMS 5.2.B (resp_b) → Helper 5 ph_readings (dual autofill with Helper 2). */
 import { normalizeYmd } from "./mmlRespASync";
+import { mmlRowInHelperWindow } from "./mmlHelperWindow";
 
 function mmlEntryAnswered(v) {
   if (v === null || v === undefined) return false;
@@ -23,24 +24,10 @@ function fmtPh(n) {
 }
 
 /** One ph_readings row per DMS resp_b row that has numeric pH. */
-export function parseRespBPhReadings(payload, recordDate = null) {
+export function parseRespBPhReadings(payload, recordDate = null, ctx = {}) {
   if (!payload) return [];
   const sheetDate = normalizeYmd(payload?.record_date) || normalizeYmd(recordDate);
   const effectiveDate = normalizeYmd(recordDate) || sheetDate;
-  const sheetIsHelperDay = Boolean(
-    effectiveDate && payload?.record_date
-    && normalizeYmd(payload.record_date) === effectiveDate,
-  );
-  const rowOnHelperDay = (row) => {
-    if (sheetIsHelperDay) return true;
-    if (!effectiveDate) return true;
-    const raw = row?.date;
-    const ds = raw == null || raw === ""
-      ? sheetDate
-      : normalizeYmd(raw);
-    if (!ds) return true;
-    return ds === effectiveDate;
-  };
 
   const out = [];
   const pushPh = (raw, row = {}) => {
@@ -65,7 +52,7 @@ export function parseRespBPhReadings(payload, recordDate = null) {
   const list = entries?.resp_b;
   if (Array.isArray(list) && list.length) {
     for (const row of list) {
-      if (!rowOnHelperDay(row)) continue;
+      if (!mmlRowInHelperWindow(row, effectiveDate, sheetDate, ctx)) continue;
       if (!mmlEntryHasData(row)) continue;
       pushPh(row.ph, row);
     }

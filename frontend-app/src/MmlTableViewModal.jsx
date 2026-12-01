@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal, flushSync } from "react-dom";
 import { ChevronDown, ChevronRight, Copy, Printer, X } from "lucide-react";
 import { formatDateToDDMMYYYY, formatTimeAmPm } from "./utils/datetime";
 import { dayOfLifeSpan } from "./utils/dayOfLife";
@@ -32,6 +33,20 @@ function sheetModePillLabel(mode) {
   if (mode === "correction") return "Corrections";
   if (mode === "closed") return "View only";
   return "Open";
+}
+
+function metaVal(x) {
+  return x != null && String(x).trim() !== "" ? String(x).trim() : "—";
+}
+
+function getMmlTvPrintPortal() {
+  let el = document.getElementById("mml-tv-print-portal");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "mml-tv-print-portal";
+    document.body.appendChild(el);
+  }
+  return el;
 }
 
 function dayColumnSummary(entries, paramFilters) {
@@ -91,6 +106,7 @@ export default function MmlTableViewModal({
   loading,
   allDays,
   birth,
+  patientMeta = {},
   onGotoDate,
   onDrillRow,
 }) {
@@ -207,9 +223,20 @@ export default function MmlTableViewModal({
   };
 
   const printTable = () => {
+    flushSync(() => {
+      setExpandedSections(new Set(MML_TABLE_VIEW_GROUPS.map(g => g.section)));
+      setExpandedCells(new Set());
+    });
     document.body.classList.add("mml-tv-printing");
-    window.print();
-    window.setTimeout(() => document.body.classList.remove("mml-tv-printing"), 500);
+    const cleanup = () => {
+      document.body.classList.remove("mml-tv-printing");
+      window.removeEventListener("afterprint", cleanup);
+    };
+    window.addEventListener("afterprint", cleanup);
+    window.setTimeout(cleanup, 5000);
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => window.print());
+    });
   };
 
   useEffect(() => {
@@ -242,7 +269,7 @@ export default function MmlTableViewModal({
 
   if (!open) return null;
 
-  return (
+  return createPortal(
     <div className="rcn-modal-overlay mml-tv-overlay" onClick={onClose}>
       <div
         className="rcn-modal rcn-modal--wide mml-tv-modal"
@@ -250,12 +277,37 @@ export default function MmlTableViewModal({
         role="dialog"
         aria-labelledby="mml-table-view-title"
       >
-        <div className="rcn-modal-header">
-          <h3 id="mml-table-view-title">DMS — all days &amp; parameters</h3>
+        <div className="rcn-modal-header mml-tv-header">
+          <div className="mml-tv-header-titles">
+            <h3 id="mml-table-view-title">DMS — all days &amp; parameters</h3>
+            <p className="mml-tv-header-study">PORTAL Trial · Daily Monitoring Sheet (Helper 1)</p>
+          </div>
           <button className="rcn-modal-close" type="button" onClick={onClose} aria-label="Close">
             <X size={18} />
           </button>
         </div>
+        <dl className="mml-tv-patient-meta" aria-label="Patient identifiers">
+          <div className="mml-tv-patient-meta-item">
+            <dt>Enrolment ID</dt>
+            <dd>{metaVal(patientMeta.enrollmentId)}</dd>
+          </div>
+          <div className="mml-tv-patient-meta-item">
+            <dt>Baby UID</dt>
+            <dd>{metaVal(patientMeta.babyUid)}</dd>
+          </div>
+          <div className="mml-tv-patient-meta-item">
+            <dt>Gestation</dt>
+            <dd>{metaVal(patientMeta.gestation)}</dd>
+          </div>
+          <div className="mml-tv-patient-meta-item">
+            <dt>Mother&apos;s name</dt>
+            <dd>{metaVal(patientMeta.motherName)}</dd>
+          </div>
+          <div className="mml-tv-patient-meta-item mml-tv-patient-meta-item--printed">
+            <dt>Printed</dt>
+            <dd>{formatDateToDDMMYYYY(new Date())}</dd>
+          </div>
+        </dl>
         <div className="rcn-modal-body rcn-table-view-body mml-tv-body">
           {loading ? (
             <p className="rcn-table-view-empty">Loading all days…</p>
@@ -345,7 +397,7 @@ export default function MmlTableViewModal({
                   <button type="button" className="mml-tv-action-btn" onClick={collapseAllCells}>
                     Collapse all cells
                   </button>
-                  <button type="button" className="mml-tv-action-btn mml-tv-action-btn--primary" onClick={copyCsv}>
+                  <button type="button" className="mml-tv-action-btn" onClick={copyCsv}>
                     <Copy size={14} aria-hidden /> Copy CSV
                   </button>
                   <button type="button" className="mml-tv-action-btn" onClick={printTable}>
@@ -487,6 +539,7 @@ export default function MmlTableViewModal({
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    getMmlTvPrintPortal(),
   );
 }

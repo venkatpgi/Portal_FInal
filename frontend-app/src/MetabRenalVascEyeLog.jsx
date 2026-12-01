@@ -29,6 +29,8 @@ import {
   URINE_WINDOW_HOURS_8PM_8AM,
 } from "./utils/mmlHelperSync";
 import { parseRespBPhReadings, phReadingsHaveNumeric } from "./utils/mmlRespBPh";
+import { mmlRowInHelperWindow, mmlSheetDatesForHelperDay } from "./utils/mmlHelperWindow";
+import { normalizeYmd } from "./utils/mmlRespASync";
 import { rememberActiveDay, HELPER_SESSION_KEY_METAB_RENAL_VASC_EYE } from "./utils/helperSession";
 import { apiDetailMessage, expectedUpdatedAtConfig, isStaleWrite, STALE_WRITE_MESSAGE } from "./utils/staleWrite";
 import { BLANK_HELPER_DAY_CLIENT_MESSAGE, isBlankHelperDay, isBlankHelperDayRefusal } from "./utils/blankHelperDay";
@@ -549,7 +551,9 @@ function SectionCard({ iconEmoji, title, answered, total, children, defaultOpen=
 const GLUCOSE_LOW_MAX = 45;
 const GLUCOSE_HIGH_MIN = 125;
 
-function parseMetAGlucoseReadings(payload) {
+function parseMetAGlucoseReadings(payload, recordDate = null, ctx = {}) {
+  const sheetDate = normalizeYmd(payload?.record_date) || normalizeYmd(recordDate);
+  const effectiveDate = normalizeYmd(recordDate) || sheetDate;
   let entries = payload?.entries_json;
   if (typeof entries === "string") {
     try { entries = JSON.parse(entries); } catch (_) { entries = null; }
@@ -558,6 +562,7 @@ function parseMetAGlucoseReadings(payload) {
   if (!Array.isArray(list)) return [];
   const out = [];
   for (const row of list) {
+    if (!mmlRowInHelperWindow(row, effectiveDate, sheetDate, ctx)) continue;
     const raw = row?.glucose;
     if (raw === null || raw === undefined || raw === "") continue;
     const n = Number(raw);
@@ -1320,16 +1325,20 @@ export default function MetabRenalVascEyeLog() {
     const viewedDate = activeDayDate;
     if (!enrollmentId || !viewedDate) return false;
     try {
-      // Fetch the MM sheet for THIS NICU day's calendar date — never GET /today.
-      const res = await getMmlSheet(`/minimal-monitoring/${enrollmentId}/on/${viewedDate}`);
+      const mmlWinCtx = {
+        dobYmd: day1Date ? String(day1Date).slice(0, 10) : null,
+        tobHm: birthTime ? String(birthTime).slice(0, 5) : null,
+      };
+      const readings = [];
+      for (const ymd of mmlSheetDatesForHelperDay(viewedDate)) {
+        const res = await getMmlSheet(`/minimal-monitoring/${enrollmentId}/on/${ymd}`);
+        if (activeDayDateRef.current !== viewedDate) return false;
+        const data = res?.data || {};
+        if (data.id == null) continue;
+        readings.push(...parseMetAGlucoseReadings(data, viewedDate, mmlWinCtx));
+      }
       if (activeDayDateRef.current !== viewedDate) return false;
-      const data = res?.data || {};
-      // No MM row for this calendar date — do not invent "Not Tested".
-      if (data.id == null) return false;
-      // Guard of record: the MM row's record_date must be the day being viewed.
-      if (!data.record_date || data.record_date !== viewedDate) return false;
-
-      const readings = parseMetAGlucoseReadings(data);
+      if (!readings.length) return false;
       const computed = computeGlucoseAutofill(readings);
       const base = seed || metabDataRef.current;
       const next = { ...base };
@@ -1395,11 +1404,19 @@ export default function MetabRenalVascEyeLog() {
     const base = seed || metabDataRef.current;
     if (base.metabolic_acidosis_status === STATUS_NOT_DONE) return false;
     try {
-      const res = await getMmlSheet(`/minimal-monitoring/${enrollmentId}/on/${viewedDate}`);
+      const mmlWinCtx = {
+        dobYmd: day1Date ? String(day1Date).slice(0, 10) : null,
+        tobHm: birthTime ? String(birthTime).slice(0, 5) : null,
+      };
+      const fromMml = [];
+      for (const ymd of mmlSheetDatesForHelperDay(viewedDate)) {
+        const res = await getMmlSheet(`/minimal-monitoring/${enrollmentId}/on/${ymd}`);
+        if (activeDayDateRef.current !== viewedDate) return false;
+        const data = res?.data || {};
+        if (data.id == null) continue;
+        fromMml.push(...parseRespBPhReadings(data, viewedDate, mmlWinCtx));
+      }
       if (activeDayDateRef.current !== viewedDate) return false;
-      const data = res?.data || {};
-      if (data.id == null || !data.record_date || data.record_date !== viewedDate) return false;
-      const fromMml = parseRespBPhReadings(data, viewedDate);
       if (!fromMml.length) return false;
       const curList = base.ph_readings || [];
       const last = lastPhReadingsAutoRef.current;

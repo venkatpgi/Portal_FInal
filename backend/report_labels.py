@@ -146,7 +146,7 @@ OVERRIDES = {
     "D.labored_breathing": "Laboured breathing",
     "D.fio2_percent": "FiO2 (%)",
     "D.cpap_cm": "CPAP (cm H2O)",
-    "D.max_fio2_1hr": "Maximum FiO2 in first hour",
+    "D.max_fio2_1hr": "Maximum FiO2 in first hour after birth",
     "D.mode_of_support": "Respiratory support mode",
     "D.immediate_kmc": "Immediate KMC",
     # Form E

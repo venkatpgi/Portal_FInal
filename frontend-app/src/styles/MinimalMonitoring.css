@@ -506,6 +506,113 @@
   color: #b91c1c;
 }
 
+.mml-stamp-error-alert {
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.mml-stamp-field-error {
+  display: block;
+  max-width: 16rem;
+  line-height: 1.35;
+}
+
+.mml-history-time-cell {
+  min-width: 8.5rem;
+  vertical-align: top;
+}
+
+.mml-history-time-error {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #b91c1c;
+}
+
+.mml-resp-support {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.mml-resp-hourly-panel {
+  border-top: 1.5px solid #e2e8f0;
+  padding-top: 16px;
+}
+
+.mml-resp-hourly-head {
+  margin-bottom: 12px;
+}
+
+.mml-resp-hourly-title {
+  margin: 0 0 6px;
+  font-size: 15px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.mml-resp-hourly-hint {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: #64748b;
+  max-width: 42rem;
+}
+
+.mml-flowsheet-th-unit {
+  font-size: 9px;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: normal;
+  color: #94a3b8;
+}
+
+/* 5.2.A — same shell as other flowsheets; only width + mode column tweaks */
+
+.mml-flowsheet-table-wrap--wide {
+  overflow-x: auto;
+}
+
+.mml-flowsheet-table--resp .mml-flowsheet-slot {
+  text-align: left;
+  padding-left: 8px;
+  white-space: normal;
+  line-height: 1.35;
+  max-width: 7.5rem;
+}
+
+.mml-flowsheet-table--resp th:first-child,
+.mml-flowsheet-table--resp td.mml-flowsheet-slot {
+  text-align: left;
+}
+
+.mml-flowsheet-table--resp .mml-resp-flowsheet-mode {
+  text-align: left;
+  white-space: normal;
+}
+
+.mml-flowsheet-table--resp .mml-resp-flowsheet-mode .rcn-pills {
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: 12rem;
+  justify-content: flex-start;
+}
+
+.mml-flowsheet-table--resp .mml-resp-flowsheet-mode .rcn-pill {
+  font-size: 10px;
+  padding: 3px 6px;
+}
+
 .mml-history-table tbody td {
   color: #0F172A;
   font-weight: 600;
@@ -1113,11 +1220,77 @@
   line-height: 1.45;
 }
 
+.mml-tv-header {
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.mml-tv-header-titles {
+  flex: 1;
+  min-width: 0;
+}
+
+.mml-tv-header-study {
+  margin: 4px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.mml-tv-patient-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  gap: 8px 14px;
+  margin: 0;
+  padding: 12px 20px;
+  border-bottom: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+.mml-tv-patient-meta-item {
+  margin: 0;
+  min-width: 0;
+}
+
+.mml-tv-patient-meta-item dt {
+  margin: 0 0 2px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+
+.mml-tv-patient-meta-item dd {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: #0f172a;
+  overflow-wrap: anywhere;
+}
+
+.mml-tv-patient-meta-item--printed {
+  display: none;
+}
+
 .mml-tv-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 6px 8px;
   margin-bottom: 10px;
+  padding-right: 4px;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.mml-tv-modal.rcn-modal--wide {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.mml-tv-modal.rcn-modal--wide .mml-tv-body {
+  overflow: hidden;
 }
 
 .mml-tv-action-btn {
@@ -1295,8 +1468,22 @@
   background: #e2e8f5;
 }
 
+.mml-tv-table.mml-tv-cols-few {
+  width: 100%;
+  table-layout: fixed;
+}
+
+.mml-tv-table.mml-tv-cols-few .rcn-table-view-field-header,
+.mml-tv-table.mml-tv-cols-few .rcn-table-view-field-cell {
+  width: 30%;
+}
+
 .mml-tv-table.mml-tv-cols-few .rcn-table-view-day-header {
-  min-width: 88px;
+  min-width: 160px;
+}
+
+.mml-tv-table.mml-tv-cols-few .mml-tv-day-summary {
+  max-width: none;
 }
 
 .mml-tv-table.mml-tv-cols-many .rcn-table-view-day-header {
@@ -1320,37 +1507,231 @@
   }
 }
 
+#mml-tv-print-portal {
+  display: contents;
+}
+
 @media print {
-  body.mml-tv-printing * {
-    visibility: hidden;
+  @page {
+    size: A4 landscape;
+    margin: 10mm;
   }
 
-  body.mml-tv-printing .mml-tv-modal,
-  body.mml-tv-printing .mml-tv-modal * {
-    visibility: visible;
+  body.mml-tv-printing #root,
+  body.mml-tv-printing #print-portal,
+  body.mml-tv-printing .portal-training-banner {
+    display: none !important;
+  }
+
+  body.mml-tv-printing #mml-tv-print-portal {
+    display: block !important;
+    visibility: visible !important;
+  }
+
+  body.mml-tv-printing #mml-tv-print-portal,
+  body.mml-tv-printing #mml-tv-print-portal * {
+    visibility: visible !important;
   }
 
   body.mml-tv-printing .mml-tv-overlay {
-    position: absolute;
-    left: 0;
-    top: 0;
+    position: static !important;
+    display: block !important;
+    inset: auto !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #fff !important;
+    backdrop-filter: none !important;
+    z-index: auto !important;
+    align-items: stretch !important;
+    justify-content: flex-start !important;
+  }
+
+  body.mml-tv-printing .mml-tv-modal {
+    position: static !important;
+    left: auto !important;
+    top: auto !important;
+    transform: none !important;
+    animation: none !important;
+    width: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    margin: 0 !important;
+  }
+
+  body.mml-tv-printing .rcn-modal-header,
+  body.mml-tv-printing .mml-tv-header {
+    padding: 0 0 6px;
+    border-bottom: 1px solid #cbd5e1;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  body.mml-tv-printing .rcn-modal-header h3 {
+    font-size: 14pt;
+    color: #0f172a;
+  }
+
+  body.mml-tv-printing .mml-tv-header-study {
+    font-size: 9pt;
+    color: #334155;
+    margin-top: 2px;
+  }
+
+  body.mml-tv-printing .mml-tv-patient-meta {
+    display: grid !important;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 6px 10px;
+    margin: 0 0 10px;
+    padding: 8px 10px;
     background: #fff;
+    border: 1px solid #94a3b8;
+    border-radius: 4px;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  body.mml-tv-printing .mml-tv-patient-meta-item dt {
+    font-size: 7pt;
+    color: #475569;
+  }
+
+  body.mml-tv-printing .mml-tv-patient-meta-item dd {
+    font-size: 9pt;
+  }
+
+  body.mml-tv-printing .mml-tv-patient-meta-item--printed {
+    display: block;
   }
 
   body.mml-tv-printing .mml-tv-sticky-toolbar,
   body.mml-tv-printing .rcn-modal-close,
-  body.mml-tv-printing .mml-tv-scroll-hint {
+  body.mml-tv-printing .mml-tv-scroll-hint,
+  body.mml-tv-printing .mml-tv-filters,
+  body.mml-tv-printing .mml-tv-section-toggle svg,
+  body.mml-tv-printing .mml-tv-chevron {
     display: none !important;
+  }
+
+  body.mml-tv-printing .mml-tv-overlay button.mml-tv-row-drill,
+  body.mml-tv-printing .mml-tv-overlay button.mml-tv-cell-btn,
+  body.mml-tv-printing .mml-tv-overlay button.rcn-table-view-goto-btn,
+  body.mml-tv-printing .mml-tv-overlay button.mml-tv-section-toggle {
+    display: inline !important;
+  }
+
+  body.mml-tv-printing .mml-tv-section-toggle {
+    cursor: default;
+    pointer-events: none;
   }
 
   body.mml-tv-printing .mml-tv-body {
     max-height: none;
     overflow: visible;
+    padding: 8px 0 0;
   }
 
-  body.mml-tv-printing .mml-tv-grid-scroll {
-    overflow: visible;
-    max-height: none;
+  body.mml-tv-printing .mml-tv-grid-scroll,
+  body.mml-tv-printing .rcn-table-view-scroll {
+    overflow: visible !important;
+    max-height: none !important;
+    border: none;
+    border-radius: 0;
+  }
+
+  body.mml-tv-printing .rcn-table-view {
+    width: 100% !important;
+    table-layout: fixed;
+    font-size: 8pt;
+    white-space: normal;
+  }
+
+  /* Default table-header-group reprints the whole day header block on every page. */
+  body.mml-tv-printing .rcn-table-view thead {
+    display: table-row-group;
+  }
+
+  body.mml-tv-printing .rcn-table-view thead th {
+    position: static !important;
+    white-space: normal;
+    vertical-align: bottom;
+    padding: 4px 8px 6px;
+    border-bottom: 1.5px solid #94a3b8;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  body.mml-tv-printing .rcn-table-view-section-row {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  body.mml-tv-printing .rcn-table-view tbody tr {
+    break-inside: auto;
+    page-break-inside: auto;
+  }
+
+  body.mml-tv-printing .mml-tv-detail-list {
+    margin: 2px 0 0;
+    padding-left: 1em;
+    font-size: 7.5pt;
+  }
+
+  body.mml-tv-printing .rcn-table-view--vertical .rcn-table-view-field-header,
+  body.mml-tv-printing .rcn-table-view--vertical .rcn-table-view-field-cell {
+    position: static !important;
+    box-shadow: none !important;
+    min-width: 0;
+    width: 22%;
+  }
+
+  body.mml-tv-printing .rcn-table-view--vertical .rcn-table-view-day-header {
+    min-width: 0;
+  }
+
+  body.mml-tv-printing .rcn-table-view-goto-btn {
+    background: transparent !important;
+    color: #0f172a !important;
+    padding: 0;
+    font-weight: 700;
+    border: none;
+    width: auto;
+    cursor: default;
+  }
+
+  /* Keep column titles to one line — pill + field summary belong on screen only. */
+  body.mml-tv-printing .mml-tv-header-pill,
+  body.mml-tv-printing .mml-tv-day-summary {
+    display: none !important;
+  }
+
+  body.mml-tv-printing .rcn-table-view-day-header {
+    text-align: center;
+    line-height: 1.25;
+  }
+
+  body.mml-tv-printing .mml-tv-dol-line {
+    display: block;
+    font-size: 7.5pt;
+    font-weight: 600;
+    margin: 2px 0 0;
+    text-transform: none;
+  }
+
+  body.mml-tv-printing .mml-tv-cell-btn {
+    border: none;
+    padding: 0;
+    background: transparent;
+    cursor: default;
+  }
+
+  body.mml-tv-printing tbody td {
+    padding: 4px 6px;
   }
 }
 

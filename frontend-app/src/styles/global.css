@@ -396,6 +396,12 @@ fieldset { border: none; padding: 0; margin: 0; min-width: 0; }
   z-index: 90;
 }
 
+/* Training host: red banner stays at the viewport bottom; save bar sits above it. */
+body.portal-training-site .form-navigation {
+  bottom: var(--training-banner-height, 36px);
+  z-index: 100000;
+}
+
 /* ── Buttons ── */
 .btn {
   display: inline-flex;
