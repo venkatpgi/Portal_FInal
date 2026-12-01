@@ -1058,7 +1058,7 @@ export default function FormD() {
     device_type: "Device Type", device_type_other: "Device Type — Specify",
     early_cpap: "Early / DR-CPAP", humidified_gas: "Humidified Gas",
     intubation_after_resus: "Intubation After Resuscitation",
-    max_fio2_1hr: "Maximum FiO₂ in First Hour",
+    max_fio2_1hr: "Maximum FiO₂ in first hour after birth",
     caffeine: "Caffeine",
     caffeine_loading: "Loading Dose of Caffeine",
     caffeine_loading_abs: "Caffeine Loading Dose",
@@ -1734,7 +1734,7 @@ export default function FormD() {
                 <div className="form-grid-2">
                   <FieldWrap name="max_fio2_1hr"
                     formData={formData} touched={touched}
-                    label="14. Maximum FiO₂ in first hour after stopping Trial Blender" required>
+                    label="14. Maximum FiO₂ in first hour after birth" required>
                     <UnitInput name="max_fio2_1hr" value={formData.max_fio2_1hr} unit="%"
                       readOnly={!isFieldEditable}
                       error={vr("max_fio2_1hr")?.level === "error"}

@@ -2421,8 +2421,8 @@ export default function BirthResuscitationForm() {
                       ? <>Randomised in error: the blender used an allocation, but the baby did not need PPV.
                           Enrolment ends with this form; the baby is not followed. The site PI will be asked to
                           confirm. Do not change PPV to Yes to account for the allocation.</>
-                      : <>Resuscitation (PPV) not required — enrolment ends with this form.
-                          Forms C and later are not filled.</>}
+                      : <>Resuscitation (PPV) not required — complete <strong>Form C</strong> (maternal details).
+                          Forms D and later are not in this pathway (any earlier D/E data is ignored for progress).</>}
                   </div>
                 )}
 

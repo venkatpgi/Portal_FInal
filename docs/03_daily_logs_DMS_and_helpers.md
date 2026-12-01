@@ -87,12 +87,18 @@ database row may show blank while the page shows a value.
 - **Helper 2** (`main._overlay_resp_cv_from_mml`, module `mml_resp_a_autofill.py`):
   - 5.2.A → support modes (union of the day), respiratory support = Yes,
     endotracheal intubation = Yes if any invasive mode (SIMV/AC/PSV/HFOV),
+    **No** when 5.2.A has modes but none are invasive (CPAP/HFNC/NC only);
     max FiO₂, max MAP / CPAP (both when both used),
     supplemental O₂ >21% = Yes when any 5.2.A or hourly max FiO₂ > 21%.
     **DMS wins** unless the field's "Not Recorded / Not Done" status is set.
   - 5.2.B → pH / PaO₂ / PaCO₂ low–high; 5.2.C → apnea / desaturation /
     severe desaturation totals.
-  - 5.1.C / 5.1.D / 5.2.D → the Yes/No presence fields.
+  - 5.1.C / 5.1.D / 5.2.D → the Yes/No presence fields (**No** and empty
+    lists when DMS rows are removed — same revert rule as respiratory).
+  - When DMS has **no** qualifying 5.2.A rows for the day, respiratory
+    support / modes / intubation / supplemental O₂ mirror **off**. When 5.2.B
+    or 5.2.C have no data, blood gas and episode totals mirror **cleared**
+    (unless Not Recorded / Not Done).
 - **Helper 5** (`main._overlay_helper5_from_mml`, module `mml_helper5_autofill.py`):
   - lowest glucose = min of readings **< 45 mg/dL**; highest = max of
     readings **> 125 mg/dL**; axillary temperature = min of readings

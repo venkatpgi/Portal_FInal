@@ -26,6 +26,8 @@ import { useRegisterActiveFormSession } from "./context/ActiveFormSessionContext
 import { normalizeHelperDob } from "./hooks/useHelperDobSyncDay1";
 import { resolveEffectiveGestation } from "./utils/gestation";
 import { mmlSyncAggregateFieldFromMml } from "./utils/mmlHelperSync";
+import { mmlRowInHelperWindow, mmlSheetDatesForHelperDay } from "./utils/mmlHelperWindow";
+import { normalizeYmd } from "./utils/mmlRespASync";
 import { rememberActiveDay, HELPER_SESSION_KEY_INFECT_GI_HEMA } from "./utils/helperSession";
 import { apiDetailMessage, expectedUpdatedAtConfig, isStaleWrite, STALE_WRITE_MESSAGE } from "./utils/staleWrite";
 import { BLANK_HELPER_DAY_CLIENT_MESSAGE, isBlankHelperDay, isBlankHelperDayRefusal } from "./utils/blankHelperDay";
@@ -82,14 +84,10 @@ function feedMl(v) {
 }
 
 /** Per-reading 5.4.A volumes for a Helper NICU calendar day (ml). */
-function parseGiAFeedVolumeValues(payload, recordDate = null) {
+function parseGiAFeedVolumeValues(payload, recordDate = null, ctx = {}) {
   if (!payload) return [];
-  const rowOnHelperDay = (row) => {
-    if (!recordDate) return true;
-    const d = row?.date;
-    if (d == null || d === "") return true;
-    return String(d).slice(0, 10) === recordDate;
-  };
+  const sheetDate = normalizeYmd(payload?.record_date) || normalizeYmd(recordDate);
+  const effectiveDate = normalizeYmd(recordDate) || sheetDate;
   const values = [];
   let entries = payload.entries_json;
   if (typeof entries === "string") {
@@ -98,7 +96,7 @@ function parseGiAFeedVolumeValues(payload, recordDate = null) {
   const giA = entries?.gi_a;
   if (Array.isArray(giA) && giA.length > 0) {
     for (const e of giA) {
-      if (!rowOnHelperDay(e)) continue;
+      if (!mmlRowInHelperWindow(e, effectiveDate, sheetDate, ctx)) continue;
       if (!mmlGiAEntryHasData(e)) continue;
       // New flowsheet shape (5.4.A redesign): each row is a discrete EF/NPO
       // reading, "status"/"volume_ml" replace the old single flat
@@ -127,14 +125,10 @@ function mergeGiAFeedValueLists(a, b) {
 /** Distinct milk types used across a day's EF readings (5.4.A flowsheet
  *  redesign) — legacy-shape entries have no milk_type field at all, so
  *  they simply never contribute here (nothing to backward-compat for). */
-function parseGiAMilkTypes(payload, recordDate = null) {
+function parseGiAMilkTypes(payload, recordDate = null, ctx = {}) {
   if (!payload) return [];
-  const rowOnHelperDay = (row) => {
-    if (!recordDate) return true;
-    const d = row?.date;
-    if (d == null || d === "") return true;
-    return String(d).slice(0, 10) === recordDate;
-  };
+  const sheetDate = normalizeYmd(payload?.record_date) || normalizeYmd(recordDate);
+  const effectiveDate = normalizeYmd(recordDate) || sheetDate;
   let entries = payload.entries_json;
   if (typeof entries === "string") {
     try { entries = JSON.parse(entries); } catch (_) { entries = null; }
@@ -143,7 +137,7 @@ function parseGiAMilkTypes(payload, recordDate = null) {
   if (!Array.isArray(giA)) return [];
   const seen = [];
   for (const e of giA) {
-    if (!rowOnHelperDay(e)) continue;
+    if (!mmlRowInHelperWindow(e, effectiveDate, sheetDate, ctx)) continue;
     if (e?.status !== "EF" || !e?.milk_type) continue;
     if (!seen.includes(e.milk_type)) seen.push(e.milk_type);
   }
@@ -156,18 +150,28 @@ function mergeGiAMilkTypeLists(a, b) {
   return out;
 }
 
-async function loadMmlGiAMilkTypesForHelperDay(enrollmentId, recordDate, bustCache = false) {
+async function loadMmlGiAMilkTypesForHelperDay(
+  enrollmentId,
+  recordDate,
+  { bustCache = false, mmlWinCtx = {} } = {},
+) {
   let merged = [];
+  const helperYmd = recordDate ? String(recordDate).slice(0, 10) : null;
   const ingest = (payload) => {
     if (!payload) return;
-    merged = mergeGiAMilkTypeLists(merged, parseGiAMilkTypes(payload, recordDate));
+    merged = mergeGiAMilkTypeLists(
+      merged,
+      parseGiAMilkTypes(payload, helperYmd, mmlWinCtx),
+    );
   };
-  try {
-    const res = await bustCache
-      ? await api.get(`/minimal-monitoring/${enrollmentId}/on/${recordDate}`)
-      : await getMmlSheet(`/minimal-monitoring/${enrollmentId}/on/${recordDate}`);
-    ingest(res?.data);
-  } catch (_) { /* optional */ }
+  for (const ymd of mmlSheetDatesForHelperDay(helperYmd)) {
+    try {
+      const res = await bustCache
+        ? await api.get(`/minimal-monitoring/${enrollmentId}/on/${ymd}`)
+        : await getMmlSheet(`/minimal-monitoring/${enrollmentId}/on/${ymd}`);
+      ingest(res?.data);
+    } catch (_) { /* optional */ }
+  }
   if (merged.length > 0 && !bustCache) return merged;
   try {
     const res = await bustCache
@@ -182,27 +186,34 @@ async function loadMmlGiAMilkTypesForHelperDay(enrollmentId, recordDate, bustCac
     const today = res?.data || {};
     if (today.record_date && today.record_date !== recordDate) ingest(today);
     else if (today.record_date && today.record_date === recordDate) {
-      merged = parseGiAMilkTypes(today, recordDate);
+      merged = parseGiAMilkTypes(today, helperYmd, mmlWinCtx);
     }
   } catch (_) { /* optional */ }
   return merged;
 }
 
-async function loadMmlGiAFeedValuesForHelperDay(enrollmentId, recordDate, bustCache = false) {
+async function loadMmlGiAFeedValuesForHelperDay(
+  enrollmentId,
+  recordDate,
+  { bustCache = false, mmlWinCtx = {} } = {},
+) {
   let merged = [];
+  const helperYmd = recordDate ? String(recordDate).slice(0, 10) : null;
   const ingest = (payload) => {
     if (!payload) return;
     merged = mergeGiAFeedValueLists(
       merged,
-      parseGiAFeedVolumeValues(payload, recordDate),
+      parseGiAFeedVolumeValues(payload, helperYmd, mmlWinCtx),
     );
   };
-  try {
-    const res = await bustCache
-      ? await api.get(`/minimal-monitoring/${enrollmentId}/on/${recordDate}`)
-      : await getMmlSheet(`/minimal-monitoring/${enrollmentId}/on/${recordDate}`);
-    ingest(res?.data);
-  } catch (_) { /* optional */ }
+  for (const ymd of mmlSheetDatesForHelperDay(helperYmd)) {
+    try {
+      const res = await bustCache
+        ? await api.get(`/minimal-monitoring/${enrollmentId}/on/${ymd}`)
+        : await getMmlSheet(`/minimal-monitoring/${enrollmentId}/on/${ymd}`);
+      ingest(res?.data);
+    } catch (_) { /* optional */ }
+  }
   if (merged.length > 0 && !bustCache) return merged;
   try {
     const res = await bustCache
@@ -217,7 +228,7 @@ async function loadMmlGiAFeedValuesForHelperDay(enrollmentId, recordDate, bustCa
     const today = res?.data || {};
     if (today.record_date && today.record_date !== recordDate) ingest(today);
     else if (today.record_date && today.record_date === recordDate) {
-      merged = parseGiAFeedVolumeValues(today, recordDate);
+      merged = parseGiAFeedVolumeValues(today, helperYmd, mmlWinCtx);
     }
   } catch (_) { /* optional */ }
   return merged;
@@ -235,13 +246,9 @@ function mmlSumCumulativeFeedVolume(data, recordDate = null) {
 }
 
 /** 5.6.A → Helper 3 #28–#30: any product logged that NICU day → Yes. */
-function parseHemeATransfusionFlags(payload, recordDate = null) {
-  const rowOnHelperDay = (row) => {
-    if (!recordDate) return true;
-    const d = row?.date;
-    if (d == null || d === "") return true;
-    return String(d).slice(0, 10) === recordDate;
-  };
+function parseHemeATransfusionFlags(payload, recordDate = null, ctx = {}) {
+  const sheetDate = normalizeYmd(payload?.record_date) || normalizeYmd(recordDate);
+  const effectiveDate = normalizeYmd(recordDate) || sheetDate;
   const parseProducts = (raw) => {
     if (Array.isArray(raw)) return raw.map(String);
     if (typeof raw === "string" && raw.trim()) {
@@ -263,7 +270,7 @@ function parseHemeATransfusionFlags(payload, recordDate = null) {
   const list = entries?.heme_a;
   if (Array.isArray(list) && list.length) {
     for (const row of list) {
-      if (!rowOnHelperDay(row)) continue;
+      if (!mmlRowInHelperWindow(row, effectiveDate, sheetDate, ctx)) continue;
       if (!mmlGiAEntryHasData(row)) continue;
       absorb(parseProducts(row?.transfusion_products));
     }
@@ -281,16 +288,26 @@ function mergeHemeTransfusionFlags(a, b) {
   };
 }
 
-async function loadMmlHemeTransfusionFlagsForHelperDay(enrollmentId, recordDate) {
+async function loadMmlHemeTransfusionFlagsForHelperDay(
+  enrollmentId,
+  recordDate,
+  { mmlWinCtx = {} } = {},
+) {
   let merged = { prbc: false, platelet: false, ffpCryo: false };
+  const helperYmd = recordDate ? String(recordDate).slice(0, 10) : null;
   const ingest = (payload) => {
     if (!payload) return;
-    merged = mergeHemeTransfusionFlags(merged, parseHemeATransfusionFlags(payload, recordDate));
+    merged = mergeHemeTransfusionFlags(
+      merged,
+      parseHemeATransfusionFlags(payload, helperYmd, mmlWinCtx),
+    );
   };
-  try {
-    const res = await getMmlSheet(`/minimal-monitoring/${enrollmentId}/on/${recordDate}`);
-    ingest(res?.data);
-  } catch (_) { /* optional */ }
+  for (const ymd of mmlSheetDatesForHelperDay(helperYmd)) {
+    try {
+      const res = await getMmlSheet(`/minimal-monitoring/${enrollmentId}/on/${ymd}`);
+      ingest(res?.data);
+    } catch (_) { /* optional */ }
+  }
   const hasAny = merged.prbc || merged.platelet || merged.ffpCryo;
   if (hasAny) return merged;
   try {
@@ -1093,6 +1110,11 @@ export default function InfectGIHemaLog() {
   const [dmsSaveTick, setDmsSaveTick] = useState(0);
   const noteDmsChange = () => { dmsChangedRef.current = true; setDmsSaveTick(n => n + 1); };
 
+  const mmlWindowCtx = useMemo(() => ({
+    dobYmd: (birthDate || day1Date) ? String(birthDate || day1Date).slice(0, 10) : null,   // real DOB; day1Date = first sheet
+    tobHm: birthTime ? String(birthTime).slice(0, 5) : null,
+  }), [birthDate, day1Date, birthTime]);
+
   const applyFeedVolumeFromMml = async (recordDate = activeDayDate, { bustCache = false } = {}) => {
     if (!enrollmentId || !recordDate) return;
     if (isFutureActiveDay) return;
@@ -1101,7 +1123,7 @@ export default function InfectGIHemaLog() {
       const entryValues = await loadMmlGiAFeedValuesForHelperDay(
         enrollmentId,
         recordDate,
-        bustCache,
+        { bustCache, mmlWinCtx: mmlWindowCtx },
       );
       if (activeDayDateRef.current !== recordDate) return;
       const vol = sumGiAFeedVolumeValues(entryValues);
@@ -1170,7 +1192,7 @@ export default function InfectGIHemaLog() {
       const types = await loadMmlGiAMilkTypesForHelperDay(
         enrollmentId,
         recordDate,
-        bustCache,
+        { bustCache, mmlWinCtx: mmlWindowCtx },
       );
       if (activeDayDateRef.current !== recordDate) return;
       if (!types.length) return;
@@ -1269,7 +1291,11 @@ export default function InfectGIHemaLog() {
     if (isFutureActiveDay) return;
     if (isSubmitted && !isOverrideActiveDay) return;
     try {
-      const flags = await loadMmlHemeTransfusionFlagsForHelperDay(enrollmentId, recordDate);
+      const flags = await loadMmlHemeTransfusionFlagsForHelperDay(
+        enrollmentId,
+        recordDate,
+        { mmlWinCtx: mmlWindowCtx },
+      );
       if (activeDayDateRef.current !== recordDate) return;
       const hema = hemaStateRef.current;
       const af = hemaTransfusionAutofilledRef.current;

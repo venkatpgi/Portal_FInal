@@ -3025,7 +3025,8 @@ fieldset {
     background: white !important;
   }
 
-  body * {
+  /* Scope to Form A only — global `body *` broke DMS table print and other pages. */
+  body:not(.mml-tv-printing) * {
     visibility: hidden;
   }
 
@@ -3078,10 +3079,10 @@ fieldset {
      toggle, that wiped out almost all the recorded answers on print,
      leaving mostly empty boxes. .yn-btn is excluded so answers still
      print; navigation/action buttons stay hidden.) */
-  button:not(.yn-btn),
-  .form-navigation,
-  .edit-icon,
-  .print-btn {
+  .screening-form button:not(.yn-btn),
+  .screening-form .form-navigation,
+  .screening-form .edit-icon,
+  .screening-form .print-btn {
     display: none !important;
   }
 

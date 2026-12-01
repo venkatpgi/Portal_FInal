@@ -1,4 +1,5 @@
 import { getMapCpapMode } from "./mapCpapMode";
+import { mmlRowInHelperWindow } from "./mmlHelperWindow";
 
 export function normalizeYmd(raw) {
   if (raw == null || raw === "") return null;
@@ -9,22 +10,6 @@ export function normalizeYmd(raw) {
     return `${dmy[3]}-${dmy[2].padStart(2, "0")}-${dmy[1].padStart(2, "0")}`;
   }
   return s.length >= 10 ? s.slice(0, 10) : s;
-}
-
-function sheetMatchesHelperDay(payload, recordDate) {
-  if (!recordDate || !payload?.record_date) return false;
-  return normalizeYmd(payload.record_date) === normalizeYmd(recordDate);
-}
-
-function rowOnHelperDay(row, recordDate, sheetDate, sheetIsHelperDay) {
-  if (sheetIsHelperDay) return true;
-  if (!recordDate) return true;
-  const raw = row?.date;
-  const ds = raw == null || raw === ""
-    ? normalizeYmd(sheetDate)
-    : normalizeYmd(raw);
-  if (!ds) return true;
-  return ds === normalizeYmd(recordDate);
 }
 
 function modesList(row) {
@@ -52,11 +37,38 @@ function pushNum(arr, raw) {
   if (Number.isFinite(n)) arr.push(n);
 }
 
-function appendFlatRespA(payload, rows, recordDate, sheetDate) {
+export function mmlJsonHasBlock(entries, blockKey) {
+  return Boolean(entries && Array.isArray(entries[blockKey]));
+}
+
+function respAJsonAuthoritative(entries) {
+  return respAHourlySheetHasEntries(entries) || mmlJsonHasBlock(entries, "resp_a");
+}
+
+function respAHourlySheetHasEntries(entries) {
+  const list = entries?.resp_a_hourly;
+  if (!Array.isArray(list)) return false;
+  for (const row of list) {
+    const hasModes = modesList(row).length > 0;
+    const hasNums =
+      row?.max_fio2 !== "" && row?.max_fio2 != null
+      || row?.max_map_cpap !== "" && row?.max_map_cpap != null
+      || row?.max_map_cpap_secondary !== "" && row?.max_map_cpap_secondary != null;
+    if (hasModes || hasNums) return true;
+  }
+  return false;
+}
+
+function appendFlatRespA(payload, rows, recordDate, sheetDate, ctx = {}) {
   if (!payload) return;
   const sheetYmd = normalizeYmd(sheetDate);
   const helperYmd = normalizeYmd(recordDate);
   if (helperYmd && sheetYmd && sheetYmd !== helperYmd) return;
+  let entries = payload?.entries_json;
+  if (typeof entries === "string") {
+    try { entries = JSON.parse(entries); } catch (_) { entries = null; }
+  }
+  if (respAJsonAuthoritative(entries)) return;
   const flatModes = modesList({ respiratory_modes: payload.respiratory_modes });
   const hasFlat =
     flatModes.length > 0
@@ -74,13 +86,12 @@ function appendFlatRespA(payload, rows, recordDate, sheetDate) {
 }
 
 /** All 5.2.A rows on the helper NICU calendar day (non-empty). */
-export function parseRespAEntries(payload, recordDate = null) {
+export function parseRespAEntries(payload, recordDate = null, ctx = {}) {
   const rows = [];
   const sheetDate = payload?.record_date
     ? normalizeYmd(payload.record_date)
     : normalizeYmd(recordDate);
   const effectiveDate = normalizeYmd(recordDate) || sheetDate;
-  const sheetIsHelperDay = sheetMatchesHelperDay(payload, effectiveDate);
 
   let entries = payload?.entries_json;
   if (typeof entries === "string") {
@@ -89,7 +100,7 @@ export function parseRespAEntries(payload, recordDate = null) {
   const list = entries?.resp_a;
   if (Array.isArray(list) && list.length) {
     for (const row of list) {
-      if (!rowOnHelperDay(row, effectiveDate, sheetDate, sheetIsHelperDay)) continue;
+      if (!mmlRowInHelperWindow(row, effectiveDate, sheetDate, ctx)) continue;
       const hasModes = modesList(row).length > 0;
       const hasNums =
         row?.max_fio2 !== "" && row?.max_fio2 != null
@@ -102,10 +113,10 @@ export function parseRespAEntries(payload, recordDate = null) {
 
   // Flat columns mirror first resp_a entry on save; also used when entries_json
   // exists but row dates failed to match the helper calendar day.
-  appendFlatRespA(payload, rows, effectiveDate, sheetDate);
+  appendFlatRespA(payload, rows, effectiveDate, sheetDate, ctx);
 
   if (rows.length === 0 && entries == null && payload) {
-    appendFlatRespA(payload, rows, null, sheetDate);
+    appendFlatRespA(payload, rows, null, sheetDate, ctx);
   }
 
   return rows;
@@ -246,7 +257,8 @@ function hhmmToMinutes(hhmm) {
  * papered over with an invented value (e.g. assumed room air).
  */
 /** Hourly 5.2.A max FiO₂ slots (`resp_a_hourly` flowsheet). */
-export function parseRespAHourlyEntries(payload, recordDate = null) {
+/** Hourly 5.2.A rows with mode / pressure for Helper 2 aggregate (not only FiO₂). */
+export function parseRespAHourlySupportRows(payload, recordDate = null, ctx = {}) {
   let entries = payload?.entries_json;
   if (typeof entries === "string") {
     try { entries = JSON.parse(entries); } catch (_) { entries = null; }
@@ -257,10 +269,34 @@ export function parseRespAHourlyEntries(payload, recordDate = null) {
     ? normalizeYmd(payload.record_date)
     : normalizeYmd(recordDate);
   const effectiveDate = normalizeYmd(recordDate) || sheetDate;
-  const sheetIsHelperDay = sheetMatchesHelperDay(payload, effectiveDate);
   const rows = [];
   for (const row of list) {
-    if (!rowOnHelperDay(row, effectiveDate, sheetDate, sheetIsHelperDay)) continue;
+    if (!mmlRowInHelperWindow(row, effectiveDate, sheetDate, ctx)) continue;
+    const hasModes = modesList(row).length > 0;
+    const hasNums =
+      row?.max_fio2 !== "" && row?.max_fio2 != null
+      || row?.max_map_cpap !== "" && row?.max_map_cpap != null
+      || row?.max_map_cpap_secondary !== "" && row?.max_map_cpap_secondary != null;
+    if (!hasModes && !hasNums) continue;
+    rows.push(row);
+  }
+  return rows;
+}
+
+export function parseRespAHourlyEntries(payload, recordDate = null, ctx = {}) {
+  let entries = payload?.entries_json;
+  if (typeof entries === "string") {
+    try { entries = JSON.parse(entries); } catch (_) { entries = null; }
+  }
+  const list = entries?.resp_a_hourly;
+  if (!Array.isArray(list)) return [];
+  const sheetDate = payload?.record_date
+    ? normalizeYmd(payload.record_date)
+    : normalizeYmd(recordDate);
+  const effectiveDate = normalizeYmd(recordDate) || sheetDate;
+  const rows = [];
+  for (const row of list) {
+    if (!mmlRowInHelperWindow(row, effectiveDate, sheetDate, ctx)) continue;
     if (row?.max_fio2 === "" || row?.max_fio2 == null) continue;
     if (!Number.isFinite(Number(row.max_fio2))) continue;
     const slot = row?.slot_time || row?.time || "";
@@ -323,10 +359,15 @@ export function buildFio2AucRowsFromRespA(respARows, { tagDms = false } = {}) {
 }
 
 /** Prefer hourly FiO₂ flowsheet when present; else legacy 5.2.A time ranges. */
-export function buildFio2AucRowsFromMmlPayload(payload, recordDate, { tagDms = false } = {}) {
-  const hourly = parseRespAHourlyEntries(payload, recordDate);
+export function buildFio2AucRowsFromMmlPayload(
+  payload,
+  recordDate,
+  { tagDms = false, dobYmd = null, tobHm = null } = {},
+) {
+  const ctx = { dobYmd, tobHm };
+  const hourly = parseRespAHourlyEntries(payload, recordDate, ctx);
   if (hourly.length) return buildFio2AucRowsFromRespAHourly(hourly, { tagDms });
-  return buildFio2AucRowsFromRespA(parseRespAEntries(payload, recordDate), { tagDms });
+  return buildFio2AucRowsFromRespA(parseRespAEntries(payload, recordDate, ctx), { tagDms });
 }
 
 /** DMS 5.1.C uses Epinephrine/Norepinephrine; Helper 2 pills use Adrenaline/Noradrenaline. */
@@ -342,7 +383,7 @@ function listFieldValues(row, listKey) {
 }
 
 /** Distinct values of a list-type DMS block for one helper calendar date. */
-export function parseMmlListField(payload, recordDate, blockKey, listKey, valueMap) {
+export function parseMmlListField(payload, recordDate, blockKey, listKey, valueMap, ctx = {}) {
   const seen = [];
   const push = (raw) => {
     const mapped = valueMap?.[raw] || raw;
@@ -352,7 +393,6 @@ export function parseMmlListField(payload, recordDate, blockKey, listKey, valueM
     ? normalizeYmd(payload.record_date)
     : normalizeYmd(recordDate);
   const effectiveDate = normalizeYmd(recordDate) || sheetDate;
-  const sheetIsHelperDay = sheetMatchesHelperDay(payload, effectiveDate);
 
   let entries = payload?.entries_json;
   if (typeof entries === "string") {
@@ -361,11 +401,11 @@ export function parseMmlListField(payload, recordDate, blockKey, listKey, valueM
   const list = entries?.[blockKey];
   if (Array.isArray(list) && list.length) {
     for (const row of list) {
-      if (!rowOnHelperDay(row, effectiveDate, sheetDate, sheetIsHelperDay)) continue;
+      if (!mmlRowInHelperWindow(row, effectiveDate, sheetDate, ctx)) continue;
       listFieldValues(row, listKey).forEach(push);
     }
   }
-  if (!seen.length && entries == null && payload) {
+  if (!seen.length && !mmlJsonHasBlock(entries, blockKey) && entries == null && payload) {
     listFieldValues(payload, listKey).forEach(push);
   }
   return { hasRows: seen.length > 0, values: seen };

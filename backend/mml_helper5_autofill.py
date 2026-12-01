@@ -92,7 +92,15 @@ def _load_entries(entries_json: Any) -> Dict[str, Any]:
         return {}
 
 
-def _block_values(mml_row: Any, block_key: str, entry_key: str, legacy_attr: str, helper_calendar_date: str) -> List[float]:
+def _block_values(
+    mml_row: Any,
+    block_key: str,
+    entry_key: str,
+    legacy_attr: str,
+    helper_calendar_date: str,
+    dob_ymd: Optional[str] = None,
+    tob_hm: Optional[str] = None,
+) -> List[float]:
     """Numeric readings from one MML day row's multi-entry block that
     belong to `helper_calendar_date` -- mirrors mml_resp_a_autofill's
     sheet_is_helper / per-entry date-matching so a "today" scratchpad row
@@ -109,7 +117,9 @@ def _block_values(mml_row: Any, block_key: str, entry_key: str, legacy_attr: str
         for entry in block:
             if not isinstance(entry, dict):
                 continue
-            if not entry_in_window(helper_calendar_date, entry, record_date):
+            if not entry_in_window(
+                helper_calendar_date, entry, record_date, dob_ymd, tob_hm
+            ):
                 continue
             val = _to_float(entry.get(entry_key))
             if val is not None:
@@ -123,7 +133,12 @@ def _block_values(mml_row: Any, block_key: str, entry_key: str, legacy_attr: str
     return values
 
 
-def compute_helper5_day_autofill(*mml_rows: Any, helper_calendar_date: str) -> Dict[str, Any]:
+def compute_helper5_day_autofill(
+    *mml_rows: Any,
+    helper_calendar_date: str,
+    dob_ymd: Optional[str] = None,
+    tob_hm: Optional[str] = None,
+) -> Dict[str, Any]:
     """Merge Minimal Monitoring's 5.3.A (glucose) and 5.1.A (temperature)
     readings dated for `helper_calendar_date` across one or more MML rows
     (the row saved under that exact date, plus -- same as the
@@ -141,14 +156,28 @@ def compute_helper5_day_autofill(*mml_rows: Any, helper_calendar_date: str) -> D
             if rid in seen_ids:
                 continue
             seen_ids.add(rid)
-        glucose_vals.extend(_block_values(row, "met_a", "glucose", "glucose", helper_calendar_date))
+        glucose_vals.extend(
+            _block_values(
+                row, "met_a", "glucose", "glucose", helper_calendar_date, dob_ymd, tob_hm
+            )
+        )
         # DMS stores this as `axillary_temp` (both the cv_a entries_json key and
         # the legacy flat column on MinimalMonitoringDayLog) -- Helper 5's own
         # field is separately named `axillary_temperature`, which is only the
         # OUTPUT key below / the overlay's write target, never the DMS source
         # key. Reading "axillary_temperature" here always missed (silent
         # None), so this overlay branch never actually fired.
-        temp_vals.extend(_block_values(row, "cv_a", "axillary_temp", "axillary_temp", helper_calendar_date))
+        temp_vals.extend(
+            _block_values(
+                row,
+                "cv_a",
+                "axillary_temp",
+                "axillary_temp",
+                helper_calendar_date,
+                dob_ymd,
+                tob_hm,
+            )
+        )
 
     result: Dict[str, Any] = {"has_data": bool(glucose_vals or temp_vals)}
 
@@ -181,7 +210,9 @@ def compute_helper5_day_autofill(*mml_rows: Any, helper_calendar_date: str) -> D
     for row in mml_rows:
         if row is None:
             continue
-        ph_rows.extend(parse_resp_b_ph_rows(row, helper_calendar_date))
+        ph_rows.extend(
+            parse_resp_b_ph_rows(row, helper_calendar_date, dob_ymd, tob_hm)
+        )
     if ph_rows:
         result["ph_readings"] = ph_rows
         result["has_data"] = True

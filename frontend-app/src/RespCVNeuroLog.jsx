@@ -37,7 +37,9 @@ import {
   mergeMmlRespHourlyFio2Vals,
   mmlSuppO2GreaterThan21,
   parseRespAHourlyEntries,
+  parseRespAHourlySupportRows,
   mergeMmlListFieldAutofill,
+  mmlJsonHasBlock,
   modesArraysEqual,
   normalizeHelperSupportModes,
   normalizeYmd,
@@ -47,6 +49,7 @@ import {
   respNumericLooksMmlSourced,
   VASOACTIVE_DRUG_NAME_ALIASES,
 } from "./utils/mmlRespASync";
+import { mmlRowInHelperWindow, mmlSheetDatesForHelperDay } from "./utils/mmlHelperWindow";
 import {
   ArrowLeft, ArrowRight, Save, ChevronDown,
   CheckCircle, AlertCircle, Clock, Check,
@@ -91,14 +94,10 @@ function mmlFluidBolusValuePresent(raw) {
   return /^\s*\d+(?:\.\d+)?/.test(String(raw));
 }
 
-function mmlHasFluidBolusForHelperDay(data, recordDate = null) {
+function mmlHasFluidBolusForHelperDay(data, recordDate = null, ctx = {}) {
   if (!data) return false;
-  const rowOnHelperDay = (row) => {
-    if (!recordDate) return true;
-    const d = row?.date;
-    if (d == null || d === "") return true;
-    return String(d).slice(0, 10) === recordDate;
-  };
+  const sheetDate = normalizeYmd(data.record_date) || normalizeYmd(recordDate);
+  const effectiveDate = normalizeYmd(recordDate) || sheetDate;
   let entries = data.entries_json;
   if (typeof entries === "string") {
     try { entries = JSON.parse(entries); } catch (_) { entries = null; }
@@ -106,7 +105,7 @@ function mmlHasFluidBolusForHelperDay(data, recordDate = null) {
   const cvB = entries?.cv_b;
   if (Array.isArray(cvB) && cvB.length) {
     for (const row of cvB) {
-      if (!rowOnHelperDay(row)) continue;
+      if (!mmlRowInHelperWindow(row, effectiveDate, sheetDate, ctx)) continue;
       if (!mmlEntryHasData(row)) continue;
       if (mmlFluidBolusValuePresent(row?.fluid_bolus_given)) return true;
     }
@@ -122,15 +121,18 @@ function mmlHasFluidBolus(data) {
   return mmlHasFluidBolusForHelperDay(data, null);
 }
 
-async function loadMmlFluidBolusForHelperDay(enrollmentId, recordDate) {
+async function loadMmlFluidBolusForHelperDay(enrollmentId, recordDate, ctx = {}) {
   let has = false;
   const ingest = (payload) => {
-    if (mmlHasFluidBolusForHelperDay(payload, recordDate)) has = true;
+    if (mmlHasFluidBolusForHelperDay(payload, recordDate, ctx)) has = true;
   };
-  try {
-    const res = await getMmlSheet(`/minimal-monitoring/${enrollmentId}/on/${recordDate}`);
-    ingest(res?.data);
-  } catch (_) { /* optional */ }
+  const helperYmd = recordDate ? String(recordDate).slice(0, 10) : null;
+  for (const ymd of mmlSheetDatesForHelperDay(helperYmd)) {
+    try {
+      const res = await getMmlSheet(`/minimal-monitoring/${enrollmentId}/on/${ymd}`);
+      ingest(res?.data);
+    } catch (_) { /* optional */ }
+  }
   if (has) return true;
   try {
     const res = await getMmlSheet(
@@ -147,7 +149,7 @@ async function loadMmlFluidBolusForHelperDay(enrollmentId, recordDate) {
 }
 
 /** DMS block 5.2.B (resp_b) → Helper 2 #8–#10 blood gas fields. */
-function parseRespBBloodGasReadings(payload, recordDate = null) {
+function parseRespBBloodGasReadings(payload, recordDate = null, ctx = {}) {
   const pushNum = (arr, raw) => {
     if (raw === null || raw === undefined || raw === "") return;
     const n = Number(raw);
@@ -156,20 +158,6 @@ function parseRespBBloodGasReadings(payload, recordDate = null) {
   };
   const sheetDate = normalizeYmd(payload?.record_date) || normalizeYmd(recordDate);
   const effectiveDate = normalizeYmd(recordDate) || sheetDate;
-  const sheetIsHelperDay = Boolean(
-    effectiveDate && payload?.record_date
-    && normalizeYmd(payload.record_date) === effectiveDate,
-  );
-  const rowOnHelperDay = (row) => {
-    if (sheetIsHelperDay) return true;
-    if (!effectiveDate) return true;
-    const raw = row?.date;
-    const ds = raw == null || raw === ""
-      ? sheetDate
-      : normalizeYmd(raw);
-    if (!ds) return true;
-    return ds === effectiveDate;
-  };
   const appendFlatRespB = () => {
     if (effectiveDate && sheetDate && sheetDate !== effectiveDate) return;
     pushNum(out.ph, payload?.ph);
@@ -184,14 +172,14 @@ function parseRespBBloodGasReadings(payload, recordDate = null) {
   const list = entries?.resp_b;
   if (Array.isArray(list) && list.length) {
     for (const row of list) {
-      if (!rowOnHelperDay(row)) continue;
+      if (!mmlRowInHelperWindow(row, effectiveDate, sheetDate, ctx)) continue;
       if (!mmlEntryHasData(row)) continue;
       pushNum(out.ph, row?.ph);
       pushNum(out.pao2, row?.pao2);
       pushNum(out.paco2, row?.paco2);
     }
   }
-  if (entries == null) {
+  if (!mmlJsonHasBlock(entries, "resp_b") && entries == null) {
     appendFlatRespB();
   }
   return out;
@@ -290,28 +278,26 @@ function mergeBloodGasReadingLists(a, b) {
 async function loadMmlBloodGasReadingsForHelperDay(
   enrollmentId,
   recordDate,
-  { bustCache = false } = {},
+  { bustCache = false, mmlWinCtx = {} } = {},
 ) {
   let merged = { ph: [], pao2: [], paco2: [] };
   const helperYmd = recordDate ? String(recordDate).slice(0, 10) : null;
   const ingest = (payload) => {
     if (!payload || !helperYmd) return;
-    const sheetYmd = payload.record_date
-      ? String(payload.record_date).slice(0, 10)
-      : null;
-    if (sheetYmd && sheetYmd !== helperYmd) return;
     merged = mergeBloodGasReadingLists(
       merged,
-      parseRespBBloodGasReadings(payload, helperYmd),
+      parseRespBBloodGasReadings(payload, helperYmd, mmlWinCtx),
     );
   };
   const cacheQ = bustCache ? `?_=${Date.now()}` : "";
-  try {
-    const res = await getMmlSheet(
-      `/minimal-monitoring/${enrollmentId}/on/${helperYmd}${cacheQ}`,
-    );
-    ingest(res?.data);
-  } catch (_) { /* optional */ }
+  for (const ymd of mmlSheetDatesForHelperDay(helperYmd)) {
+    try {
+      const res = await getMmlSheet(
+        `/minimal-monitoring/${enrollmentId}/on/${ymd}${cacheQ}`,
+      );
+      ingest(res?.data);
+    } catch (_) { /* optional */ }
+  }
   try {
     const res = await getMmlSheet(
       `/minimal-monitoring/${enrollmentId}/today${cacheQ ? `${cacheQ}&` : "?"}boundary_hour=${NICU_DAY_GRACE_HOUR}`,
@@ -350,7 +336,7 @@ async function loadMmlRespAPayloadsForHelperDay(enrollmentId, recordDate, { bust
     if (!seenKeys.add(key)) return;
     payloads.push(payload);
   };
-  const datesToFetch = new Set([helperYmd]);
+  const datesToFetch = new Set(mmlSheetDatesForHelperDay(helperYmd));
   const remembered = readRememberedMmlSheetDate(enrollmentId);
   if (remembered) datesToFetch.add(remembered);
   for (const ymd of datesToFetch) {
@@ -382,7 +368,11 @@ async function loadMmlRespAEntriesLegacy(enrollmentId, recordDate, { bustCache =
 }
 
 /** Daily 5.2.A union/maxima from saved entries_json (always re-fetches sheet). */
-async function loadMmlRespAAutofillForHelperDay(enrollmentId, recordDate, { bustCache = true } = {}) {
+async function loadMmlRespAAutofillForHelperDay(
+  enrollmentId,
+  recordDate,
+  { bustCache = true, mmlWinCtx = {} } = {},
+) {
   const empty = mapRespAComputedShape({
     hasRows: false,
     modesUnion: [],
@@ -400,8 +390,9 @@ async function loadMmlRespAAutofillForHelperDay(enrollmentId, recordDate, { bust
     const rows = [];
     const hourlyRows = [];
     for (const payload of payloads) {
-      rows.push(...parseRespAEntries(payload, helperYmd));
-      hourlyRows.push(...parseRespAHourlyEntries(payload, helperYmd));
+      rows.push(...parseRespAEntries(payload, helperYmd, mmlWinCtx));
+      rows.push(...parseRespAHourlySupportRows(payload, helperYmd, mmlWinCtx));
+      hourlyRows.push(...parseRespAHourlyEntries(payload, helperYmd, mmlWinCtx));
     }
     const computed = computeRespAAutofillFromMml(rows, mmlFmtAutofillNum);
     const hourlyFio2 = mergeMmlRespHourlyFio2Vals(hourlyRows);
@@ -444,28 +435,30 @@ async function loadMmlListFieldForHelperDay(
   recordDate,
   blockKey,
   listKey,
-  { bustCache = true, valueMap } = {},
+  { bustCache = true, valueMap, mmlWinCtx = {} } = {},
 ) {
   const empty = { hasRows: false, values: [] };
   if (!enrollmentId || !recordDate) return empty;
   const helperYmd = String(recordDate).slice(0, 10);
   const cacheQ = bustCache ? `?t=${Date.now()}` : "";
   const parts = [];
-  try {
-    const res = await getMmlSheet(`/minimal-monitoring/${enrollmentId}/on/${helperYmd}${cacheQ}`);
-    parts.push(parseMmlListField(res?.data, helperYmd, blockKey, listKey, valueMap));
-  } catch (_) { /* optional */ }
+  for (const ymd of mmlSheetDatesForHelperDay(helperYmd)) {
+    try {
+      const res = await getMmlSheet(`/minimal-monitoring/${enrollmentId}/on/${ymd}${cacheQ}`);
+      parts.push(parseMmlListField(res?.data, helperYmd, blockKey, listKey, valueMap, mmlWinCtx));
+    } catch (_) { /* optional */ }
+  }
   try {
     const res = await getMmlSheet(
       `/minimal-monitoring/${enrollmentId}/today${cacheQ ? `${cacheQ}&` : "?"}boundary_hour=${NICU_DAY_GRACE_HOUR}`,
     );
-    parts.push(parseMmlListField(res?.data, helperYmd, blockKey, listKey, valueMap));
+    parts.push(parseMmlListField(res?.data, helperYmd, blockKey, listKey, valueMap, mmlWinCtx));
   } catch (_) { /* optional */ }
   return mergeMmlListFieldAutofill(parts);
 }
 
 /** DMS block 5.2.C (resp_c) → Helper 2 #13–#15 daily episode totals. */
-function parseRespCEpisodeReadings(payload, recordDate = null) {
+function parseRespCEpisodeReadings(payload, recordDate = null, ctx = {}) {
   const pushInt = (arr, raw) => {
     if (raw === null || raw === undefined || raw === "") return;
     const n = Number(raw);
@@ -473,20 +466,6 @@ function parseRespCEpisodeReadings(payload, recordDate = null) {
   };
   const sheetDate = normalizeYmd(payload?.record_date) || normalizeYmd(recordDate);
   const effectiveDate = normalizeYmd(recordDate) || sheetDate;
-  const sheetIsHelperDay = Boolean(
-    effectiveDate && payload?.record_date
-    && normalizeYmd(payload.record_date) === effectiveDate,
-  );
-  const rowOnHelperDay = (row) => {
-    if (sheetIsHelperDay) return true;
-    if (!effectiveDate) return true;
-    const raw = row?.date;
-    const ds = raw == null || raw === ""
-      ? sheetDate
-      : normalizeYmd(raw);
-    if (!ds) return true;
-    return ds === effectiveDate;
-  };
   const appendFlatRespC = () => {
     if (effectiveDate && sheetDate && sheetDate !== effectiveDate) return;
     pushInt(out.apnea, payload?.apnea_episodes);
@@ -501,7 +480,7 @@ function parseRespCEpisodeReadings(payload, recordDate = null) {
   const list = entries?.resp_c;
   if (Array.isArray(list) && list.length) {
     for (const row of list) {
-      if (!rowOnHelperDay(row)) continue;
+      if (!mmlRowInHelperWindow(row, effectiveDate, sheetDate, ctx)) continue;
       if (!mmlEntryHasData(row)) continue;
       pushInt(out.apnea, row?.apnea_episodes);
       pushInt(out.desaturation, row?.desaturation_episodes);
@@ -512,9 +491,7 @@ function parseRespCEpisodeReadings(payload, recordDate = null) {
     out.apnea.length > 0
     || out.desaturation.length > 0
     || out.severeDesat.length > 0;
-  // Dual-write: denormalized columns stay filled when entries_json only has
-  // blank resp_c drafts — do not require entries_json to be absent.
-  if (entries == null || !collectedFromJson) {
+  if (!mmlJsonHasBlock(entries, "resp_c") && (entries == null || !collectedFromJson)) {
     appendFlatRespC();
   }
   return out;
@@ -531,7 +508,7 @@ function mergeEpisodeReadingLists(a, b) {
 async function loadMmlEpisodeReadingsForHelperDay(
   enrollmentId,
   recordDate,
-  { bustCache = false } = {},
+  { bustCache = false, mmlWinCtx = {} } = {},
 ) {
   let merged = { apnea: [], desaturation: [], severeDesat: [] };
   const helperYmd = recordDate ? String(recordDate).slice(0, 10) : null;
@@ -541,22 +518,23 @@ async function loadMmlEpisodeReadingsForHelperDay(
     const sheetYmd = payload.record_date
       ? String(payload.record_date).slice(0, 10)
       : null;
-    if (sheetYmd && sheetYmd !== helperYmd) return;
-    const dedupeKey = sheetYmd || helperYmd;
+    const dedupeKey = sheetYmd || `_noid_${ingestedSheets.size}`;
     if (ingestedSheets.has(dedupeKey)) return;
     ingestedSheets.add(dedupeKey);
     merged = mergeEpisodeReadingLists(
       merged,
-      parseRespCEpisodeReadings(payload, helperYmd),
+      parseRespCEpisodeReadings(payload, helperYmd, mmlWinCtx),
     );
   };
   const cacheQ = bustCache ? `?_=${Date.now()}` : "";
-  try {
-    const res = await getMmlSheet(
-      `/minimal-monitoring/${enrollmentId}/on/${helperYmd}${cacheQ}`,
-    );
-    ingest(res?.data);
-  } catch (_) { /* optional */ }
+  for (const ymd of mmlSheetDatesForHelperDay(helperYmd)) {
+    try {
+      const res = await getMmlSheet(
+        `/minimal-monitoring/${enrollmentId}/on/${ymd}${cacheQ}`,
+      );
+      ingest(res?.data);
+    } catch (_) { /* optional */ }
+  }
   try {
     const res = await getMmlSheet(
       `/minimal-monitoring/${enrollmentId}/today${cacheQ ? `${cacheQ}&` : "?"}boundary_hour=${NICU_DAY_GRACE_HOUR}`,
@@ -1249,7 +1227,15 @@ export default function RespCVNeuroLog() {
     const allowSync = options.mmlSyncAllowed ?? mmlSyncAllowedRef.current;
     if (!allowSync) return;
     try {
-      const mmlHasBolus = await loadMmlFluidBolusForHelperDay(enrollmentId, recordDate);
+      const mmlWinCtx = {
+        dobYmd: (birthDate || day1Date) ? String(birthDate || day1Date).slice(0, 10) : null,   // real DOB; day1Date = first sheet
+        tobHm: birthTime ? String(birthTime).slice(0, 5) : null,
+      };
+      const mmlHasBolus = await loadMmlFluidBolusForHelperDay(
+        enrollmentId,
+        recordDate,
+        mmlWinCtx,
+      );
 
       const cv = cvStateRef.current;
       const bolusSync = mmlSyncTransfusionYnFromMml(
@@ -1274,14 +1260,14 @@ export default function RespCVNeuroLog() {
       const af = bloodGasAutofilledRef.current;
       const bustCache = options.forceMmlRespRefresh !== false;
       const [readings, episodeReadings, respComputed, vasoMml, pdaMml, steroidMml] = await Promise.all([
-        loadMmlBloodGasReadingsForHelperDay(enrollmentId, recordDate, { bustCache }),
-        loadMmlEpisodeReadingsForHelperDay(enrollmentId, recordDate, { bustCache }),
-        loadMmlRespAAutofillForHelperDay(enrollmentId, recordDate, { bustCache }),
+        loadMmlBloodGasReadingsForHelperDay(enrollmentId, recordDate, { bustCache, mmlWinCtx }),
+        loadMmlEpisodeReadingsForHelperDay(enrollmentId, recordDate, { bustCache, mmlWinCtx }),
+        loadMmlRespAAutofillForHelperDay(enrollmentId, recordDate, { bustCache, mmlWinCtx }),
         loadMmlListFieldForHelperDay(enrollmentId, recordDate, "cv_c", "vasoactive_drugs", {
-          bustCache, valueMap: VASOACTIVE_DRUG_NAME_ALIASES,
+          bustCache, valueMap: VASOACTIVE_DRUG_NAME_ALIASES, mmlWinCtx,
         }),
-        loadMmlListFieldForHelperDay(enrollmentId, recordDate, "cv_d", "pda_agent", { bustCache }),
-        loadMmlListFieldForHelperDay(enrollmentId, recordDate, "resp_d", "postnatal_steroids", { bustCache }),
+        loadMmlListFieldForHelperDay(enrollmentId, recordDate, "cv_d", "pda_agent", { bustCache, mmlWinCtx }),
+        loadMmlListFieldForHelperDay(enrollmentId, recordDate, "resp_d", "postnatal_steroids", { bustCache, mmlWinCtx }),
       ]);
       const computed = computeBloodGasAutofillFromMml(readings);
       const episodeComputed = computeEpisodeAutofillFromMml(episodeReadings);
@@ -1325,8 +1311,8 @@ export default function RespCVNeuroLog() {
       };
 
       // Helper 2 #8–#10: DMS 5.2.B daily min/ranges always win (unless Not Done).
+      const normBg = (v) => (v == null ? "" : String(v).trim());
       if (mmlRespBHasBloodGasRows(readings)) {
-        const normBg = (v) => (v == null ? "" : String(v).trim());
         if (
           !bg.lowestPhNotDone
           && computed.lowest_ph != null
@@ -1383,6 +1369,66 @@ export default function RespCVNeuroLog() {
             afNext.paco2 = true;
           }
         }
+      } else {
+        runAggregateSync({
+          current: bg.lowestPh,
+          blockedByNotDone: bg.lowestPhNotDone,
+          wasAutofilled: af.ph,
+          stillMatchesLastAuto:
+            normBg(bg.lowestPh) === normBg(lastMmlAutoComputedRef.current.lowest_ph),
+          mmlValue: "",
+          onApply: (v) => setLowestPh(v),
+          lastKey: "lowest_ph",
+          flagKey: "ph",
+        });
+        if (!bg.pao2NotDone) {
+          runAggregateSync({
+            current: bg.pao2Low,
+            blockedByNotDone: false,
+            wasAutofilled: af.pao2,
+            stillMatchesLastAuto:
+              normBg(bg.pao2Low) === normBg(lastMmlAutoComputedRef.current.pao2_low),
+            mmlValue: "",
+            onApply: (v) => setPao2Low(v),
+            lastKey: "pao2_low",
+            flagKey: "pao2",
+          });
+          runAggregateSync({
+            current: bg.pao2High,
+            blockedByNotDone: false,
+            wasAutofilled: af.pao2,
+            stillMatchesLastAuto:
+              normBg(bg.pao2High) === normBg(lastMmlAutoComputedRef.current.pao2_high),
+            mmlValue: "",
+            onApply: (v) => setPao2High(v),
+            lastKey: "pao2_high",
+            flagKey: "pao2",
+          });
+        }
+        if (!bg.paco2NotDone) {
+          runAggregateSync({
+            current: bg.paco2Low,
+            blockedByNotDone: false,
+            wasAutofilled: af.paco2,
+            stillMatchesLastAuto:
+              normBg(bg.paco2Low) === normBg(lastMmlAutoComputedRef.current.paco2_low),
+            mmlValue: "",
+            onApply: (v) => setPaco2Low(v),
+            lastKey: "paco2_low",
+            flagKey: "paco2",
+          });
+          runAggregateSync({
+            current: bg.paco2High,
+            blockedByNotDone: false,
+            wasAutofilled: af.paco2,
+            stillMatchesLastAuto:
+              normBg(bg.paco2High) === normBg(lastMmlAutoComputedRef.current.paco2_high),
+            mmlValue: "",
+            onApply: (v) => setPaco2High(v),
+            lastKey: "paco2_high",
+            flagKey: "paco2",
+          });
+        }
       }
 
       const hasEpisodeRows =
@@ -1438,6 +1484,48 @@ export default function RespCVNeuroLog() {
         } else if (episodeCountIsReal("severe_desaturation_count")) {
           afNext.severeDesat = true;
         }
+      } else {
+        const normEp = (v) => (v == null ? "" : String(v).trim());
+        if (!bg.apneaCountNotDone && af.apnea) {
+          runAggregateSync({
+            current: bg.apneaCount,
+            blockedByNotDone: false,
+            wasAutofilled: af.apnea,
+            stillMatchesLastAuto:
+              normEp(bg.apneaCount) === normEp(lastMmlAutoComputedRef.current.apnea_count),
+            mmlValue: "",
+            onApply: (v) => setApneaCount(v),
+            lastKey: "apnea_count",
+            flagKey: "apnea",
+          });
+        }
+        if (!bg.desatCountNotDone && af.desat) {
+          runAggregateSync({
+            current: bg.desatCount,
+            blockedByNotDone: false,
+            wasAutofilled: af.desat,
+            stillMatchesLastAuto:
+              normEp(bg.desatCount) === normEp(lastMmlAutoComputedRef.current.desaturation_count),
+            mmlValue: "",
+            onApply: (v) => setDesatCount(v),
+            lastKey: "desaturation_count",
+            flagKey: "desat",
+          });
+        }
+        if (!bg.severeDesatCountNotDone && af.severeDesat) {
+          runAggregateSync({
+            current: bg.severeDesatCount,
+            blockedByNotDone: false,
+            wasAutofilled: af.severeDesat,
+            stillMatchesLastAuto:
+              normEp(bg.severeDesatCount)
+              === normEp(lastMmlAutoComputedRef.current.severe_desaturation_count),
+            mmlValue: "",
+            onApply: (v) => setSevereDesatCount(v),
+            lastKey: "severe_desaturation_count",
+            flagKey: "severeDesat",
+          });
+        }
       }
 
       // Helper 2 #3–#5: DMS 5.2.A daily union/max always wins (unless Not Done).
@@ -1455,8 +1543,12 @@ export default function RespCVNeuroLog() {
           setRespiratorySupport(true);
           anyBgChanged = true;
         }
-        if (union.some((m) => INVASIVE_MODES.includes(m)) && resp.endotrachealIntubation !== true) {
+        const hasInvasive = union.some((m) => INVASIVE_MODES.includes(m));
+        if (hasInvasive && resp.endotrachealIntubation !== true) {
           setEndotrachealIntubation(true);
+          anyBgChanged = true;
+        } else if (union.length > 0 && !hasInvasive && resp.endotrachealIntubation !== false) {
+          setEndotrachealIntubation(false);
           anyBgChanged = true;
         }
         if (
@@ -1514,11 +1606,26 @@ export default function RespCVNeuroLog() {
         if (respComputed.suggestSuppO2 && respEventsRef.current.supp_o2 !== true) {
           setResp("supp_o2", true);
           anyBgChanged = true;
+        } else if (!respComputed.suggestSuppO2 && respEventsRef.current.supp_o2 === true) {
+          setResp("supp_o2", false);
+          anyBgChanged = true;
         }
       } else if (resp.supportModes.length > 0 && (af.supportModes || af.maxFio2)) {
         setSupportModes([]);
         afNext.supportModes = false;
         anyBgChanged = true;
+        if (resp.respiratorySupport === true) {
+          setRespiratorySupport(false);
+          anyBgChanged = true;
+        }
+        if (resp.endotrachealIntubation === true) {
+          setEndotrachealIntubation(false);
+          anyBgChanged = true;
+        }
+        if (respEventsRef.current.supp_o2 === true) {
+          setResp("supp_o2", false);
+          anyBgChanged = true;
+        }
       }
 
       if (vasoMml.hasRows) {
@@ -1534,13 +1641,27 @@ export default function RespCVNeuroLog() {
           setVasoactiveDrugs(mergedDrugs);
           anyBgChanged = true;
         }
-      }
-      if (pdaMml.hasRows && cv.pda_medical_rx !== true) {
-        setCvData((p) => ({ ...p, pda_medical_rx: true }));
+      } else if (cv.vasoactive_support === true) {
+        setCvData((p) => ({ ...p, vasoactive_support: false }));
+        setVasoactiveDrugs([]);
         anyBgChanged = true;
       }
-      if (steroidMml.hasRows && respEventsRef.current.postnatal_steroids !== true) {
-        setRespEvents((p) => ({ ...p, postnatal_steroids: true }));
+      if (pdaMml.hasRows) {
+        if (cv.pda_medical_rx !== true) {
+          setCvData((p) => ({ ...p, pda_medical_rx: true }));
+          anyBgChanged = true;
+        }
+      } else if (cv.pda_medical_rx === true) {
+        setCvData((p) => ({ ...p, pda_medical_rx: false }));
+        anyBgChanged = true;
+      }
+      if (steroidMml.hasRows) {
+        if (respEventsRef.current.postnatal_steroids !== true) {
+          setRespEvents((p) => ({ ...p, postnatal_steroids: true }));
+          anyBgChanged = true;
+        }
+      } else if (respEventsRef.current.postnatal_steroids === true) {
+        setRespEvents((p) => ({ ...p, postnatal_steroids: false }));
         anyBgChanged = true;
       }
 

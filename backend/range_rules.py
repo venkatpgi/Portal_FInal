@@ -66,7 +66,7 @@ RULES: tuple[Rule, ...] = (
     R("mother_age", "Form C", "Mother's age", "years", "maternal_details", "mother_age", 16, 45, 12, 60),
     # Form D
     R("d_fio2", "Form D", "FiO2", "%", "postnatal_day1", "fio2_percent", None, None, 21, 100),
-    R("d_max_fio2_1hr", "Form D", "Max FiO2 in first hour", "%", "postnatal_day1", "max_fio2_1hr", None, None, 21, 100),
+    R("d_max_fio2_1hr", "Form D", "Max FiO2 in first hour after birth", "%", "postnatal_day1", "max_fio2_1hr", None, None, 21, 100),
     R("d_cpap", "Form D", "CPAP pressure", "cmH2O", "postnatal_day1", "cpap_cm", 4, 10, 0, 15),
     R("d_surfactant", "Form D", "Surfactant dose", "mg/kg", "postnatal_day1", "surfactant_dose", 100, 200, 50, 300),
     R("d_caffeine_load", "Form D", "Caffeine loading dose", "mg/kg", "postnatal_day1", "caffeine_loading_abs",

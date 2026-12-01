@@ -1,5 +1,4 @@
 """DMS NICU sheet window: 08:00 on anchor date → 08:00 next calendar day (local).
-The first sheet starts at birth; see sheet_day.py for which date it carries.
 
 record_date on each row is the anchor (same calendar date as Helper NICU day).
 """
@@ -58,16 +57,18 @@ def next_ymd(ymd: str) -> Optional[str]:
     return (date.fromisoformat(y) + timedelta(days=1)).isoformat()
 
 
+def _eight_on(ymd: str) -> Optional[datetime]:
+    return combine_local(ymd, f"{DMS_DAY_START_HOUR:02d}:00")
+
+
 def window_start(anchor_ymd: str, dob_ymd: Optional[str] = None, tob_hm: Optional[str] = None) -> Optional[datetime]:
+    """PI 2026-11-30: a sheet runs 08:00 on its date -> 08:00 next day, named by
+    the date it starts. The FIRST sheet starts at birth; for a birth before
+    08:00 it is the night sheet dated the day before (sheet_day.py, option B)."""
     anchor = _norm_ymd(anchor_ymd)
     if not anchor:
         return None
-    start = combine_local(anchor, f"{DMS_DAY_START_HOUR:02d}:00")
-    if not start:
-        return None
-    # The first sheet starts at birth (PI 2026-11-30, option B): born before
-    # 08:00 -> the night sheet dated the day before birth (sheet_day.py).
-    dob = _norm_ymd(dob_ymd)
+    dob = _norm_ymd(dob_ymd) if dob_ymd else None
     if dob and tob_hm:
         from sheet_day import first_sheet_date
         try:
@@ -77,15 +78,16 @@ def window_start(anchor_ymd: str, dob_ymd: Optional[str] = None, tob_hm: Optiona
         if first and anchor == first.isoformat():
             bt = combine_local(dob, tob_hm)
             if bt:
-                start = bt
-    return start
+                return bt
+    return _eight_on(anchor)
 
 
-def window_end(anchor_ymd: str) -> Optional[datetime]:
-    nxt = next_ymd(anchor_ymd)
-    if not nxt:
+def window_end(anchor_ymd: str, dob_ymd: Optional[str] = None, tob_hm: Optional[str] = None) -> Optional[datetime]:
+    anchor = _norm_ymd(anchor_ymd)
+    if not anchor:
         return None
-    return combine_local(nxt, f"{DMS_DAY_START_HOUR:02d}:00")
+    nxt = next_ymd(anchor)
+    return _eight_on(nxt) if nxt else None
 
 
 def entry_datetime(entry: dict, stored_record_date: Optional[str]) -> Optional[datetime]:
@@ -112,7 +114,7 @@ def entry_in_window(
     if not anchor:
         return False
     start = window_start(anchor, dob_ymd, tob_hm)
-    end = window_end(anchor)
+    end = window_end(anchor, dob_ymd, tob_hm)
     if not start or not end:
         return stored == anchor
 
