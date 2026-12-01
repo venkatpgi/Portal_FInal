@@ -1,6 +1,7 @@
 """DMS 5.2.A → Helper 2 respiratory autofill."""
 from mml_resp_a_autofill import (
     autofill_from_mml_rows,
+    collect_pda_medical_from_mml_logs,
     compute_resp_a_autofill,
     overlay_resp_cv_day_from_autofill,
     parse_resp_a_entries,
@@ -164,3 +165,22 @@ def test_overlay_clears_presence_when_mml_empty():
     )
     assert record.vasoactive_support is False
     assert record.vasoactive_drugs == ""
+
+
+def test_collect_pda_medical_from_mml_cv_d():
+    import json
+
+    row = _Row(
+        record_date="2026-11-01",
+        entries_json=json.dumps({
+            "cv_d": [
+                {"pda_agent": ["Ibu"], "pda_dose": "5"},
+                {"pda_agent": ["Indo"], "pda_dose": "2.5"},
+            ],
+        }),
+    )
+    out = collect_pda_medical_from_mml_logs([row])
+    assert out["any"] is True
+    assert out["agents"] == {"Ibu", "Indo"}
+    assert out["cumulative_dose"] == 7.5
+    assert out["courses"] == "2"

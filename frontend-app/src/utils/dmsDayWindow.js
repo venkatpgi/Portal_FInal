@@ -1,5 +1,11 @@
 /** DMS sheet window: 08:00 on anchor YYYY-MM-DD → 08:00 next calendar day. */
-import { formatTimeAmPm, NICU_DAY_GRACE_HOUR, parseDateOnly, toDateOnlyValue } from "./datetime";
+import {
+  formatTimeAmPm,
+  NICU_DAY_GRACE_HOUR,
+  normalizeClockTimeHm,
+  parseDateOnly,
+  toDateOnlyValue,
+} from "./datetime";
 
 export const DMS_DAY_START_HOUR = NICU_DAY_GRACE_HOUR;
 
@@ -41,11 +47,15 @@ const eightOnYmd = (ymd) =>
 
 export function dmsWindowStart(anchorYmd, dobYmd, tobHm) {
   if (!anchorYmd) return null;
-  const dob = dobYmd ? String(dobYmd).slice(0, 10) : null;
-  if (dob && anchorYmd === dob) {
+  const anchor = toDateOnlyValue(parseDateOnly(anchorYmd)) || String(anchorYmd).slice(0, 10);
+  const dob = dobYmd
+    ? (toDateOnlyValue(parseDateOnly(dobYmd)) || String(dobYmd).slice(0, 10))
+    : null;
+  const tobHmNorm = normalizeClockTimeHm(tobHm);
+  if (dob && anchor === dob) {
     const eight = eightOnYmd(anchorYmd);
-    if (tobHm) {
-      const bt = combineDateAndHm(anchorYmd, tobHm);
+    if (tobHmNorm) {
+      const bt = combineDateAndHm(anchorYmd, tobHmNorm);
       if (bt) return bt;
     }
     return eight;
@@ -56,11 +66,15 @@ export function dmsWindowStart(anchorYmd, dobYmd, tobHm) {
 
 export function dmsWindowEnd(anchorYmd, dobYmd = null, tobHm = null) {
   if (!anchorYmd) return null;
-  const dob = dobYmd ? String(dobYmd).slice(0, 10) : null;
-  if (dob && anchorYmd === dob) {
+  const anchor = toDateOnlyValue(parseDateOnly(anchorYmd)) || String(anchorYmd).slice(0, 10);
+  const dob = dobYmd
+    ? (toDateOnlyValue(parseDateOnly(dobYmd)) || String(dobYmd).slice(0, 10))
+    : null;
+  const tobHmNorm = normalizeClockTimeHm(tobHm);
+  if (dob && anchor === dob) {
     const eight = eightOnYmd(anchorYmd);
-    if (tobHm) {
-      const bt = combineDateAndHm(anchorYmd, tobHm);
+    if (tobHmNorm) {
+      const bt = combineDateAndHm(anchorYmd, tobHmNorm);
       if (bt && eight && bt >= eight) {
         const nxt = addDaysYmd(anchorYmd, 1);
         return nxt ? eightOnYmd(nxt) : null;
@@ -173,23 +187,30 @@ export function minutesFromWindowStart(anchorYmd, entryYmd, hm, dobYmd = null, t
  */
 export function flowsheetSlotIsBeforeBirth(anchorYmd, slotHm, minTimeHm, dobYmd = null, tobHm = null) {
   if (!anchorYmd || !slotHm) return false;
-  const dob = dobYmd ? String(dobYmd).slice(0, 10) : null;
-  const tob = tobHm ? String(tobHm).trim().match(/^(\d{1,2}):(\d{2})/) : null;
-  const tobHmNorm = tob ? `${String(tob[1]).padStart(2, "0")}:${tob[2]}` : null;
+  const anchor = toDateOnlyValue(parseDateOnly(anchorYmd)) || String(anchorYmd).slice(0, 10);
+  const dob = dobYmd
+    ? (toDateOnlyValue(parseDateOnly(dobYmd)) || String(dobYmd).slice(0, 10))
+    : null;
+  const tobHmNorm = normalizeClockTimeHm(tobHm) || null;
   const slotT = parseHm(slotHm);
   const tobT = tobHmNorm ? parseHm(tobHmNorm) : null;
-  if (dob && anchorYmd === dob && tobT && slotT && slotT.h < DMS_DAY_START_HOUR) {
+  const minT = minTimeHm ? parseHm(minTimeHm) : null;
+  // Birth-day sheet: pre-08:00 slots before earliest allowed stamp (TOB) are before birth.
+  if (minT && minT.h < DMS_DAY_START_HOUR && slotT && slotT.h < DMS_DAY_START_HOUR) {
+    if (slotT.minutes < minT.minutes) return true;
+  }
+  if (dob && anchor === dob && tobT && slotT && slotT.h < DMS_DAY_START_HOUR) {
     if (slotT.minutes < tobT.minutes) return true;
   }
   if (minTimeHm) {
     const slotYmd = dmsSlotCalendarDate(anchorYmd, slotHm);
     const slotPos = minutesFromWindowStart(anchorYmd, slotYmd, slotHm, dobYmd, tobHm);
-    const minYmd = dob && anchorYmd === dob ? dob : anchorYmd;
+    const minYmd = dob && anchor === dob ? dob : anchor;
     const minPos = minutesFromWindowStart(anchorYmd, minYmd, minTimeHm, dobYmd, tobHm);
     if (slotPos != null && minPos != null) return slotPos < minPos;
     const slotMin = slotT?.minutes;
-    const minMin = parseHm(minTimeHm)?.minutes;
-    if (slotMin != null && minMin != null && dob && anchorYmd === dob
+    const minMin = minT?.minutes ?? parseHm(minTimeHm)?.minutes;
+    if (slotMin != null && minMin != null && dob && anchor === dob
         && slotYmd === dob && slotMin < minMin) {
       return true;
     }

@@ -30,7 +30,7 @@ helpers (and, separately, Form H — chapter 04).
 | 5.1.B Temperature | skin/axillary temp (same cadence / ranges / before-birth as 5.1.A; still `cv_a.axillary_temp`) | Helper 5 temperature (#15) |
 | 5.1.C Fluid bolus | volume (`cv_b`) | Helper 2 fluid bolus given; Form H fluid bolus count |
 | 5.1.D Vasoactive drugs | agent, dose (`cv_c`) | Helper 2 vasoactive support + drug names (Epinephrine→Adrenaline, Norepinephrine→Noradrenaline, `VASOACTIVE_DRUG_NAME_ALIASES`) |
-| 5.1.E PDA medical Rx | agent, dose (`cv_d`) | Helper 2 PDA medical Rx |
+| 5.1.E PDA medical Rx | agent, dose (`cv_d`) | Helper 2 PDA medical Rx; Form H HS-PDA Yes, medical Rx, agents, courses, cumulative dose |
 | 5.2.A Respiratory support | time range, modes, max MAP/CPAP, max FiO₂ | Helper 2 #1–5 |
 | 5.2.A Hourly max FiO₂ | 1-hour flowsheet (`resp_a_hourly`: slot + max FiO₂) | **Helper 3 FiO₂ AUC** write-through on DMS save + manual prefill (prefers hourly over time-range 5.2.A) |
 | 5.2.B Blood gas | pH, PaO₂, PaCO₂ | Helper 2 #8–10 (day's range); **pH → Helper 5 #6** (ph_readings + metabolic acidosis) |

@@ -940,3 +940,109 @@ def overlay_boolean_presence_from_mml(
     if list_field is not None:
         values = autofill.get("values") or []
         setattr(record, list_field, ", ".join(values) if values else "")
+
+
+def _normalize_pda_agent_token(raw: Any) -> Optional[str]:
+    if raw is None:
+        return None
+    s = str(raw).strip()
+    if not s:
+        return None
+    low = s.lower()
+    if low in ("indo", "indomethacin"):
+        return "Indo"
+    if low in ("ibu", "ibuprofen"):
+        return "Ibu"
+    if low in ("pcm", "paracetamol", "acetaminophen"):
+        return "PCM"
+    if s in ("Indo", "Ibu", "PCM"):
+        return s
+    return None
+
+
+def _parse_pda_dose_mg_kg(raw: Any) -> Optional[float]:
+    if raw is None or raw == "":
+        return None
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        m = re.match(r"^\s*(\d+(?:\.\d+)?)", str(raw))
+        return float(m.group(1)) if m else None
+
+
+def _pda_agents_from_field(vals: Any, agents: set[str]) -> bool:
+    found = False
+    if isinstance(vals, list):
+        for v in vals:
+            a = _normalize_pda_agent_token(v)
+            if a:
+                agents.add(a)
+                found = True
+    elif isinstance(vals, str) and vals.strip():
+        for part in vals.split(","):
+            a = _normalize_pda_agent_token(part)
+            if a:
+                agents.add(a)
+                found = True
+    return found
+
+
+def collect_pda_medical_from_mml_logs(mml_logs) -> Dict[str, Any]:
+    """Scan every DMS 5.1.E (`cv_d`) row for Form H HS-PDA / PDA medical Rx."""
+    agents: set[str] = set()
+    doses: List[float] = []
+    course_count = 0
+    any_filled = False
+
+    for row in mml_logs or []:
+        row_had_entries = False
+        if row.entries_json:
+            try:
+                parsed = (
+                    json.loads(row.entries_json)
+                    if isinstance(row.entries_json, str)
+                    else row.entries_json
+                )
+                for entry in (parsed or {}).get("cv_d", []) or []:
+                    if not _mml_json_entry_has_data(entry):
+                        continue
+                    row_had_entries = True
+                    had_course = False
+                    if _pda_agents_from_field(entry.get("pda_agent"), agents):
+                        any_filled = True
+                        had_course = True
+                    dose = _parse_pda_dose_mg_kg(entry.get("pda_dose"))
+                    if dose is not None:
+                        doses.append(dose)
+                        any_filled = True
+                        had_course = True
+                    if had_course:
+                        course_count += 1
+            except (TypeError, ValueError):
+                pass
+        if not row_had_entries:
+            legacy_agents = getattr(row, "pda_agent", None)
+            legacy_dose = getattr(row, "pda_dose", None)
+            had_course = False
+            if _pda_agents_from_field(legacy_agents, agents):
+                any_filled = True
+                had_course = True
+            elif isinstance(legacy_agents, str) and legacy_agents.strip():
+                any_filled = True
+                had_course = True
+            dose = _parse_pda_dose_mg_kg(legacy_dose)
+            if dose is not None:
+                doses.append(dose)
+                any_filled = True
+                had_course = True
+            if had_course:
+                course_count += 1
+
+    cumulative = sum(doses) if doses else None
+    courses = str(min(course_count, 4)) if course_count else None
+    return {
+        "any": any_filled,
+        "agents": agents,
+        "cumulative_dose": cumulative,
+        "courses": courses,
+    }

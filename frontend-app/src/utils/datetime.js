@@ -323,6 +323,14 @@ export function normalizeClockTimeHms(value) {
   return `${pad2(hh)}:${mm}:${ss}`;
 }
 
+/** API / form clock values → `HH:MM` (for TOB, MML mins, flowsheet rules). */
+export function normalizeClockTimeHm(value) {
+  const hms = normalizeClockTimeHms(value);
+  if (!hms) return "";
+  const m = hms.match(/^(\d{2}):(\d{2})/);
+  return m ? `${m[1]}:${m[2]}` : "";
+}
+
 /**
  * Normalize form/API datetime to `YYYY-MM-DDTHH:mm` (local), converting 12h times when present.
  * @param {string|Date|null|undefined} value
@@ -667,11 +675,11 @@ export function mmlMaxTimeOnDmsNextMorning(anchorYmd, entryDateYmd, now = new Da
 export function mmlMinAllowedTimeForSheetDate(sheetDateYmd, dobYmd, tobHm) {
   const startHm = `${pad2(NICU_DAY_GRACE_HOUR)}:00`;
   if (!sheetDateYmd) return startHm;
-  if (!dobYmd || sheetDateYmd !== String(dobYmd).slice(0, 10)) return startHm;
-  const t = String(tobHm || "").match(/^(\d{1,2}):(\d{2})/);
-  if (!t) return startHm;
-  const tob = `${pad2(Number(t[1]))}:${t[2]}`;
-  return tob;
+  const dob = toDateOnlyValue(parseDateOnly(dobYmd) || dobYmd);
+  const sheet = toDateOnlyValue(parseDateOnly(sheetDateYmd) || sheetDateYmd);
+  if (!dob || sheet !== dob) return startHm;
+  const tob = normalizeClockTimeHm(tobHm);
+  return tob || startHm;
 }
 
 export function mmlClampTimeForSheetDate(sheetDateYmd, timeHm, now = new Date()) {
