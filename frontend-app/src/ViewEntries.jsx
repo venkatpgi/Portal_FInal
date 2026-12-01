@@ -23,6 +23,7 @@ import { formatDateTimeDisplay24, formatDateToDDMMYYYY } from "./utils/datetime"
 import { SCREENING_TILES, RANDOMISATION_TILES, PARTICIPANT_TILES } from "./utils/participantCounts";
 import { entryMatchesParticipantTile, matchesParticipantTile } from "./utils/participantTileFilter";
 import { useFormProgress } from "./context/FormProgressContext";
+import { isFormOnPathway, pathwayAllowedForms } from "./utils/enrollmentPath";
 
 /* ─── Form definitions (from formsConfig.js) ────────────────── */
 const FORM_LABELS = [
@@ -137,7 +138,7 @@ function buildFormProgress(enrollStatus) {
 /** Dots shown in the table (core forms A–J). */
 const VISIBLE_FORMS = FORM_LABELS.slice(0, 10);
 
-function computeForms(formProg, entry) {
+function computeForms(formProg, entry, enrollStatus) {
   return VISIBLE_FORMS.map(f => {
     let status = "locked";
     if (f.key === "form_a") {
@@ -145,13 +146,19 @@ function computeForms(formProg, entry) {
     } else if (f.key === "form_b" || f.key === "form_c" || f.key === "form_d" || f.key === "form_e") {
       status = laterFormStatus(formProg[f.key] === true, formProg[`${f.key}_started`] === true);
     }
+    if (enrollStatus && !isFormOnPathway(f.key, enrollStatus) && f.key !== "form_a") {
+      status = "off_pathway";
+    }
     return { ...f, status };
   });
 }
 
-function computeCompletion(forms) {
-  const done = forms.filter(f => f.status === "completed").length;
-  return { done, total: forms.length };
+function computeCompletion(forms, enrollStatus) {
+  const counted = enrollStatus && pathwayAllowedForms(enrollStatus)
+    ? forms.filter((f) => isFormOnPathway(f.key, enrollStatus))
+    : forms;
+  const done = counted.filter(f => f.status === "completed").length;
+  return { done, total: counted.length };
 }
 
 function getNextAction(entry, enrollStatus) {
@@ -1026,8 +1033,8 @@ export default function ViewEntries() {
                 <th className="ve-th ve-th--center">Gestation</th>
                 <th className="ve-th">Form Progress</th>
                 <th className="ve-th">Completion</th>
-                <th className="ve-th ve-th--center">Status</th>
-                <th className="ve-th">Stage</th>
+                <th className="ve-th ve-th--center ve-th--status">Status</th>
+                <th className="ve-th ve-th--stage">Stage</th>
                 <th className="ve-th ve-th--center">Consent</th>
                 <th className="ve-th">Next Action</th>
                 <th className="ve-th ve-th--right">Actions</th>
@@ -1054,8 +1061,8 @@ export default function ViewEntries() {
                 const sk        = statusKey(entry.screening_status);
                 const enr       = entry.enrollment_id ? enrollData[entry.enrollment_id] : null;
                 const formProg  = buildFormProgress(enr);
-                const forms     = computeForms(formProg, entry);
-                const comp      = computeCompletion(forms);
+                const forms     = computeForms(formProg, entry, enr);
+                const comp      = computeCompletion(forms, enr);
                 const pct       = Math.round((comp.done / comp.total) * 100);
                 const action    = getNextAction(entry, enr);
                 const ga        = entry.gestation_weeks != null
@@ -1095,7 +1102,9 @@ export default function ViewEntries() {
                         <div className="ve-dots">
                           {forms.map((f, i) => {
                             const openable = f.status === "completed" || f.status === "in_progress";
-                            const title = f.status === "completed"
+                            const title = f.status === "off_pathway"
+                              ? `${f.label} — not in this baby’s pathway (no PPV / GA ≥32 / resus failure)`
+                              : f.status === "completed"
                               ? `View Form ${f.short}: ${f.label} (complete)`
                               : f.status === "in_progress"
                                 ? `Form ${f.short}: ${f.label} — required fields still missing`
@@ -1122,12 +1131,15 @@ export default function ViewEntries() {
                       </td>
 
                       {/* Status */}
-                      <td className="ve-td ve-td--center">
+                      <td className="ve-td ve-td--center ve-td--status">
                         <Badge sk={sk} label={entry.screening_status || "Pending"}/>
                       </td>
 
                       {/* Stage (server, same as the Dashboard list) */}
-                      <td className="ve-td ve-td--md">
+                      <td
+                        className="ve-td ve-td--md ve-td--stage"
+                        title={stageByScreening[entry.screening_id]?.label || ""}
+                      >
                         {stageByScreening[entry.screening_id]?.label || "—"}
                       </td>
 

@@ -4,6 +4,7 @@
 import { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
 import api from "../api/axios";
 import { isUsableEnrollmentId, pageEnrollmentId, pageScreeningId, urlEnrollmentId } from "../utils/enrollmentId";
+import { filterFormsForPathway, pathwayAllowedForms } from "../utils/enrollmentPath";
 
 const FormProgressContext = createContext();
 
@@ -218,27 +219,42 @@ export function FormProgressProvider({ children }) {
     // Tick = strict completeness (form_x_complete); unlock = the long-
     // standing loose flag (form_x). An older backend without *_complete
     // falls back to the loose flag for both.
-    const fromBackend = [];
-    const unlocked = [];
+    let fromBackend = [];
+    let unlocked = [];
     ["form_a", "form_b", "form_c", "form_d", "form_e"].forEach((f) => {
       const strict = data[`${f}_complete`];
       if (strict === undefined ? data[f] : strict) fromBackend.push(f);
       if (data[f]) unlocked.push(f);
     });
-    setUnlockedForms((prev) => [...new Set([
-      ...unlocked,
-      ...prev.filter((f) => !BACKEND_TRACKED.has(f)),
-    ])]);
+    const pathway = pathwayAllowedForms(data);
+    if (pathway) {
+      fromBackend = filterFormsForPathway(fromBackend, data);
+      unlocked = unlocked.filter((f) => pathway.has(f));
+    }
+    setUnlockedForms((prev) => {
+      const keepExtra = prev.filter((f) => !BACKEND_TRACKED.has(f));
+      const extra = pathway ? keepExtra.filter((f) => pathway.has(f)) : keepExtra;
+      return [...new Set([...unlocked, ...extra])];
+    });
 
     const key = `completedForms_${enrollmentId}`;
     const serverKnows = SERVER_TICKED.filter((f) => data[`${f}_complete`] !== undefined);
     SERVER_TICKED.forEach((f) => { if (data[`${f}_complete`] === true) fromBackend.push(f); });
+    if (pathway) {
+      fromBackend = filterFormsForPathway(fromBackend, data);
+    }
     setCompletedForms((prev) => {
-      const prevExtras = (helpersTrustedFor.current === enrollmentId)
+      let prevExtras = (helpersTrustedFor.current === enrollmentId)
         ? prev.filter((f) => !BACKEND_TRACKED.has(f) && !serverKnows.includes(f))
         : [];
+      if (pathway) {
+        prevExtras = filterFormsForPathway(prevExtras, data);
+      }
       helpersTrustedFor.current = enrollmentId;
-      const merged = [...new Set([...fromBackend, ...prevExtras])];
+      const merged = filterFormsForPathway(
+        [...new Set([...fromBackend, ...prevExtras])],
+        data,
+      );
       skipNextPersist.current = true;
       setActiveKey(key);
       localStorage.setItem(key, JSON.stringify(merged));

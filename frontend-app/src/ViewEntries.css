@@ -365,12 +365,16 @@ button.kpi-card--btn:focus-visible {
 .ve-th:nth-child(3) { width: 9%; }
 .ve-th:nth-child(4) { width: 7%; }
 .ve-th:nth-child(5) { width: 6%; }
-.ve-th:nth-child(6), .ve-td--dots { width: 15%; }
-.ve-th:nth-child(7), .ve-td--comp { width: 6%; }
-.ve-th:nth-child(8) { width: 8%; }
-.ve-th:nth-child(9) { width: 6%; }
-.ve-th:nth-child(10), .ve-td--action { width: 13%; }
-.ve-th:nth-child(11), .ve-td--right { width: 12%; }
+.ve-th:nth-child(6), .ve-td--dots { width: 13%; }
+.ve-th:nth-child(7), .ve-td--comp { width: 5%; }
+.ve-th:nth-child(8),
+.ve-th--status,
+.ve-td--status { width: 9%; min-width: 92px; }
+.ve-th:nth-child(9),
+.ve-th--stage,
+.ve-td--stage { width: 12%; min-width: 128px; }
+.ve-th:nth-child(10), .ve-td--action { width: 11%; }
+.ve-th:nth-child(11), .ve-td--right { width: 10%; }
 
 /* ── Next action button ── */
 .act-btn {
@@ -491,6 +495,7 @@ button.kpi-card--btn:focus-visible {
 .pdot--in_progress  { background: #d97706; color: #fff; }
 .pdot--available    { background: var(--ve-primary); color: #fff; }
 .pdot--locked       { background: #e2e8f0; color: #94a3b8; }
+.pdot--off_pathway  { background: #f1f5f9; color: #cbd5e1; border: 1px dashed #cbd5e1; }
 .pdot--overdue      { background: var(--ve-red); color: #fff; }
 button.pdot {
   border: none;
@@ -526,6 +531,27 @@ button.pdot {
   border-radius: 9999px; font-size: 10px;
   font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
   white-space: nowrap;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.ve-td--status {
+  overflow: hidden;
+  text-align: center;
+}
+
+.ve-td--status .badge {
+  white-space: normal;
+  line-height: 1.2;
+  word-break: break-word;
+  hyphens: auto;
+}
+
+.ve-td--stage {
+  overflow: hidden;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--ve-muted);
 }
 .badge--eligible       { background: #dcfce7; color: #15803d; }
 .badge--screen_failure { background: #ffdad6; color: #b91c1c; }

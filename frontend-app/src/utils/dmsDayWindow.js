@@ -198,3 +198,30 @@ export function splitEntriesForPersist(anchorYmd, mergedEntries, dobYmd, tobHm) 
   });
   return { primary, nextDay, nextYmd };
 }
+
+/** Human-readable anchor for the sheet window banner (en-GB short month). */
+export function formatDmsSheetWindowEndpoint(dt) {
+  if (!dt || !(dt instanceof Date) || Number.isNaN(dt.getTime())) return "";
+  const datePart = dt.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+  const hm = `${String(dt.getHours()).padStart(2, "0")}:${String(dt.getMinutes()).padStart(2, "0")}`;
+  return `${datePart} ${hm}`;
+}
+
+/**
+ * Two-line copy shown under the DMS sheet date picker.
+ * @returns {{ primary: string, secondary: string } | null}
+ */
+export function describeDmsSheetWindowBanner(anchorYmd, dobYmd = null, tobHm = null) {
+  if (!anchorYmd) return null;
+  const from = dmsWindowStart(anchorYmd, dobYmd, tobHm);
+  const to = dmsWindowEnd(anchorYmd);
+  if (!from || !to) return null;
+  return {
+    primary: `This sheet: ${formatDmsSheetWindowEndpoint(from)} → ${formatDmsSheetWindowEndpoint(to)} (IST)`,
+    secondary: "NICU day = sheet date · Now: if before 08:00, default open sheet = yesterday",
+  };
+}

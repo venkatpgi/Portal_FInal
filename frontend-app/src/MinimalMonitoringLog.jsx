@@ -32,6 +32,7 @@ import {
 import { getMapCpapMode, validateMapCpap } from "./utils/mapCpapMode";
 import { birthMoment, dayOfLifeSpan, dayOfLifeSwitchOn, describeDayOfLife } from "./utils/dayOfLife";
 import {
+  describeDmsSheetWindowBanner,
   dmsExpectedSlots,
   dmsSlotCalendarDate,
   dmsWindowEnd,
@@ -2211,6 +2212,10 @@ export default function MinimalMonitoringLog() {
     }
     return dayOfLifeSpan(birth, from, to);
   }, [birth, sheetDate, dobYmd, tobHm]);
+  const sheetWindowBanner = useMemo(
+    () => (sheetDate ? describeDmsSheetWindowBanner(sheetDate, dobYmd, tobHm) : null),
+    [sheetDate, dobYmd, tobHm],
+  );
   const notRequiredNow = useMemo(
     () => activeNotRequired(entries, notRequiredBlocks),
     [entries, notRequiredBlocks],
@@ -3411,6 +3416,14 @@ export default function MinimalMonitoringLog() {
                       <option key={o.value} value={o.value}>{o.label}</option>
                     ))}
                 </select>
+                {sheetWindowBanner && (
+                  <p className="mml-sheet-window-banner" id="mml-sheet-window-banner">
+                    <span className="mml-sheet-window-banner-line">{sheetWindowBanner.primary}</span>
+                    <span className="mml-sheet-window-banner-line mml-sheet-window-banner-line--muted">
+                      {sheetWindowBanner.secondary}
+                    </span>
+                  </p>
+                )}
               </div>
               <div className="mml-toolbar-field mml-toolbar-field--table">
                 <span className="mml-toolbar-field-label">Saved data</span>

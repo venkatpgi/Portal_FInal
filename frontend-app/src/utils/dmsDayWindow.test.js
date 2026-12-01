@@ -1,4 +1,5 @@
 import {
+  describeDmsSheetWindowBanner,
   dmsExpectedSlots,
   dmsSlotCalendarDate,
   entryInDmsWindow,
@@ -20,4 +21,12 @@ test("overnight entry counts toward anchor window", () => {
 test("post-midnight slots use next calendar date", () => {
   expect(dmsSlotCalendarDate("2026-01-10", "02:00")).toBe("2026-01-11");
   expect(dmsSlotCalendarDate("2026-01-10", "10:00")).toBe("2026-01-10");
+});
+
+test("sheet window banner uses 08:00 endpoints", () => {
+  const banner = describeDmsSheetWindowBanner("2026-01-10");
+  expect(banner?.primary).toMatch(/10 Jan 2026 08:00/);
+  expect(banner?.primary).toMatch(/11 Jan 2026 08:00/);
+  expect(banner?.primary).toContain("(IST)");
+  expect(banner?.secondary).toContain("default open sheet = yesterday");
 });
