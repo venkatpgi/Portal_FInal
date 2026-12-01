@@ -67,6 +67,8 @@ test("birth-date pre-08:00 scheduled slots before TOB are before birth", () => {
   expect(flowsheetSlotIsBeforeBirth(dob, "06:00", min, dob, "07:00")).toBe(true);
   expect(flowsheetSlotIsBeforeBirth(dob, "08:00", min, dob, "07:00")).toBe(false);
   expect(flowsheetSlotIsBeforeBirth(dob, "06:00", min, dob, "07:00")).toBe(true);
+  expect(flowsheetSlotIsBeforeBirth(dob, "06:00", min, dob, "2026-01-01T07:00:00")).toBe(true);
+  expect(flowsheetSlotIsBeforeBirth(dob, "06:00", min, null, null)).toBe(true);
 });
 
 test("sheet window banner: real start and end (10 Jan 08:00 to 11 Jan 08:00)", () => {

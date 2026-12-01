@@ -49,6 +49,7 @@ from mml_resp_a_autofill import (
     overlay_resp_cv_blood_gas_from_mml,
     overlay_resp_cv_day_from_autofill,
     overlay_resp_cv_episodes_from_mml,
+    collect_pda_medical_from_mml_logs,
 )
 from mml_helper5_autofill import (
     compute_helper5_day_autofill,
@@ -3762,14 +3763,12 @@ def get_cv_prefill(
     Disease has no day-log source at all and is skipped entirely).
 
     - hs_pda / shock / inotropes: direct any-day booleans from the day
-      log's hs_pda / shock / vasoactive_support.
-    - pda_medical_rx: any-day boolean from the day log's own
-      `pda_medical_rx` column — note this column is marked legacy/
-      superseded in the day log's own schema (no longer part of the
-      current numbered field sequence), so it may simply be blank on
-      every row logged after the helper-form redesign. Using it is safe
-      either way (a blank/never-True column just contributes nothing),
-      but don't expect it to catch newer entries.
+      log's hs_pda / shock / vasoactive_support. `hs_pda` is also Yes when
+      any DMS 5.1.E PDA medical Rx entry exists (agent or dose logged).
+    - pda_medical_rx: Yes when any Helper 2 day has `pda_medical_rx` True
+      or any DMS 5.1.E (`cv_d`) agent/dose entry exists. Agent chips
+      (Indo/Ibu/PCM), course count (capped 1–4), and cumulative dose (mg/kg
+      sum) come from DMS across all day sheets.
     - fluid_bolus / fluid_bolus_number: fluid_bolus (Yes/No) is Yes when
       any RespCVNeuro day has `fluid_bolus_given` is True OR any Minimal
       Monitoring 5.1.B dose is logged (same signal as fluid_bolus_number).
@@ -3981,7 +3980,25 @@ def get_cv_prefill(
 
     mml_vaso_tokens, mml_vaso_any = _collect_mml_vasoactive_from_dms()
     all_drug_tokens.update(mml_vaso_tokens)
-    cv_has_signal = bool(logs) or mml_vaso_any or fluid_bolus_any
+    mml_pda = collect_pda_medical_from_mml_logs(mml_logs)
+    mml_pda_any = bool(mml_pda.get("any"))
+    cv_has_signal = bool(logs) or mml_vaso_any or fluid_bolus_any or mml_pda_any
+
+    pda_agents = mml_pda.get("agents") or set()
+
+    def _hs_pda_prefill():
+        if any_day("hs_pda") or mml_pda_any:
+            return "Yes"
+        if logs:
+            return "No"
+        return None
+
+    def _pda_medical_rx_prefill():
+        if any_day("pda_medical_rx") or mml_pda_any:
+            return "Yes"
+        if logs:
+            return "No"
+        return None
 
     return {
         "has_data": True,
@@ -3991,8 +4008,8 @@ def get_cv_prefill(
         # day logs at all — the difference between "confirmed no shock"
         # and "no CV day-log data exists yet" matters, and the frontend's
         # isBlank() skip only respects the former if we return None here.
-        "hs_pda": ("Yes" if any_day("hs_pda") else "No") if logs else None,
-        "pda_medical_rx": ("Yes" if any_day("pda_medical_rx") else "No") if logs else None,
+        "hs_pda": _hs_pda_prefill() if (logs or mml_pda_any) else None,
+        "pda_medical_rx": _pda_medical_rx_prefill() if (logs or mml_pda_any) else None,
         "shock": ("Yes" if any_day("shock") else "No") if logs else None,
         "fluid_bolus": (
             "Yes" if (bolus_days or fluid_bolus_any) else "No"
@@ -4011,6 +4028,11 @@ def get_cv_prefill(
         "sbp": lowest_sbp,
         "dbp": lowest_dbp,
         "map": lowest_map,
+        "pda_indo": ("Indo" in pda_agents) if cv_has_signal else None,
+        "pda_ibu": ("Ibu" in pda_agents) if cv_has_signal else None,
+        "pda_pcm": ("PCM" in pda_agents) if cv_has_signal else None,
+        "pda_cumulative_dose": mml_pda.get("cumulative_dose") if mml_pda_any else None,
+        "pda_courses": mml_pda.get("courses") if mml_pda_any else None,
     }
 
 

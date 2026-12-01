@@ -2283,7 +2283,10 @@ const PREFILL_FIELD_LABELS = {
   rop_arop_right: "Right Eye A-ROP", rop_treatment_right: "Right Eye Treatment",
   rop_stage_left: "Left Eye Stage", rop_zone_left: "Left Eye Zone", rop_plus_left: "Left Eye Plus",
   rop_arop_left: "Left Eye A-ROP", rop_treatment_left: "Left Eye Treatment",
-  hs_pda: "HS-PDA", pda_medical_rx: "PDA Medical Rx", shock: "Shock",
+  hs_pda: "HS-PDA", pda_medical_rx: "PDA Medical Rx",
+  pda_indo: "PDA agent Indo", pda_ibu: "PDA agent Ibu", pda_pcm: "PDA agent PCM",
+  pda_courses: "PDA courses", pda_cumulative_dose: "PDA cumulative dose",
+  shock: "Shock",
   fluid_bolus: "Fluid Bolus", inotropes: "Vasoactives",
   sbp: "SBP", dbp: "DBP", map: "MAP",
   inotrope_dopa: "Dopamine", inotrope_dobu: "Dobutamine",
@@ -3033,6 +3036,8 @@ const handleRopThermoChange = (e) => {
 // field stays manual — see the backend endpoint docstring.
 const CV_PREFILL_FIELDS = [
   "hs_pda", "pda_medical_rx",
+  "pda_indo", "pda_ibu", "pda_pcm",
+  "pda_courses", "pda_cumulative_dose",
   "shock",
   "fluid_bolus", "fluid_bolus_number",
   "inotropes", "inotrope_duration",
@@ -3054,7 +3059,10 @@ const CV_PREFILL_FIELDS = [
 // went by"), which is exactly the kind of change worth flagging for review
 // rather than silently keeping the old, now-stale, lowest-so-far value.
 const CV_STALE_CHECK_FIELDS = [
-  "pda_medical_rx", "shock", "fluid_bolus", "inotropes",
+  "pda_medical_rx",
+  "pda_indo", "pda_ibu", "pda_pcm",
+  "pda_courses", "pda_cumulative_dose",
+  "shock", "fluid_bolus", "inotropes",
   "inotrope_dopa", "inotrope_dobu", "inotrope_adr",
   "inotrope_nadr", "inotrope_milri", "inotrope_vaso",
   "sbp", "dbp", "map",
@@ -3115,6 +3123,16 @@ const fetchCvPrefill = async ({ force = false } = {}) => {
       if (anyInotropeDrug && (isBlank(prev.inotropes) || force)) {
         next.inotropes = data.inotropes === "No" ? "No" : "Yes";
         filled.inotropes = true;
+      }
+      const PDA_AGENT_FIELDS = ["pda_indo", "pda_ibu", "pda_pcm"];
+      const anyPdaAgent = PDA_AGENT_FIELDS.some((f) => next[f] === true);
+      if (anyPdaAgent && (isBlank(prev.pda_medical_rx) || force)) {
+        next.pda_medical_rx = data.pda_medical_rx === "No" ? "No" : "Yes";
+        filled.pda_medical_rx = true;
+      }
+      if (data.pda_medical_rx === "Yes" && (isBlank(prev.hs_pda) || force)) {
+        next.hs_pda = data.hs_pda === "No" ? "No" : "Yes";
+        filled.hs_pda = true;
       }
       return next;
     });

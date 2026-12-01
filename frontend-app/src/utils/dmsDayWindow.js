@@ -1,6 +1,12 @@
 /** DMS sheet window: 08:00 on anchor YYYY-MM-DD → 08:00 next calendar day. */
 import { firstSheetDate } from "./sheetDay";
-import { formatTimeAmPm, NICU_DAY_GRACE_HOUR, parseDateOnly, toDateOnlyValue } from "./datetime";
+import {
+  formatTimeAmPm,
+  NICU_DAY_GRACE_HOUR,
+  normalizeClockTimeHm,
+  parseDateOnly,
+  toDateOnlyValue,
+} from "./datetime";
 
 export const DMS_DAY_START_HOUR = NICU_DAY_GRACE_HOUR;
 
@@ -46,8 +52,10 @@ const eightOnYmd = (ymd) =>
 // (option B, utils/sheetDay.js).
 export function dmsWindowStart(anchorYmd, dobYmd, tobHm) {
   if (!anchorYmd) return null;
-  if (dobYmd && tobHm && anchorYmd === firstSheetDate(dobYmd, tobHm)) {
-    const bt = combineDateAndHm(String(dobYmd).slice(0, 10), tobHm);
+  const tobNorm = normalizeClockTimeHm(tobHm);   // "07:00:00" / "7:00 AM" from the API (Harsh 1998a7f)
+  const dob = dobYmd ? (toDateOnlyValue(parseDateOnly(dobYmd)) || String(dobYmd).slice(0, 10)) : null;
+  if (dob && tobNorm && anchorYmd === firstSheetDate(dob, tobNorm)) {
+    const bt = combineDateAndHm(dob, tobNorm);
     if (bt) return bt;
   }
   return eightOnYmd(anchorYmd);
@@ -164,16 +172,20 @@ export function flowsheetSlotIsBeforeBirth(anchorYmd, slotHm, minTimeHm, dobYmd 
   if (!anchorYmd || !slotHm) return false;
   // Any slot whose clock time falls before birth (incl. the night first sheet
   // of a baby born before 08:00, PI 2026-11-30).
-  if (dobYmd && tobHm) {
+  const dob = dobYmd ? (toDateOnlyValue(parseDateOnly(dobYmd)) || String(dobYmd).slice(0, 10)) : null;
+  const tobHmNorm = normalizeClockTimeHm(tobHm) || null;
+  if (dob && tobHmNorm) {
     const slotDt = combineDateAndHm(dmsSlotCalendarDate(anchorYmd, slotHm), slotHm);
-    const birth = combineDateAndHm(String(dobYmd).slice(0, 10), tobHm);
+    const birth = combineDateAndHm(dob, tobHmNorm);
     if (slotDt && birth && slotDt < birth) return true;
   }
-  const dob = dobYmd ? String(dobYmd).slice(0, 10) : null;
-  const tob = tobHm ? String(tobHm).trim().match(/^(\d{1,2}):(\d{2})/) : null;
-  const tobHmNorm = tob ? `${String(tob[1]).padStart(2, "0")}:${tob[2]}` : null;
   const slotT = parseHm(slotHm);
   const tobT = tobHmNorm ? parseHm(tobHmNorm) : null;
+  const minT = minTimeHm ? parseHm(minTimeHm) : null;
+  // Harsh 1998a7f: pre-08:00 slots before the earliest allowed stamp are before birth.
+  if (minT && minT.h < DMS_DAY_START_HOUR && slotT && slotT.h < DMS_DAY_START_HOUR) {
+    if (slotT.minutes < minT.minutes) return true;
+  }
   if (dob && anchorYmd === dob && tobT && slotT && slotT.h < DMS_DAY_START_HOUR) {
     if (slotT.minutes < tobT.minutes) return true;
   }

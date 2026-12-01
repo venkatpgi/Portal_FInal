@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 
 import { useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeft, ChevronRight, Plus, Save, Trash2, CheckCircle2, Pencil,
-  Heart, Wind, Beaker, Utensils, Brain, Droplet, Clock, Info, Scale, Activity,
+  Heart, Wind, Beaker, Utensils, Brain, Droplet, Clock, Info, Scale,
   History,
 } from "lucide-react";
 import api from "./api/axios";
@@ -25,6 +25,7 @@ import {
   isDateTimeInFuture,
   mmlMinAllowedTimeForSheetDate,
   mmlMaxCalendarDate,
+  normalizeClockTimeHm,
 } from "./utils/datetime";
 import { buildMmlStampTimeWarnings, mmlStampTimeErrorMessage } from "./utils/mmlStampValidation";
 import {
@@ -65,11 +66,10 @@ import "./styles/MinimalMonitoring.css";
 
 /** Server still uses NICU_DAY_GRACE_HOUR for legacy GET/PUT .../today only. */
 
-// Vitals is its own module (PI 2026-11-06). Temperature is 5.1.B on its own
-// flowsheet; both 5.1.A (BP) and 5.1.B still store on cv_a (do not rename).
+// One 5.1 heading (table view + PI): vitals flowsheets + cv_b/c/d event blocks.
+// Temperature is 5.1.B on its own flowsheet; 5.1.A and 5.1.B still store on cv_a.
 const SECTION_META = {
-  vitals: { code: "5.1", title: "Vitals", icon: Activity },
-  cardiovascular: { code: "5.1", title: "Cardiovascular", icon: Heart },
+  cardiovascular: { code: "5.1", title: "Vitals & cardiovascular", icon: Heart },
   respiratory: { code: "5.2", title: "Respiratory", icon: Wind },
   metabolic: { code: "5.3", title: "Metabolic", icon: Beaker },
   gastrointestinal: { code: "5.4", title: "Gastrointestinal", icon: Utensils },
@@ -81,7 +81,7 @@ const SECTION_META = {
 const SECTION_KEYS = Object.keys(SECTION_META);
 
 const BLOCK_TO_SECTION = {
-  cv_a: "vitals", cv_a_temp: "vitals",
+  cv_a: "cardiovascular", cv_a_temp: "cardiovascular",
   cv_b: "cardiovascular", cv_c: "cardiovascular", cv_d: "cardiovascular",
   resp_a: "respiratory", resp_a_hourly: "respiratory",
   resp_b: "respiratory", resp_c: "respiratory", resp_d: "respiratory",
@@ -97,8 +97,7 @@ const BLOCK_TO_SECTION = {
  *  second-level "choose a field" list (e.g. Metabolic → Glucose / Lab
  *  Reports / Electrolyte abnormality). */
 const BLOCKS_BY_SECTION = {
-  vitals: ["cv_a", "cv_a_temp"],
-  cardiovascular: ["cv_b", "cv_c", "cv_d"],
+  cardiovascular: ["cv_a", "cv_a_temp", "cv_b", "cv_c", "cv_d"],
   respiratory: ["resp_a", "resp_b", "resp_c", "resp_d"],
   metabolic: ["met_a", "met_b"],
   gastrointestinal: ["gi_a", "gi_b"],
@@ -2700,7 +2699,7 @@ export default function MinimalMonitoringLog() {
         const birth = await api.get(`/birth-resuscitation/${enrollmentId}`);
         const b = birth?.data || {};
         setDobYmd(b.date_of_birth ? String(b.date_of_birth).slice(0, 10) : "");
-        setTobHm(b.time_of_birth ? String(b.time_of_birth).slice(0, 5) : "");
+        setTobHm(normalizeClockTimeHm(b.time_of_birth));
         setStayEnd(b.discharge_date
           ? { date: String(b.discharge_date).slice(0, 10), died: !!b.died, time: b.death_time || "" } : null);
         setPatientInfo(prev => ({
