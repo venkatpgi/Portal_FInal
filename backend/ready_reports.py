@@ -170,6 +170,7 @@ def eligible_births(db, sites, date_from: date | None, date_to: date | None) -> 
     the CONSORT does). No names: the birth-log row numbers only."""
     from birth_log_matching import _normalize_uid, classify_ga_range, refresh_birth_log_matches
     from models import BirthLogEntry
+    from site_hours import outside_hours, outside_hours_reason
     from trial_dates import trial_start
     if not sites:
         return []
@@ -184,13 +185,18 @@ def eligible_births(db, sites, date_from: date | None, date_to: date | None) -> 
             continue
         if classify_ga_range(e.gestation_weeks, e.gestation_days) != "in_range":
             continue
+        if e.birth_outcome == "Stillbirth":   # not eligible for the trial (PI 2026-12-01)
+            continue
         uid = _normalize_uid(e.mother_uid)
         w = women.setdefault((e.site_name, uid, born) if uid else ("row", e.id), {
             "site": e.site_name, "born": born, "rows": [], "ga": [], "form_a": False, "reasons": [], "other": []})
         w["rows"].append(e.id)
         w["ga"].append(f"{e.gestation_weeks}+{e.gestation_days or 0}")
         w["form_a"] |= e.match_status in FORM_A_FOUND and e.id not in different
-        for x in _split(e.reason_not_approached):
+        reasons = _split(e.reason_not_approached)
+        if not reasons and outside_hours(e.site_name, e.time_of_birth):
+            reasons = [outside_hours_reason(e.site_name)]   # site_hours.py (PI 2026-12-01)
+        for x in reasons:
             if x not in w["reasons"]:
                 w["reasons"].append(x)
         other = (e.reason_not_approached_other or "").strip().rstrip(".").strip()

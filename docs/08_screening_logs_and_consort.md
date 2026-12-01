@@ -93,6 +93,17 @@ Entry # column; search by name, CR or entry #; `?entry=N` opens the log at that 
   `ga_log_missing`; a possible match is treated as screened until staff
   correct it.
 
+### Stillbirths and site enrolment hours (PI 2026-12-01)
+- **Birth outcome** (`birth_outcome`): Live birth (blank = live) / Stillbirth. A logged stillbirth is not a
+  trial birth: no "Form A missing" badge or `BIRTH_PRETERM_NO_FORM_A` query, left out of the "Eligible births
+  to consent" report and the CONSORT never-checked count, and a matched consented woman gets no
+  "Delivered, Form B not entered" task. It still closes her Gestation Log entry ("delivered").
+- **Site enrolment hours** (`backend/site_hours.py`, `SITE_ENROLMENT_HOURS`): GMCH-A enrols 10:00-17:00 only.
+  An eligible birth there with a time of birth outside those hours and no Form A shows the reason
+  "Outside site enrolment hours (10:00-17:00)" (computed, not stored), raises no `BIRTH_PRETERM_NO_FORM_A`
+  query or alert, and is listed under that reason in "Eligible births to consent". A missing Gestation Log
+  entry is still flagged. Other sites enrol all day. Changing the hours = edit `site_hours.py` + note-to-file.
+
 ## 3. CR-number rules (both logs, PI 2026-09-28)
 - **Optional.** Saved without one → **"CR pending"** badge + count banner
   (`cr_pending`, computed in the list endpoints).

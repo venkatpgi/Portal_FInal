@@ -122,8 +122,13 @@ def check_ga_delivery_not_logged(ctx):
 
 # ---------------------------------------------------------- Log of All Births
 def check_birth_preterm_no_form_a(ctx):
+    # Not raised for a stillbirth, or for a birth outside the site's enrolment
+    # hours (site_hours.py) -- PI 2026-12-01.
+    from site_hours import outside_hours
     out = []
     for b in ctx["births"]:
+        if getattr(b, "birth_outcome", None) == "Stillbirth" or outside_hours(b.site_name, b.time_of_birth):
+            continue
         if (b.match_status == "in_range_no_match" and not ctx["pre_trial"](b)
                 and not (b.reason_not_approached or "").strip()):
             out.append(finding(b.site_name, "birth_log", b.id, "Preterm birth with no Form A and no reason",

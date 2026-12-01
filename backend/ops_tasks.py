@@ -138,9 +138,11 @@ def iter_form_tasks(db, now: datetime | None = None):
               if by_sid else []):
         babies.setdefault(b.screening_id, []).append(b)
     logged, logged_babies = set(), {}
+    # A logged stillbirth needs no Form B (PI 2026-12-01): count live births only.
     for sid, n in (db.query(BirthLogEntry.matched_screening_id, BirthLogEntry.multiple_birth_count)
                    .filter(BirthLogEntry.match_status == "matched",
-                           BirthLogEntry.matched_screening_id.isnot(None)).all()):
+                           BirthLogEntry.matched_screening_id.isnot(None),
+                           BirthLogEntry.birth_outcome.is_distinct_from("Stillbirth")).all()):
         logged.add(sid)
         logged_babies[sid] = max(n or 1, logged_babies.get(sid, 1))
 

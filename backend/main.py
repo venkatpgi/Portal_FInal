@@ -745,6 +745,12 @@ def require_eligible_screening_for_form_b(db: Session, screening_id: str | None)
             status_code=422,
             detail=f"Screening {sid}: the woman withdrew consent (Form A pregnancy follow-up), so Form B is not filled.",
         )
+    if getattr(screening, "pregnancy_outcome", None) == "Stillbirth":
+        raise HTTPException(
+            status_code=422,
+            detail=(f"Screening {sid}: Form A records a stillbirth (pregnancy follow-up), so there is no Form B. "
+                    "If that is a mistake, correct the pregnancy outcome on Form A first."),
+        )
 
 
 def link_screening_enrollment(
@@ -10101,6 +10107,12 @@ from trial_dates import is_pre_trial, trial_start
 from ga_log_status import attach_live_status as ga_attach_live_status
 
 BIRTH_LOG_WRITE_FIELDS = set(BirthLogEntryCreate.model_fields.keys()) - {"site_name", "allow_duplicate_cr"}
+BIRTH_OUTCOMES = ("Live birth", "Stillbirth")   # PI 2026-12-01; blank = live birth
+
+
+def _require_birth_outcome(value) -> None:
+    if value not in (None, "") and value not in BIRTH_OUTCOMES:
+        raise HTTPException(status_code=422, detail="Birth outcome must be Live birth or Stillbirth.")
 
 
 def _refuse_duplicate_cr(db, model, site_name, mother_uid, *, exclude_id=None,
@@ -10147,6 +10159,7 @@ def create_birth_log_entry(
         raise HTTPException(status_code=422, detail="site_name is required")
 
     payload = {k: v for k, v in data.model_dump().items() if k in BIRTH_LOG_WRITE_FIELDS}
+    _require_birth_outcome(payload.get("birth_outcome"))
     require_plausible_gestation(payload.get("gestation_weeks"), payload.get("gestation_days"))
     require_valid_identity(site_name, payload)
     _refuse_duplicate_cr(db, BirthLogEntry, site_name, payload.get("mother_uid"),
@@ -10188,6 +10201,7 @@ def update_birth_log_entry(
         raise HTTPException(status_code=403, detail="Not authorized for this site")
 
     payload = {k: v for k, v in data.model_dump().items() if k in BIRTH_LOG_WRITE_FIELDS}
+    _require_birth_outcome(payload.get("birth_outcome"))
     require_plausible_gestation(payload.get("gestation_weeks"), payload.get("gestation_days"))
     require_valid_identity(record.site_name, payload,
                            stored_values(record, ("mother_uid", "mother_name", "husband_name")))
@@ -10242,9 +10256,14 @@ def list_birth_log_entries(
     checked = checked_possible_matches(db)
 
     out = []
+    from site_hours import outside_hours, outside_hours_reason
     for r in records:
         _mark_cr_pending(r)
         r.match_checked = checked.get(r.id) if r.match_status == "possible_match" else None
+        # Site enrolment hours (site_hours.py, PI 2026-12-01): shown, never stored
+        r.outside_enrolment_hours = (r.birth_outcome != "Stillbirth"
+                                     and outside_hours(r.site_name, r.time_of_birth))
+        r.enrolment_hours_reason = outside_hours_reason(r.site_name) if r.outside_enrolment_hours else None
         if not can_view_pii_for_site(current_user, r.site_name):
             r.mother_uid = None
             r.mother_name = None
@@ -10286,6 +10305,12 @@ def get_birth_log_alerts(
     checked = checked_possible_matches(db)
     records = [r for r in records if not (r.match_status == "possible_match" and r.id in checked
                                           and not r.ga_log_missing)]
+    # A stillbirth is not a trial birth; a birth outside the site's enrolment
+    # hours (site_hours.py) is not a missed Form A -- PI 2026-12-01.
+    from site_hours import outside_hours
+    records = [r for r in records if r.birth_outcome != "Stillbirth"]
+    records = [r for r in records if not (r.match_status == "in_range_no_match" and not r.ga_log_missing
+                                          and outside_hours(r.site_name, r.time_of_birth))]
 
     can_view = lambda r: can_view_pii_for_site(current_user, r.site_name)
     return [

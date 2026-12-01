@@ -15,7 +15,8 @@
 """
 from datetime import date
 
-OUTCOMES = ("Delivered here", "Delivered elsewhere", "Lost to follow-up")
+# Stillbirth (PI 2026-12-01): the pregnancy ended in a stillbirth; no Form B.
+OUTCOMES = ("Delivered here", "Delivered elsewhere", "Stillbirth", "Lost to follow-up")
 GA_MIN_DAYS = 25 * 7
 GA_MAX_DAYS = 31 * 7 + 6
 
@@ -82,7 +83,10 @@ def followup_errors(p: dict, consent_given, screened_on: date | None, has_form_b
             errs.append("Give the date of the pregnancy outcome.")
         elif _bad(p["pregnancy_outcome_date"]):
             errs.append("Pregnancy outcome date must be after screening and not in the future.")
-        if has_form_b and outcome != "Delivered here":
+        if has_form_b and outcome == "Stillbirth":
+            errs.append("A Form B exists for her. A stillbirth has no Form B: ask the Global PI to remove "
+                        "that Form B first, then record the stillbirth.")
+        elif has_form_b and outcome != "Delivered here":
             errs.append("Form B exists, so she delivered here.")
     if p.get("consent_withdrawn"):
         if has_form_b:

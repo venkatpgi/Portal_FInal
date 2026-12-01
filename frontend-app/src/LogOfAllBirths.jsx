@@ -87,6 +87,7 @@ const BLANK_ENTRY = {
   gestation_weeks: "",
   gestation_days: "",
   mode_of_delivery: "",
+  birth_outcome: "Live birth",   // PI 2026-12-01
   birth_weight_grams: "",
   resuscitation_required: "",
   ppv_required: "",
@@ -113,6 +114,16 @@ function ynLabel(v) {
 // about Form A; `ga_log_missing` is purely about the Gestation Log and is
 // shown regardless of match_status (the PI explicitly wants an orphan
 // Form A -- matched, but the Gestation Log was bypassed -- flagged too).
+// A birth that needs attention. A stillbirth, or an eligible birth outside the
+// site's enrolment hours (backend site_hours.py), is not a missed Form A
+// (PI 2026-12-01).
+function isBirthAlert(e) {
+  if (e.pre_trial) return false;
+  const noFormA = e.match_status === "in_range_no_match"
+    && e.birth_outcome !== "Stillbirth" && !e.outside_enrolment_hours;
+  return noFormA || (e.match_status === "possible_match" && !e.match_checked) || !!e.ga_log_missing;
+}
+
 function MatchBadges({ status, screeningId, gaLogMissing, preTrial, checked }) {
   // Born before the trial start (PI 2026-10-14): pre-trial Form A records
   // were deleted, so no Form A / GA-log alerts for these births.
@@ -261,8 +272,7 @@ export default function LogOfAllBirths() {
   }, [isSiteLocked, user?.site]);
 
   const alertCount = useMemo(
-    () => siteEntries.filter((e) => !e.pre_trial && (e.match_status === "in_range_no_match"
-      || (e.match_status === "possible_match" && !e.match_checked) || e.ga_log_missing)).length,
+    () => siteEntries.filter(isBirthAlert).length,
     [siteEntries]
   );
   const crPendingCount = useMemo(() => siteEntries.filter((e) => e.cr_pending).length, [siteEntries]);
@@ -361,6 +371,7 @@ export default function LogOfAllBirths() {
       gestation_weeks: entry.gestation_weeks ?? "",
       gestation_days: entry.gestation_days ?? "",
       mode_of_delivery: entry.mode_of_delivery || "",
+      birth_outcome: entry.birth_outcome || "Live birth",
       birth_weight_grams: entry.birth_weight_grams ?? "",
       resuscitation_required: ynLabel(entry.resuscitation_required),
       ppv_required: ynLabel(entry.ppv_required),
@@ -432,6 +443,7 @@ export default function LogOfAllBirths() {
       gestation_weeks: form.gestation_weeks === "" ? null : Number(form.gestation_weeks),
       gestation_days: form.gestation_days === "" ? null : Number(form.gestation_days),
       mode_of_delivery: form.mode_of_delivery || null,
+      birth_outcome: form.birth_outcome || "Live birth",
       birth_weight_grams: form.birth_weight_grams === "" ? null : Number(form.birth_weight_grams),
       resuscitation_required: yn(form.resuscitation_required),
       ppv_required: yn(form.ppv_required),
@@ -613,6 +625,13 @@ export default function LogOfAllBirths() {
             </div>
           </label>
           <label className="lob-field">
+            <span>Birth outcome</span>
+            <select value={form.birth_outcome} onChange={(e) => setField("birth_outcome", e.target.value)}>
+              <option value="Live birth">Live birth</option>
+              <option value="Stillbirth">Stillbirth</option>
+            </select>
+          </label>
+          <label className="lob-field">
             <span>Mode of Delivery</span>
             <select value={form.mode_of_delivery} onChange={(e) => setField("mode_of_delivery", e.target.value)}>
               <option value="">–– Select ––</option>
@@ -744,13 +763,13 @@ export default function LogOfAllBirths() {
             </thead>
             <tbody>
               {visibleEntries.map((e) => {
-                const isAlert = !e.pre_trial && (e.match_status === "in_range_no_match"
-                  || (e.match_status === "possible_match" && !e.match_checked) || e.ga_log_missing);
+                const isAlert = isBirthAlert(e);
                 // "Add reason" only makes sense when Form A is genuinely
                 // missing -- an orphan Form A (matched, but
                 // ga_log_missing=TRUE) has nothing to explain via "reason
                 // not approached", since she WAS screened.
-                const canAddReason = !e.pre_trial && e.match_status === "in_range_no_match";
+                const canAddReason = !e.pre_trial && e.match_status === "in_range_no_match"
+                  && e.birth_outcome !== "Stillbirth";
                 return (
                   <tr
                     key={e.id}
@@ -759,7 +778,10 @@ export default function LogOfAllBirths() {
                   >
                     <td className="lob-entry-no">#{e.id}</td>
                     {showSiteCol && <td className="lob-site-cell">{e.site_name || "—"}</td>}
-                    <td>{e.date_of_birth ? formatDateToDDMMYYYY(e.date_of_birth) : "—"}{e.time_of_birth ? ` ${e.time_of_birth}` : ""}</td>
+                    <td>
+                      {e.date_of_birth ? formatDateToDDMMYYYY(e.date_of_birth) : "—"}{e.time_of_birth ? ` ${e.time_of_birth}` : ""}
+                      {e.birth_outcome === "Stillbirth" && <> <span className="lob-badge">Stillbirth</span></>}
+                    </td>
                     <td>
                       {e.multiple_birth_count != null && e.birth_order != null ? (
                         multipleBirthLabel(e.multiple_birth_count, e.birth_order)
@@ -783,9 +805,13 @@ export default function LogOfAllBirths() {
                     <td>{ynLabel(e.ppv_required) || "—"}</td>
                     <td><MatchBadges status={e.match_status} screeningId={e.matched_screening_id} gaLogMissing={e.ga_log_missing} preTrial={e.pre_trial} checked={e.match_checked} /></td>
                     <td>
-                      {e.reason_not_approached || (canAddReason
-                        ? <button type="button" className="lob-link-btn" onClick={() => startAddReason(e)}>+ Add reason</button>
-                        : "—")}
+                      {e.reason_not_approached
+                        || (e.birth_outcome === "Stillbirth" && e.match_status === "in_range_no_match" ? "Stillbirth (not eligible)" : null)
+                        || (e.outside_enrolment_hours && e.match_status === "in_range_no_match"
+                          ? <span title="Site enrolment hours (set by the Global PI)">{e.enrolment_hours_reason}</span> : null)
+                        || (canAddReason
+                          ? <button type="button" className="lob-link-btn" onClick={() => startAddReason(e)}>+ Add reason</button>
+                          : "—")}
                     </td>
                     <td>
                       <button type="button" className="lob-link-btn" onClick={() => startEdit(e)}>Edit</button>

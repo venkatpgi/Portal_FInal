@@ -1297,6 +1297,10 @@ GA_CHECK_LOG_FOUND_IUFD_PATCHES = [
 # consent (no Form A exists for these, so this is the only place it can
 # be captured at all). Comma-joined, same convention as Screening's own
 # reason_not_approached.
+BIRTH_LOG_OUTCOME_PATCHES = [   # Live birth / Stillbirth (PI 2026-12-01)
+    "ALTER TABLE birth_log_all_births ADD COLUMN IF NOT EXISTS birth_outcome VARCHAR",
+]
+
 BIRTH_LOG_REASON_NOT_APPROACHED_PATCHES = [
     "ALTER TABLE birth_log_all_births ADD COLUMN IF NOT EXISTS reason_not_approached VARCHAR",
     "ALTER TABLE birth_log_all_births ADD COLUMN IF NOT EXISTS reason_not_approached_other VARCHAR",

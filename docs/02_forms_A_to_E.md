@@ -58,7 +58,7 @@ and, once saved, links back to the log entry (`PATCH /ga-check/{id}/link`).
 - **A6 Pregnancy follow-up** (consent Yes only; `components/PregnancyFollowUp.jsx`,
   `PATCH /screenings/{id}/pregnancy-follow-up`, saved without unlocking Form A):
   discharges home undelivered + readmission dates (in order, only the last may
-  lack a readmission), pregnancy outcome (Delivered here / Delivered elsewhere /
+  lack a readmission), pregnancy outcome (Delivered here / Delivered elsewhere / Stillbirth (PI 2026-12-01: no Form B; Form B refuses to save, a draft Form B must be removed first; stage "Stillbirth"; CONSORT Box 7 "No Form B yet" sub-line; ends her Gestation Log entry) /
   Lost to follow-up + date; not "elsewhere/lost" once Form B exists) and
   **consent withdrawn by the woman** + date (not once Form B exists; Form B is
   then refused). Columns `screenings.pregnancy_episodes` (JSON),

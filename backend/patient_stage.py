@@ -31,6 +31,7 @@ STAGES = {
     "readmitted_awaiting": ("Readmitted, awaiting delivery", "active"),
     "delivered_no_form_b": ("Delivered here, Form B missing", "overdue"),
     "delivered_elsewhere": ("Delivered elsewhere", "discharged"),
+    "stillbirth": ("Stillbirth", "failure"),
     "lost_to_follow_up": ("Lost to follow-up (undelivered)", "discharged"),
 }
 
@@ -77,6 +78,8 @@ def followup_stage(episodes, outcome, consent_withdrawn):
         return "delivered_no_form_b"
     if outcome == "Delivered elsewhere":
         return "delivered_elsewhere"
+    if outcome == "Stillbirth":
+        return "stillbirth"
     if outcome == "Lost to follow-up":
         return "lost_to_follow_up"
     if episodes:

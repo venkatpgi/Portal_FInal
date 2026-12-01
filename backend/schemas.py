@@ -3117,6 +3117,7 @@ class BirthLogEntryCreate(BaseModel):
 
     mode_of_delivery: Optional[str] = None
     birth_weight_grams: Optional[float] = None
+    birth_outcome: Optional[str] = None   # "Live birth" / "Stillbirth" (PI 2026-12-01)
 
     resuscitation_required: Optional[bool] = None
     ppv_required: Optional[bool] = None
@@ -3146,6 +3147,9 @@ class BirthLogEntryOut(BirthLogEntryCreate):
     match_status: Optional[str] = None
     match_checked: Optional[str] = None   # possible match answered "different woman": confirmed_correct / awaiting_signoff
     ga_log_missing: Optional[bool] = None
+    # Site enrolment hours (site_hours.py): computed, not a column
+    outside_enrolment_hours: Optional[bool] = None
+    enrolment_hours_reason: Optional[str] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 
