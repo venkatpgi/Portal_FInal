@@ -3,6 +3,7 @@ import { createPortal, flushSync } from "react-dom";
 import { ChevronDown, ChevronRight, Copy, Printer, X } from "lucide-react";
 import { formatDateToDDMMYYYY, formatTimeAmPm } from "./utils/datetime";
 import { dayOfLifeSpan } from "./utils/dayOfLife";
+import { dmsWindowEnd, dmsWindowStart } from "./utils/dmsDayWindow";
 import {
   formatMmlTableCell,
   formatMmlTableDetailLines,
@@ -17,16 +18,26 @@ import {
   buildMmlTableViewCsv,
 } from "./utils/mmlTableView";
 
+// Day of life over the SHEET window (08:00 -> 08:00; the first sheet starts
+// at birth), not over the calendar date (PI 2026-12-01).
 function dolSubtitleForDate(birth, ymd) {
   if (!birth || !ymd) return null;
-  const from = new Date(`${ymd}T00:00:00`);
-  const span = dayOfLifeSpan(birth, from, new Date(from.getTime() + 86400000));
+  const pad = (n) => String(n).padStart(2, "0");
+  const dobYmd = `${birth.getFullYear()}-${pad(birth.getMonth() + 1)}-${pad(birth.getDate())}`;
+  const tobHm = `${pad(birth.getHours())}:${pad(birth.getMinutes())}`;
+  const from = dmsWindowStart(ymd, dobYmd, tobHm);
+  const to = dmsWindowEnd(ymd, dobYmd, tobHm);
+  if (!from || !to || to <= birth) return null;
+  // the first sheet starts exactly at birth: pass no start so the span reports "born"
+  const span = dayOfLifeSpan(birth, from.getTime() <= birth.getTime() ? null : from, to);
   if (!span) return null;
+  const last = span.switches.length ? span.switches[span.switches.length - 1].day : null;
+  const dol = `DOL ${span.startDay}${last ? ` → ${last}` : ""}`;
   if (span.born) {
-    const hm = `${String(span.born.getHours()).padStart(2, "0")}:${String(span.born.getMinutes()).padStart(2, "0")}`;
-    return `Born ${formatTimeAmPm(hm)} · DOL ${span.startDay}`;
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    return `Born ${span.born.getDate()} ${months.at(span.born.getMonth())} ${formatTimeAmPm(tobHm)} · ${dol}`;
   }
-  return `DOL ${span.startDay}`;
+  return dol;
 }
 
 function sheetModePillLabel(mode) {
