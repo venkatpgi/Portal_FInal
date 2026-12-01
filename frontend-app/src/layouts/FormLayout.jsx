@@ -73,6 +73,7 @@ const FormLayout = ({ children, currentForm, headerProps }) => {
           idBadge={headerProps?.idBadge}
         />
         <main className="form-layout-content">
+          <BackToListButton navigate={navigate} />
           <TwinBanner />
           <DeathReportBanner />
           <SaeDeadlineBanner />
@@ -86,3 +87,19 @@ const FormLayout = ({ children, currentForm, headerProps }) => {
 };
 
 export default FormLayout;
+
+
+// "Back to <list>" after opening a baby from a View Entries list such as
+// Randomised (PI 2026-12-01). The list is remembered for this browser tab.
+function BackToListButton({ navigate }) {
+  let back = null;
+  try { back = JSON.parse(sessionStorage.getItem("ve_back_to_list") || "null"); } catch (e) { back = null; }
+  if (!back || !back.key) return null;
+  return (
+    <div className="form-back-to-list">
+      <button type="button" onClick={() => navigate(`/entries?list=${encodeURIComponent(back.key)}`)}>
+        ← Back to {back.label || "list"} list
+      </button>
+    </div>
+  );
+}
