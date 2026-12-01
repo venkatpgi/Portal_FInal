@@ -46,6 +46,10 @@ function buildUser(token, profile) {
     full_name: fullName,
     role: payload.role || profile?.role || "nurse",
     site: payload.site_name || profile?.site_name || "",
+    // Same value under the name the rest of the app checks (utils/roles.js
+    // canUseShiftReport, page "Site:" notes). Missing before 2026-12-01, so
+    // site staff never saw the Follow-up list / Twice-daily report links.
+    site_name: payload.site_name || profile?.site_name || "",
     exp: payload.exp || null,
     must_change_password: mustChange,
   };
