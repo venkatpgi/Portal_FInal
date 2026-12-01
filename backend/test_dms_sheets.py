@@ -9,14 +9,25 @@ MORNING = datetime(2026, 11, 3, 7, 30)
 NOON = datetime(2026, 11, 3, 12, 0)
 
 
-def test_open_dates_unchanged():
-    assert open_dates(MORNING) == [date(2026, 11, 2), date(2026, 11, 3)]
-    assert open_dates(NOON) == [date(2026, 11, 3)]
+def test_current_sheet_and_five_before_take_new_readings():
+    """PI 2026-12-01: the current sheet and the 5 before it are open."""
+    assert open_dates(NOON) == [date(2026, 10, 29), date(2026, 10, 30), date(2026, 10, 31),
+                                date(2026, 11, 1), date(2026, 11, 2), date(2026, 11, 3)]
+    # before 08:00 the current sheet is yesterday's; today's record stays open
+    assert open_dates(MORNING)[0] == date(2026, 10, 28) and open_dates(MORNING)[-2:] == [
+        date(2026, 11, 2), date(2026, 11, 3)]
+    assert sheet_mode(date(2026, 11, 2), NOON, DOB, None, [])["mode"] == "open"
+    assert sheet_mode(date(2026, 10, 29), NOON, DOB, None, [])["mode"] == "open"
 
 
-def test_earlier_sheet_is_for_corrections():
-    assert sheet_mode(date(2026, 11, 2), NOON, DOB, None, [])["mode"] == "correction"
+def test_sheet_older_than_five_is_for_corrections():
+    assert sheet_mode(date(2026, 10, 28), NOON, DOB, None, [])["mode"] == "correction"
     assert sheet_mode(DOB, NOON, DOB, None, [])["mode"] == "correction"
+
+
+def test_recent_sheet_closes_when_its_helper_day_is_locked():
+    m = sheet_mode(date(2026, 11, 1), NOON, DOB, None, ["Helper 4"])
+    assert m["mode"] == "closed" and "locked" in m["reason"]
 
 
 def test_closed_sheets_give_a_reason():

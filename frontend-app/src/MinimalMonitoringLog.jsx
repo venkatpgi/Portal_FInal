@@ -2067,7 +2067,7 @@ function EntryBlock({
 
       {!showForm && (
         <p className="mml-correction-hint">
-          Earlier sheet: tap <strong>Edit</strong> on a reading below to correct it. New readings go on today&apos;s open sheet.
+          Older sheet: tap <strong>Edit</strong> on a reading below to correct it. New readings go on the current sheet or any of the 5 sheets before it.
         </p>
       )}
       {showForm && (
@@ -3729,8 +3729,8 @@ export default function MinimalMonitoringLog() {
           </div>
 
           <p id="mml-sheet-help" className="mml-sheet-note mml-sheet-note--compact">
-            New readings go on today&apos;s open sheet (until {MML_DROPDOWN_CUTOFF_HOUR}:00, yesterday still counts as open).
-            Choose another date to review or correct past entries.
+            New readings go on the current sheet or any of the 5 sheets before it (until that day&apos;s Helper is locked).
+            Older sheets take corrections only.
           </p>
 
           {!stayEnd && showEndForm && (
@@ -3780,7 +3780,7 @@ export default function MinimalMonitoringLog() {
             <div className="rcn-status-banner mml-correction-banner">
               <div className="rcn-status-banner-text">
                 <strong>Correcting {formatDateToDDMMYYYY(sheetDate)}</strong>
-                <span>Edit or remove saved readings here. To log new spot values, switch to today&apos;s open sheet.</span>
+                <span>Edit or remove saved readings here. This sheet is older than the last 5: new readings go on a recent sheet.</span>
               </div>
             </div>
           )}

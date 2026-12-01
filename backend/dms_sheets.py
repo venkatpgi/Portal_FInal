@@ -1,8 +1,10 @@
-"""Which DMS sheets can be opened, and for what (PI 2026-11-03).
+"""Which DMS sheets can be opened, and for what (PI 2026-11-03, 2026-12-01).
 
-New readings go on today's sheet, or yesterday's until 08:00 (unchanged).
-An earlier sheet, from the date of birth to the end of stay, opens for
-corrections: saved readings can be edited or removed, nothing added. It
+New readings go on the current sheet (today's from 08:00, yesterday's
+before 08:00) and on the OPEN_PAST_SHEETS sheets before it (PI 2026-12-01:
+staff fill missed readings late, as on the Helpers). Older sheets, from the
+first sheet to the end of stay, open for corrections only: saved readings can
+be edited or removed, nothing added. Any sheet, recent or older,
 closes once any of that day's Helper 2 / 4 / 5 days is locked (Submit),
 because the DMS has then been signed off into the CRF; an active Override &
 Unlock on the locked Helper day reopens it. Day N = date of birth + N - 1,
@@ -20,15 +22,34 @@ HELPERS = ("Helper 2", "Helper 4", "Helper 5")
 META = ("id", "date", "time", "slot_time")   # as hasEntryData in MinimalMonitoringLog.jsx
 
 
-def open_dates(now: datetime) -> list[date]:
-    """Sheets that take new readings."""
+OPEN_PAST_SHEETS = 5     # sheets before the current one that still take new readings (PI 2026-12-01)
+
+
+def current_dates(now: datetime) -> list[date]:
+    """The current sheet(s), open whatever else applies (as before 2026-12-01):
+    today, and yesterday until 08:00."""
     today = now.date()
     return [today - timedelta(days=1), today] if now.hour < CUTOFF_HOUR else [today]
 
 
+def open_dates(now: datetime) -> list[date]:
+    """Sheets that take new readings: the current sheet and the 5 before it.
+    Today's calendar date stays in the list before 08:00 because readings
+    after midnight on the current sheet are stored on the next date's record."""
+    today = now.date()
+    current = today - timedelta(days=1) if now.hour < CUTOFF_HOUR else today
+    dates = [current - timedelta(days=k) for k in range(OPEN_PAST_SHEETS, -1, -1)]
+    if today not in dates:
+        dates.append(today)
+    return dates
+
+
 def sheet_mode(on: date, now: datetime, dob: date | None, end: date | None, locked_by: list[str]) -> dict:
-    """{mode: open | correction | closed, reason}. locked_by: Helpers whose day for `on` is locked."""
-    if on in open_dates(now):
+    """{mode: open | correction | closed, reason}. locked_by: Helpers whose day for `on` is locked.
+    The current sheet is always open (PI 2026-11-03). One of the 5 sheets
+    before it is open unless it is closed (before the first sheet, after the
+    end of stay, Helper day locked) -- PI 2026-12-01."""
+    if on in current_dates(now):
         return {"mode": "open", "reason": None}
     if on > now.date():
         return {"mode": "closed", "reason": "This date is in the future."}
@@ -40,6 +61,8 @@ def sheet_mode(on: date, now: datetime, dob: date | None, end: date | None, lock
         return {"mode": "closed",
                 "reason": f"{', '.join(locked_by)} for this day {'is' if len(locked_by) == 1 else 'are'} locked. "
                           "Ask the Global PI to unlock the Helper day to correct it."}
+    if on in open_dates(now):
+        return {"mode": "open", "reason": None}
     return {"mode": "correction", "reason": None}
 
 
@@ -97,7 +120,7 @@ def check_sheet(db, enrollment_id: str, on_date: str, now: datetime) -> str:
         on = datetime.strptime(on_date, "%Y-%m-%d").date()
     except (TypeError, ValueError):
         raise HTTPException(status_code=400, detail="on_date must be YYYY-MM-DD")
-    if on in open_dates(now):
+    if on in current_dates(now):
         return "open"
     dob, end = _context(db, enrollment_id)
     m = sheet_mode(on, now, dob, end, locked_helpers(db, enrollment_id, dob).get(on, []))
