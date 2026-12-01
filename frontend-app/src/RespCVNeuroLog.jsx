@@ -1236,6 +1236,12 @@ export default function RespCVNeuroLog() {
         recordDate,
         mmlWinCtx,
       );
+      // The page may have moved to another sheet while this loaded (it opens
+      // on Day 1, then jumps to today's / the last DMS sheet). Values for the
+      // old sheet must not land in the new one: the DMS autosave would store
+      // them in the wrong record (PI 2026-12-01, 01-A-786). Same guard as
+      // Helpers 4 and 5.
+      if (activeDayDateRef.current !== recordDate) return;
 
       const cv = cvStateRef.current;
       const bolusSync = mmlSyncTransfusionYnFromMml(
@@ -1269,6 +1275,7 @@ export default function RespCVNeuroLog() {
         loadMmlListFieldForHelperDay(enrollmentId, recordDate, "cv_d", "pda_agent", { bustCache, mmlWinCtx }),
         loadMmlListFieldForHelperDay(enrollmentId, recordDate, "resp_d", "postnatal_steroids", { bustCache, mmlWinCtx }),
       ]);
+      if (activeDayDateRef.current !== recordDate) return;   // sheet changed while loading
       const computed = computeBloodGasAutofillFromMml(readings);
       const episodeComputed = computeEpisodeAutofillFromMml(episodeReadings);
       let anyBgChanged = false;
