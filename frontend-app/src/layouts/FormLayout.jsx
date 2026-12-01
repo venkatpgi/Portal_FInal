@@ -98,7 +98,7 @@ function BackToListButton({ navigate }) {
   return (
     <div className="form-back-to-list">
       <button type="button" onClick={() => navigate(`/entries?list=${encodeURIComponent(back.key)}`)}>
-        ← Back to {back.label || "list"} list
+        ← Back to {back.label || "the"} list
       </button>
     </div>
   );

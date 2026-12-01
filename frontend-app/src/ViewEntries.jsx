@@ -785,8 +785,9 @@ export default function ViewEntries() {
   useEffect(() => {
     const key = new URLSearchParams(window.location.search).get("list");
     if (!key) return;
-    let label = key;
-    try { label = JSON.parse(sessionStorage.getItem("ve_back_to_list") || "{}").label || key; } catch (e) { /* ignore */ }
+    const tile = [...SCREENING_TILES, ...RANDOMISATION_TILES].find(t => t.key === key);
+    let label = tile?.label || key;
+    try { label = tile?.label || JSON.parse(sessionStorage.getItem("ve_back_to_list") || "{}").label || key; } catch (e) { /* ignore */ }
     setKpiModal({ key, label });
     window.history.replaceState(null, "", window.location.pathname);
   }, []);
