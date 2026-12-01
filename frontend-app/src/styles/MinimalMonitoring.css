@@ -2448,3 +2448,19 @@
 .mml-drug-times { color: #64748b; font-variant-numeric: tabular-nums; }
 .mml-drug-stopped { margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: #fee2e2; color: #991b1b; font-size: 11px; font-weight: 600; }
 .mml-stopped-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: #334155; }
+
+/* PI 2026-12-01: the table had ~140 px under the filters (header row ~100 px
+   of it), so it looked frozen. The popup body scrolls as a whole, the filter
+   toolbar scrolls away, and the grid gets a real height of its own. */
+.mml-tv-modal.rcn-modal--wide .mml-tv-body {
+  overflow-y: auto;
+}
+.mml-tv-modal .mml-tv-sticky-toolbar {
+  position: static;
+}
+.mml-tv-modal .mml-tv-grid-scroll {
+  flex: none;
+  min-height: min(60vh, 560px);
+  max-height: min(72vh, 760px);
+  overflow: auto;
+}
