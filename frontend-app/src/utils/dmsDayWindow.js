@@ -314,12 +314,17 @@ export function formatDmsSheetWindowEndpoint(dt) {
  * @returns {{ primary: string, secondary: string } | null}
  */
 export function describeDmsSheetWindowBanner(anchorYmd, dobYmd = null, tobHm = null) {
+  // PI 2026-12-01: show the sheet's real start and end (it ends at 08:00, not
+  // 07:00); the first sheet starts at birth and may last only an hour.
   if (!anchorYmd) return null;
   const from = dmsWindowStart(anchorYmd, dobYmd, tobHm);
-  const to = dmsWindowEndInclusive(anchorYmd, dobYmd, tobHm);
+  const to = dmsWindowEnd(anchorYmd, dobYmd, tobHm);
   if (!from || !to) return null;
+  const first = Boolean(dobYmd && tobHm && anchorYmd === firstSheetDate(dobYmd, tobHm));
   return {
-    primary: `This sheet: ${formatDmsSheetWindowEndpoint(from)} → ${formatDmsSheetWindowEndpoint(to)} (IST, through 7:00 AM)`,
-    secondary: "NICU day = sheet date · 8:00 AM–7:00 AM · Before 08:00, default open sheet = yesterday",
+    primary: `This sheet: ${first ? "from birth " : ""}${formatDmsSheetWindowEndpoint(from)} → ${formatDmsSheetWindowEndpoint(to)} (IST)`,
+    secondary: first
+      ? "First sheet: starts at the time of birth and ends at 08:00. Later sheets run 08:00 → 08:00."
+      : "Hourly slots 08:00 … 07:00. A reading timed before 08:00 belongs to the previous day's sheet.",
   };
 }

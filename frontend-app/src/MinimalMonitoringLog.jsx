@@ -3697,7 +3697,7 @@ export default function MinimalMonitoringLog() {
             )}
             {sheetDate && dobYmd && (
               <p className="mml-dol-line mml-dol-line--toolbar">
-                {birth ? describeDayOfLife(sheetDol) : "Day of life: enter time of birth in Form B."}
+                {birth ? describeDayOfLife(sheetDol, { withDate: true }) : "Day of life: enter time of birth in Form B."}
               </p>
             )}
             {!stayEnd && !isReadOnlyUser(user) && !showEndForm && (

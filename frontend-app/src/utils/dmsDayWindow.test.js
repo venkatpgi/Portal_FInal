@@ -69,12 +69,16 @@ test("birth-date pre-08:00 scheduled slots before TOB are before birth", () => {
   expect(flowsheetSlotIsBeforeBirth(dob, "06:00", min, dob, "07:00")).toBe(true);
 });
 
-test("sheet window banner: the 10 Jan sheet runs 10 Jan 08:00 to 11 Jan 07:00", () => {
+test("sheet window banner: real start and end (10 Jan 08:00 to 11 Jan 08:00)", () => {
   const banner = describeDmsSheetWindowBanner("2026-01-10");
-  expect(banner?.primary).toMatch(/10 Jan 2026 08:00/);
-  expect(banner?.primary).toMatch(/11 Jan 2026 07:00/);
+  expect(banner?.primary).toMatch(/10 Jan 2026 08:00 → 11 Jan 2026 08:00/);
   expect(banner?.primary).toContain("(IST");
-  expect(banner?.secondary).toContain("8:00 AM–7:00 AM");
+});
+
+test("first-sheet banner, born 1 Dec 07:00 (PI 2026-12-01): from birth to 08:00", () => {
+  const b = describeDmsSheetWindowBanner("2026-11-30", "2026-12-01", "07:00");
+  expect(b?.primary).toMatch(/from birth 1 Dec 2026 07:00 → 1 Dec 2026 08:00/);
+  expect(b?.secondary).toMatch(/First sheet/);
 });
 test("night first sheet (born 03:00): slots before birth are before birth", () => {
   const dob = "2026-11-30";
