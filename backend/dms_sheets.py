@@ -104,7 +104,12 @@ def sheet_dates(db, enrollment_id: str, now: datetime) -> list[dict]:
     end of stay or today, newest first, closed ones included with the reason."""
     dob, end = _context(db, enrollment_id)
     locks = locked_helpers(db, enrollment_id, dob)
-    last = min(now.date(), end) if end else now.date()
+    # The newest sheet is the CURRENT one: before 08:00 today's sheet has not
+    # started, so it is not listed (PI 2026-12-02: night readings typed on the
+    # "today" sheet vanished from view -- they belong to yesterday's sheet).
+    # Saves to today's record before 08:00 are still accepted (check_sheet).
+    current = now.date() - timedelta(days=1) if now.hour < CUTOFF_HOUR else now.date()
+    last = min(current, end) if end else current
     first = dob or open_dates(now)[0]
     out, d = [], last
     while d >= first:
