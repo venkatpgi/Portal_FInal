@@ -1938,6 +1938,11 @@ class StudyOutcomesCreate(BaseModel):
     mortality_after_discharge_time: Optional[str] = None
     mortality_after_discharge_age_days: Optional[float] = None
 
+    # I.7 Final composite outcome summary (Yes / No / NA).
+    composite_outcome_1: Optional[str] = None
+    composite_outcome_2: Optional[str] = None
+    mri_abnormality: Optional[str] = None
+
     # Free-text Additional information per CRF row number, e.g. {"1": "note", "7": "..."}
     crf_additional_notes: Optional[dict] = None
 

@@ -833,14 +833,14 @@ export default function Fio2AUCForm() {
   // "/resp-cv-neuro/..." which does not exist and previously led to a blank page.
   const handleNext = async () => {
     const ok = await handleSubmit();
-    if (ok) navigate(`/infect-gi-hema-log/${enrollmentId}`);
+    if (ok) navigate(`/form-j/${enrollmentId}`);
   };
 
   const handlePrevious = async () => {
     if (hasUnsavedChanges) {
       try { await autoSave(); } catch (err) { console.error("Save before back failed:", err); }
     }
-    navigate(`/vs6-1/${enrollmentId}`);
+    navigate(`/form-i/${enrollmentId}`);
   };
 
   // FIX (Export PDF): previously just called window.print() directly, which
@@ -869,8 +869,8 @@ export default function Fio2AUCForm() {
       {/*  PAGE HEADER (matches FormC/D/E style)  */}
       <div className="form-header-action-row">
         <div className="form-header-title-area">
-          <div className="form-breadcrumb"><span style={{fontSize:12}}></span> HELPER FORM 3</div>
-          <h2 className="form-main-title">FiO2 Logging</h2>
+          <div className="form-breadcrumb"><span style={{fontSize:12}}></span> FORM J</div>
+          <h2 className="form-main-title">Oxygen Related Outcomes</h2>
           <p className="form-main-subtitle">Area under the FiO2 curve - first 7 days of life</p>
         </div>
         <div className="form-header-meta-area">
@@ -909,78 +909,51 @@ export default function Fio2AUCForm() {
       {/*  MAIN  */}
       <main className="fio2-main">
 
-        {/*  KPI CARDS  */}
-        <section className="fio2-kpi-grid">
-          {/* Wide card: Total AUC + Excess O2 */}
-          <div className="kpi-card kpi-card--primary">
-            <div className="kpi-primary-left">
-              <p className="kpi-label">7-Day Cumulative Total</p>
-              <div className="kpi-value-row">
-                <span className="kpi-big">{grandTotal.toFixed(1)}</span>
-                <span className="kpi-unit">FiO2-hr</span>
+        <section className="fio2-log">
+          <div className="fio2-log-head">
+            <div>
+              <h3 className="fio2-section-title">Daily oxygen log</h3>
+              <p className="fio2-log-lead">
+                A day is listed when Helper 2 records Supplemental O₂ = Yes. Enter the FiO₂ that was actually delivered.
+              </p>
+            </div>
+            <div className="fio2-section-actions">
+              <button
+                type="button"
+                className="btn-export"
+                onClick={() => syncDaysFromHelper2({ preserveLocal: true, showToast: true })}
+                disabled={helper2Refreshing || daysLoading}
+                title="Re-sync which days appear from Helper Form 2 (Supplemental O₂ = Yes)"
+              >
+                <RefreshCw size={14} className={helper2Refreshing ? "fio2-spin" : ""} />
+                {helper2Refreshing ? "Refreshing…" : "Refresh from Helper 2"}
+              </button>
+              <button type="button" className="btn-export" onClick={handleExportPdf}>
+                Export PDF
+              </button>
+            </div>
+          </div>
+
+          {days.length > 0 && (
+            <div className="fio2-summary">
+              <div>
+                <span>7-day total</span>
+                <strong>{grandTotal.toFixed(1)} <em>FiO₂-hr</em></strong>
+              </div>
+              <div>
+                <span>Excess O₂</span>
+                <strong>{excessO2} <em>&gt;21% FiO₂-hr</em></strong>
+              </div>
+              <div>
+                <span>Mean FiO₂</span>
+                <strong>{meanFiO2}%</strong>
+              </div>
+              <div>
+                <span>Days complete</span>
+                <strong>{daysComplete} / {days.length}</strong>
               </div>
             </div>
-            <div className="kpi-primary-right">
-              <p className="kpi-label">Cumulative Excess O2</p>
-              <div className="kpi-value-row kpi-value-row--right">
-                <span className="kpi-big">{excessO2}</span>
-                <span className="kpi-unit">&gt;21% FiO2-hr</span>
-              </div>
-            </div>
-            <div className="kpi-glow" />
-          </div>
-
-          {/* Mean FiO2 */}
-          <div className="kpi-card kpi-card--white">
-            <p className="kpi-label kpi-label--muted">Average Mean FiO2</p>
-            <div className="kpi-value-row">
-              <span className="kpi-big kpi-big--dark">{meanFiO2}%</span>
-              <span className="kpi-unit kpi-unit--muted">Trial Avg</span>
-            </div>
-            <div className="kpi-progress-track">
-              <div className="kpi-progress-fill" style={{ width: `${clamp(parseFloat(meanFiO2), 0, 100)}%` }} />
-            </div>
-          </div>
-
-          {/* Days complete */}
-          <div className="kpi-card kpi-card--white">
-            <p className="kpi-label kpi-label--muted">Days Complete</p>
-            <div className="kpi-value-row">
-              <span className="kpi-big kpi-big--dark">
-                {days.length ? `${daysComplete} / ${days.length}` : "—"}
-              </span>
-            </div>
-            <div className="kpi-progress-track">
-              <div
-                className="kpi-progress-fill kpi-progress-fill--green"
-                style={{ width: `${days.length ? (daysComplete / days.length) * 100 : 0}%` }}
-              />
-            </div>
-          </div>
-        </section>
-
-        {/*  LOGGING TITLE  */}
-        <div className="fio2-section-header">
-          <h3 className="fio2-section-title">
-            <span className="fio2-section-icon">&#128203;</span>
-            Daily FiO2 Logging (Supplemental O₂ days)
-          </h3>
-          <div className="fio2-section-actions">
-            <button
-              type="button"
-              className="btn-export"
-              onClick={() => syncDaysFromHelper2({ preserveLocal: true, showToast: true })}
-              disabled={helper2Refreshing || daysLoading}
-              title="Re-sync which days appear from Helper Form 2 (Supplemental O₂ = Yes)"
-            >
-              <RefreshCw size={14} className={helper2Refreshing ? "fio2-spin" : ""} />
-              {helper2Refreshing ? "Refreshing…" : "Refresh from Helper 2"}
-            </button>
-            <button type="button" className="btn-export" onClick={handleExportPdf}>
-              &#11123; Export PDF
-            </button>
-          </div>
-        </div>
+          )}
 
         {/*  DAY CARDS  */}
         {helper2SyncError && (
@@ -995,7 +968,7 @@ export default function Fio2AUCForm() {
             <div className="fio2-empty-state">
               {helper2SyncError
                 ? "Couldn't load Helper 2 data — see the message above. This is not the same as \"no Supplemental O₂ days\"."
-                : "FiO2 logging starts once Helper Form 2 records a day with Supplemental O₂ = Yes."}
+                : "No Supplemental O₂ days in Helper 2 yet."}
             </div>
           ) : days.map((d, idx) => {
             const dAuc  = dayAUC(d.w1, d.w2);
@@ -1014,6 +987,7 @@ export default function Fio2AUCForm() {
             // Listed days are Helper 2 Supplemental O₂ = Yes (union saved FiO₂).
             // Each is independently editable — do not lock Day N until Day N−1 is complete.
             const isLocked = false;
+            const dayDate = formatDateDisplay(calendarDateForNicuDay(day1Date, d.day));
 
             return (
               <div key={d.day} className={`day-card${d.expanded ? " day-card--open" : ""}${isLocked ? " day-card--locked" : ""}`}>
@@ -1026,7 +1000,7 @@ export default function Fio2AUCForm() {
                       {isLocked ? "L" : d.day}
                     </span>
                     <span className="day-title">
-                      Day {d.day}
+                      Day {d.day}{dayDate ? <span className="day-date">{dayDate}</span> : null}
                     </span>
                     {!d.expanded && !isLocked && (
                       <div className="day-preview-chips">
@@ -1127,19 +1101,16 @@ export default function Fio2AUCForm() {
           })}
         </div>
 
-        {/*  INFO CARD  */}
-        <div className="info-card">
-          <span className="info-icon">&#9432;</span>
-          <div className="info-content">
-            <h4 className="info-title">Logging Rules &amp; Formulas</h4>
+          <details className="fio2-rules">
+            <summary>How the totals are calculated</summary>
             <ul className="info-list">
-              <li><strong>Daily Cumulative AUC</strong> = Sum of (FiO2 x Hours) for the full 24h period.</li>
-              <li><strong>Excess O2 AUC</strong> = Total Cumulative AUC - (21% x 24 hours).</li>
-              <li>Record actual FiO2 delivered, even if it differs from the prescribed set point.</li>
-              <li>If FiO2 changed within a 12h block, add a new row to record the duration of each FiO2 level.</li>
+              <li><strong>Daily cumulative AUC</strong> = sum of (FiO₂ × hours) for the full 24h period.</li>
+              <li><strong>Excess O₂ AUC</strong> = total cumulative AUC − (21% × 24 hours).</li>
+              <li>Record the FiO₂ actually delivered, even when it differs from the prescribed set point.</li>
+              <li>If FiO₂ changed inside a 12-hour window, add a row for each FiO₂ and its duration.</li>
             </ul>
-          </div>
-        </div>
+          </details>
+        </section>
 
         {/*  MESSAGE  */}
         {message && (
@@ -1155,7 +1126,7 @@ export default function Fio2AUCForm() {
       <div className="form-navigation">
         <button type="button" className="btn btn-secondary btn-outline"
           onClick={handlePrevious}>
-          <ArrowLeft size={15} /> Resp / CV / Neuro
+          <ArrowLeft size={15} /> Form I
         </button>
         <button type="button" className="btn btn-save btn-outline-blue"
           onClick={handleSubmit}>
@@ -1166,18 +1137,11 @@ export default function Fio2AUCForm() {
           <Save size={15} /> Save for Later
         </button>
         <div className="footer-step-indicator">
-          <span className="step-text">HELPER 3 OF 5</span>
-          <div className="step-progress-line">
-            <div className="progress-segment active" />
-            <div className="progress-segment active" />
-            <div className="progress-segment active" />
-            <div className="progress-segment" />
-            <div className="progress-segment" />
-          </div>
+          <span className="step-text">FORM J</span>
         </div>
         <button type="button" className="btn btn-primary"
           onClick={handleNext} disabled={!isSaved}>
-          Infect / GI / Hema <ArrowRight size={15} />
+          Form K <ArrowRight size={15} />
         </button>
       </div>
 

@@ -859,9 +859,9 @@ export default function FormY_SAE() {
       <div className="form-header-action-row">
         <div className="form-header-title-area">
           <div className="form-breadcrumb">
-            <Home size={12} /> FORM Y
+            <Home size={12} /> SAE REPORT
           </div>
-          <h1 className="form-main-title">Serious Adverse Event (SAE) Reporting</h1>
+          <h1 className="form-main-title">Form Y</h1>
           <p className="form-main-subtitle">
             Report within 24 hours of awareness of the event · Initial / Follow-up / Final
           </p>
@@ -1363,7 +1363,7 @@ export default function FormY_SAE() {
       )}
 
       <FormNavBar
-        backLabel="AE Form"
+        backLabel="AE List"
         nextLabel="SAE List"
         step={1}
         totalSteps={3}

@@ -26,7 +26,7 @@ import { useRegisterActiveFormSession } from "./context/ActiveFormSessionContext
 import { normalizeHelperDob } from "./hooks/useHelperDobSyncDay1";
 import { resolveEffectiveGestation } from "./utils/gestation";
 import { mmlSyncAggregateFieldFromMml } from "./utils/mmlHelperSync";
-import { mmlRowInHelperWindow, mmlSheetDatesForHelperDay } from "./utils/mmlHelperWindow";
+import { mmlHelperWindowCtx, mmlRowInHelperWindow, mmlSheetDatesForHelperDay } from "./utils/mmlHelperWindow";
 import { normalizeYmd } from "./utils/mmlRespASync";
 import { rememberActiveDay, HELPER_SESSION_KEY_INFECT_GI_HEMA } from "./utils/helperSession";
 import { apiDetailMessage, expectedUpdatedAtConfig, isStaleWrite, STALE_WRITE_MESSAGE } from "./utils/staleWrite";
@@ -564,7 +564,6 @@ function ProgressRing({ percent }) {
 function YNRow({ label, value, onChange, disabled, hidden, status = null, onStatusChange = null, allowAwaited = false }) {
   if (hidden) return null;
   const isAwaited  = status === STATUS_AWAITED;
-  const isSentinel = isAwaited;
   const toggleStatus = (s) => {
     if (disabled || !onStatusChange) return;
     if (status === s) { onStatusChange(null); return; }
@@ -585,18 +584,22 @@ function YNRow({ label, value, onChange, disabled, hidden, status = null, onStat
           </div>
         )}
       </div>
+      {isAwaited ? (
+        <span className="rcn-yn-sentinel rcn-yn-sentinel--awaited">{status}</span>
+      ) : (
       <div className="rcn-yn">
-        <button type="button"
-          className={`rcn-yn-btn rcn-yn-yes${value === true ? " rcn-yn-active-yes" : ""}`}
-          onClick={() => !disabled && !isSentinel && onChange(value === true ? null : true)}
-          disabled={disabled || isSentinel}
-        >Yes</button>
-        <button type="button"
-          className={`rcn-yn-btn rcn-yn-no${value === false ? " rcn-yn-active-no" : ""}`}
-          onClick={() => !disabled && !isSentinel && onChange(value === false ? null : false)}
-          disabled={disabled || isSentinel}
-        >No</button>
+            <button type="button"
+              className={`rcn-yn-btn rcn-yn-yes${value === true ? " rcn-yn-active-yes" : ""}`}
+              onClick={() => !disabled && onChange(value === true ? null : true)}
+              disabled={disabled}
+            >Yes</button>
+            <button type="button"
+              className={`rcn-yn-btn rcn-yn-no${value === false ? " rcn-yn-active-no" : ""}`}
+              onClick={() => !disabled && onChange(value === false ? null : false)}
+              disabled={disabled}
+            >No</button>
       </div>
+      )}
     </div>
   );
 }
@@ -1110,10 +1113,10 @@ export default function InfectGIHemaLog() {
   const [dmsSaveTick, setDmsSaveTick] = useState(0);
   const noteDmsChange = () => { dmsChangedRef.current = true; setDmsSaveTick(n => n + 1); };
 
-  const mmlWindowCtx = useMemo(() => ({
-    dobYmd: (birthDate || day1Date) ? String(birthDate || day1Date).slice(0, 10) : null,   // real DOB; day1Date = first sheet
-    tobHm: birthTime ? String(birthTime).slice(0, 5) : null,
-  }), [birthDate, day1Date, birthTime]);
+  const mmlWindowCtx = useMemo(
+    () => mmlHelperWindowCtx(birthDate, birthTime),
+    [birthDate, birthTime],
+  );
 
   const applyFeedVolumeFromMml = async (recordDate = activeDayDate, { bustCache = false } = {}) => {
     if (!enrollmentId || !recordDate) return;
@@ -2066,7 +2069,7 @@ export default function InfectGIHemaLog() {
         {/* ══ PATIENT INFO HEADER ══ */}
         <div className="rcn-patient-header">
           <div className="rcn-patient-header-title">
-            <div className="rcn-patient-header-badge">HELPER FORM 4</div>
+            <div className="rcn-patient-header-badge">HELPER FORM 3</div>
             <h2 className="rcn-patient-header-form-name">Infection / GI / Hematology Daily Log</h2>
             <p className="rcn-patient-header-subtitle">NICU Day-by-Day Structured Assessment</p>
           </div>

@@ -13,7 +13,7 @@ import { resolveEffectiveGestation } from "./utils/gestation";
 import FormNavBar from "./components/FormNavBar";
 import { usePatient } from "./context/PatientContext";
 import { useFormProgress } from "./context/FormProgressContext";
-import { Home, Building2, Wind, BarChart2 } from "lucide-react";
+import { Home, Building2, Wind } from "lucide-react";
 import { isFormLComplete } from "./utils/formCompletion";
 
 const MINUTE_LABELS = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"];
@@ -78,24 +78,6 @@ function normalizeMinutes(arr) {
     base[i] = v === null || v === undefined ? "" : String(v);
   }
   return base;
-}
-
-function YesNo({ value, onChange, allowNA = false }) {
-  const opts = allowNA ? ["Yes", "No", "NA"] : ["Yes", "No"];
-  return (
-    <div className={`fl-yn${allowNA ? " with-na" : ""}`}>
-      {opts.map((opt) => (
-        <button
-          key={opt}
-          type="button"
-          className={`${opt === "Yes" ? "yes" : opt === "No" ? "no" : "na"}${value === opt ? " active" : ""}`}
-          onClick={() => onChange(opt)}
-        >
-          {opt === "NA" ? "N/A" : opt.toUpperCase()}
-        </button>
-      ))}
-    </div>
-  );
 }
 
 function DateField({ value, onChange, disabled = false, minDate, maxDate }) {
@@ -175,29 +157,6 @@ function buildPayload(data) {
   };
 }
 
-/** Composite / MRI suggestion strip (PI 2026-09-30): shows the suggested
- *  value and why, with an Apply button — never fills the field by itself. */
-function SuggestStrip({ sgt, current, onApply }) {
-  if (!sgt || !sgt.note) return null;
-  const label = sgt.value === "NA" ? "N/A" : sgt.value;
-  const differs = !!(sgt.value && current && current !== sgt.value);
-  return (
-    <div className={`fl-suggest${sgt.value ? "" : " fl-suggest--pending"}`}>
-      {sgt.value ? (
-        <>
-          <strong>Suggested: {label}</strong> — {sgt.note}.{" "}
-          {current !== sgt.value && (
-            <button type="button" className="fl-suggest-apply" onClick={() => onApply(sgt.value)}>Apply suggestion</button>
-          )}
-          {differs && <div className="fl-suggest-differs">Your saved answer differs from this suggestion — check which is right.</div>}
-        </>
-      ) : (
-        <>No suggestion yet — {sgt.note}.</>
-      )}
-    </div>
-  );
-}
-
 export default function FormL() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -216,24 +175,11 @@ export default function FormL() {
   const [saveMessage, setSaveMessage] = useState("");
   const [assessors, setAssessors] = useState([]);
   const [siteName, setSiteName] = useState("");
-  // Suggested L.3 answers from Form I / BPD / ROP / NEC / brain injury /
-  // Form K (backend composite_suggestion.py). Apply button only.
-  const [compositeSgt, setCompositeSgt] = useState(null);
 
   const set = (field, value) => {
     setIsSaved(false);
     setFormData((p) => ({ ...p, [field]: value }));
   };
-
-  useEffect(() => {
-    const eid = formData.enrollment_id;
-    if (!eid) return undefined;
-    let cancelled = false;
-    api.get(`/composite-suggestion/${eid}`)
-      .then((res) => { if (!cancelled) setCompositeSgt(res?.data || null); })
-      .catch(() => { if (!cancelled) setCompositeSgt(null); });
-    return () => { cancelled = true; };
-  }, [formData.enrollment_id]);
 
   const setMinute = (idx, value) => {
     setIsSaved(false);
@@ -333,40 +279,22 @@ export default function FormL() {
   }, [siteName, patientData?.site_name, patientData?.site]);
 
   const saveForm = async () => {
-    if (!formData.enrollment_id) {
-      setSaveMessage("❌ Enrollment ID is required");
-      return false;
-    }
-    try {
-      const res = await api.post("/form-l", buildPayload(formData));
-      const saved = mapApiToForm(res.data);
-      setFormData(saved);
-      syncTick(saved);
-      setIsSaved(true);
-      setSaveMessage("✅ Form L saved");
-      setTimeout(() => setSaveMessage(""), 3000);
-      return true;
-    } catch (err) {
-      console.error(err?.response?.data || err);
-      const detail = err?.response?.data?.detail;
-      setSaveMessage(`❌ Save failed${detail ? `: ${typeof detail === "string" ? detail : JSON.stringify(detail)}` : ""}`);
-      setTimeout(() => setSaveMessage(""), 4000);
-      return false;
-    }
+    setSaveMessage("Form M is frozen. No site is filling Blender Data & Summary.");
+    return false;
   };
 
   return (
     <form
       className="screening-form form-l-page"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        const ok = await saveForm();
-        if (ok) navigate("/dashboard");
-      }}
+      onSubmit={(e) => e.preventDefault()}
     >
+      <div className="form-message form-message--error" role="status" style={{ marginBottom: 16 }}>
+        Form M is frozen. No site is filling Blender Data & Summary, so this page cannot be saved.
+      </div>
+      <fieldset disabled style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
       <div className="form-header-action-row">
         <div className="form-header-title-area">
-          <div className="form-breadcrumb"><Home size={12} /> FORM L</div>
+          <div className="form-breadcrumb"><Home size={12} /> FORM M</div>
           <h2 className="form-main-title">Blender Data and Study Summary</h2>
           <p className="form-main-subtitle">
             Trial blender FiO₂ data and final composite outcome summary
@@ -462,38 +390,6 @@ export default function FormL() {
         </div>
       </SectionCard>
 
-      <SectionCard icon={BarChart2} num="L.3" title="Final composite outcome summary">
-        <div className="fl-outcome">
-          <div className="fl-outcome-label">
-            <div className="fl-outcome-sub">11. Composite outcome 1</div>
-            Death or BPD (Jensen 2019) at 36 weeks PMA
-          </div>
-          <YesNo value={formData.composite_outcome_1} onChange={(v) => set("composite_outcome_1", v)} />
-          <SuggestStrip sgt={compositeSgt?.composite_1} current={formData.composite_outcome_1}
-            onApply={(v) => set("composite_outcome_1", v)} />
-        </div>
-
-        <div className="fl-outcome">
-          <div className="fl-outcome-label">
-            <div className="fl-outcome-sub">12 (a) Composite outcome 2</div>
-            Death or BPD or ROP-Rx or NEC or Brain Injury (IVH or cPVL) at 44 weeks
-          </div>
-          <YesNo value={formData.composite_outcome_2} onChange={(v) => set("composite_outcome_2", v)} />
-          <SuggestStrip sgt={compositeSgt?.composite_2} current={formData.composite_outcome_2}
-            onApply={(v) => set("composite_outcome_2", v)} />
-        </div>
-
-        <div className="fl-outcome">
-          <div className="fl-outcome-label">
-            <div className="fl-outcome-sub">12 (b) MRI brain abnormality</div>
-            MRI brain abnormality (25% subset)
-          </div>
-          <YesNo value={formData.mri_abnormality} onChange={(v) => set("mri_abnormality", v)} allowNA />
-          <SuggestStrip sgt={compositeSgt?.mri_abnormality} current={formData.mri_abnormality}
-            onApply={(v) => set("mri_abnormality", v)} />
-        </div>
-      </SectionCard>
-
       <SectionCard title="Form completed by">
         <div className="fl-grid-3">
           <div className="form-group">
@@ -530,18 +426,15 @@ export default function FormL() {
       </SectionCard>
 
       {saveMessage && <p className="fl-save-msg">{saveMessage}</p>}
+      </fieldset>
 
       <FormNavBar
-        onBack={async () => {
-          try { await saveForm(); } catch (err) { console.error("Save before back failed:", err); }
+        onBack={() => {
           navigate(`/form-k/${formData.enrollment_id}`, { state: { enrollmentId: formData.enrollment_id } });
         }}
         onSave={saveForm}
-        onNext={async () => {
-          const ok = await saveForm();
-          if (ok) navigate("/dashboard");
-        }}
-        backLabel="Form K"
+        onNext={() => navigate("/dashboard")}
+        backLabel="Form L"
         nextLabel="Done"
         step={12}
         totalSteps={12}

@@ -49,7 +49,7 @@ import {
   respNumericLooksMmlSourced,
   VASOACTIVE_DRUG_NAME_ALIASES,
 } from "./utils/mmlRespASync";
-import { mmlRowInHelperWindow, mmlSheetDatesForHelperDay } from "./utils/mmlHelperWindow";
+import { mmlHelperWindowCtx, mmlRowInHelperWindow, mmlSheetDatesForHelperDay } from "./utils/mmlHelperWindow";
 import {
   ArrowLeft, ArrowRight, Save, ChevronDown,
   CheckCircle, AlertCircle, Clock, Check,
@@ -1227,10 +1227,7 @@ export default function RespCVNeuroLog() {
     const allowSync = options.mmlSyncAllowed ?? mmlSyncAllowedRef.current;
     if (!allowSync) return;
     try {
-      const mmlWinCtx = {
-        dobYmd: (birthDate || day1Date) ? String(birthDate || day1Date).slice(0, 10) : null,   // real DOB; day1Date = first sheet
-        tobHm: birthTime ? String(birthTime).slice(0, 5) : null,
-      };
+      const mmlWinCtx = mmlHelperWindowCtx(birthDate, birthTime);
       const mmlHasBolus = await loadMmlFluidBolusForHelperDay(
         enrollmentId,
         recordDate,

@@ -30,7 +30,16 @@ import {
   URINE_WINDOW_HOURS_8PM_8AM,
 } from "./utils/mmlHelperSync";
 import { parseRespBPhReadings, phReadingsHaveNumeric } from "./utils/mmlRespBPh";
-import { mmlRowInHelperWindow, mmlSheetDatesForHelperDay } from "./utils/mmlHelperWindow";
+import {
+  mmlHelperWindowCtx,
+  mmlSheetDatesForHelperDay,
+  shouldUseMmlPayloadForAutofill,
+} from "./utils/mmlHelperWindow";
+import {
+  computeGlucoseAutofill,
+  glucoseFieldLooksMmlSourced,
+  parseMetAGlucoseReadings,
+} from "./utils/mmlGlucoseAutofill";
 import { normalizeYmd } from "./utils/mmlRespASync";
 import { rememberActiveDay, HELPER_SESSION_KEY_METAB_RENAL_VASC_EYE } from "./utils/helperSession";
 import { apiDetailMessage, expectedUpdatedAtConfig, isStaleWrite, STALE_WRITE_MESSAGE } from "./utils/staleWrite";
@@ -543,60 +552,6 @@ function SectionCard({ iconEmoji, title, answered, total, children, defaultOpen=
       )}
     </div>
   );
-}
-
-/* ── DMS 5.3.A → Helper 5 glucose autofill ─────────────────────────
-   DMS met_a[].glucose → Helper 5 fields #1, #2, #4.
-   Boundaries: <45 low, 45–125 normal, >125 high (inclusive normal).
-   >125 matches Form H / PI-confirmed cutoff (CRF text >180 was a documentation error). */
-const GLUCOSE_LOW_MAX = 45;
-const GLUCOSE_HIGH_MIN = 125;
-
-function parseMetAGlucoseReadings(payload, recordDate = null, ctx = {}) {
-  const sheetDate = normalizeYmd(payload?.record_date) || normalizeYmd(recordDate);
-  const effectiveDate = normalizeYmd(recordDate) || sheetDate;
-  let entries = payload?.entries_json;
-  if (typeof entries === "string") {
-    try { entries = JSON.parse(entries); } catch (_) { entries = null; }
-  }
-  const list = entries?.met_a;
-  if (!Array.isArray(list)) return [];
-  const out = [];
-  for (const row of list) {
-    if (!mmlRowInHelperWindow(row, effectiveDate, sheetDate, ctx)) continue;
-    const raw = row?.glucose;
-    if (raw === null || raw === undefined || raw === "") continue;
-    const n = Number(raw);
-    if (!Number.isFinite(n)) continue;
-    out.push(n);
-  }
-  return out;
-}
-
-function computeGlucoseAutofill(readings) {
-  if (!readings.length) {
-    return {
-      lowest_glucose: "Not Tested",
-      hypoglycemia_episodes: 0,
-      highest_glucose: "Not Tested",
-    };
-  }
-  const lows = readings.filter(v => v < GLUCOSE_LOW_MAX);
-  const highs = readings.filter(v => v > GLUCOSE_HIGH_MIN);
-  return {
-    lowest_glucose: lows.length
-      ? String(Math.min(...lows))
-      : "Not Low",
-    hypoglycemia_episodes: lows.length,
-    highest_glucose: highs.length
-      ? String(Math.max(...highs))
-      : "Not High",
-  };
-}
-
-function glucoseFieldLooksMmlSourced(current, fieldKey, readings) {
-  const computed = computeGlucoseAutofill(readings);
-  return String(current ?? "").trim() === String(computed[fieldKey] ?? "").trim();
 }
 
 function isEmptyMetabField(v) {
@@ -1329,16 +1284,13 @@ export default function MetabRenalVascEyeLog() {
     const viewedDate = activeDayDate;
     if (!enrollmentId || !viewedDate) return false;
     try {
-      const mmlWinCtx = {
-        dobYmd: (birthDate || day1Date) ? String(birthDate || day1Date).slice(0, 10) : null,   // real DOB; day1Date = first sheet
-        tobHm: birthTime ? String(birthTime).slice(0, 5) : null,
-      };
+      const mmlWinCtx = mmlHelperWindowCtx(birthDate, birthTime);
       const readings = [];
       for (const ymd of mmlSheetDatesForHelperDay(viewedDate)) {
         const res = await getMmlSheet(`/minimal-monitoring/${enrollmentId}/on/${ymd}`);
         if (activeDayDateRef.current !== viewedDate) return false;
         const data = res?.data || {};
-        if (data.id == null) continue;
+        if (!shouldUseMmlPayloadForAutofill(data, "met_a")) continue;
         readings.push(...parseMetAGlucoseReadings(data, viewedDate, mmlWinCtx));
       }
       if (activeDayDateRef.current !== viewedDate) return false;
@@ -1408,16 +1360,13 @@ export default function MetabRenalVascEyeLog() {
     const base = seed || metabDataRef.current;
     if (base.metabolic_acidosis_status === STATUS_NOT_DONE) return false;
     try {
-      const mmlWinCtx = {
-        dobYmd: (birthDate || day1Date) ? String(birthDate || day1Date).slice(0, 10) : null,   // real DOB; day1Date = first sheet
-        tobHm: birthTime ? String(birthTime).slice(0, 5) : null,
-      };
+      const mmlWinCtx = mmlHelperWindowCtx(birthDate, birthTime);
       const fromMml = [];
       for (const ymd of mmlSheetDatesForHelperDay(viewedDate)) {
         const res = await getMmlSheet(`/minimal-monitoring/${enrollmentId}/on/${ymd}`);
         if (activeDayDateRef.current !== viewedDate) return false;
         const data = res?.data || {};
-        if (data.id == null) continue;
+        if (!shouldUseMmlPayloadForAutofill(data, "resp_b")) continue;
         fromMml.push(...parseRespBPhReadings(data, viewedDate, mmlWinCtx));
       }
       if (activeDayDateRef.current !== viewedDate) return false;
@@ -1705,7 +1654,7 @@ export default function MetabRenalVascEyeLog() {
     };
     loadDay();
     return () => { cancelled = true; };
-  }, [enrollmentId, activeDay, day1Date, dayReloadNonce]);
+  }, [enrollmentId, activeDay, day1Date, dayReloadNonce, birthDate, birthTime]);
 
   /* Re-aggregate DMS glucose while today's day is open and editable.
      Blank or still-auto values update; clinician-typed values are left alone.
@@ -2134,7 +2083,7 @@ export default function MetabRenalVascEyeLog() {
         {/* ══ PATIENT INFO HEADER ══ */}
         <div className="rcn-patient-header">
           <div className="rcn-patient-header-title">
-            <div className="rcn-patient-header-badge">HELPER FORM 5</div>
+            <div className="rcn-patient-header-badge">HELPER FORM 4</div>
             <h2 className="rcn-patient-header-form-name">Metab-Renal-Vasc-Eye</h2>
             <p className="rcn-patient-header-subtitle">
               NICU Day-by-Day Structured Assessment

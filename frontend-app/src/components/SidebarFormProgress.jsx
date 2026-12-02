@@ -14,19 +14,21 @@ const FORMS = [
   { key: "form_g", label: "Form G – ROP Screening" },
   { key: "form_h", label: "Form H – Morbidities" },
   { key: "form_i", label: "Form I – Outcomes" },
-  { key: "form_j", label: "Form J – External Hospital Outcomes" },
+  { key: "fio2_auc", label: "Form J – Oxygen Related Outcomes" },
+  { key: "form_j", label: "Form K – External Hospital Outcomes" },
+  { key: "form_k", label: "Form L – MRI Brain Assessment" },
+  { key: "form_l", label: "Form M – Blender Data & Summary" },
 
   /* Helper forms */
   { key: "minimal_monitoring", label: "Helper 1 — Daily Monitoring Sheet (DMS)" },
   { key: "vs6_1", label: "Helper 2 – Resp / CV / Neuro" },
-  { key: "fio2_auc", label: "Helper 3 – FiO₂ Logging" },
-  { key: "infect_gi_hema", label: "Helper 4 – Infect / GI / Hema" },
-  { key: "metab_renal_vasc_eye", label: "Helper 5 – Metab / Renal / Eye" },
+  { key: "infect_gi_hema", label: "Helper 3 – Infect / GI / Hema" },
+  { key: "metab_renal_vasc_eye", label: "Helper 4 – Metab / Renal / Eye" },
 
   /* Safety */
-  { key: "form_y_sae", label: "Form Y – SAE" },
-  { key: "adverse_events", label: "Helper – Adverse Events" },
-  { key: "sae_list", label: "Helper – SAE Listing" },
+  { key: "form_y_sae", label: "SAE Report – Form Y" },
+  { key: "adverse_events", label: "AE List – Adverse Events" },
+  { key: "sae_list", label: "SAE List – SAE Listing" },
 ];
 
 /* =====================================================

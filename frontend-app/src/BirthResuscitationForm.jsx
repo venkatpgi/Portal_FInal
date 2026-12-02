@@ -3104,7 +3104,7 @@ export default function BirthResuscitationForm() {
                   {formData.resus_failure === "Yes" && (
                     <div className="alert-danger" style={{ marginTop: 12 }}>
                       <AlertTriangle size={16}/>
-                      Resuscitation failure — only Form C, Form H12 (Hospital Course), and Form I remain open.
+                      Resuscitation failure — only Form C, Form H1 (Hospital Course), and Form I remain open.
                       DMS, helper logs, Cranial USG, ROP, and other forms are locked.
                     </div>
                   )}

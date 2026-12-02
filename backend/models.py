@@ -1305,6 +1305,12 @@ class StudyOutcomes(Base):
     mortality_after_discharge_time = Column(String)  # 86
     mortality_after_discharge_age_days = Column(Float)  # 87
 
+    # I.7 Final composite outcome summary (moved from Form M / L.3).
+    # Stored as Yes / No / NA, same values the suggestion logic compares.
+    composite_outcome_1 = Column(String, nullable=True)
+    composite_outcome_2 = Column(String, nullable=True)
+    mri_abnormality = Column(String, nullable=True)
+
     # Free-text Additional information column notes keyed by CRF field number
     crf_additional_notes = Column(JSON, nullable=True)
 

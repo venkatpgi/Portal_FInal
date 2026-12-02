@@ -297,6 +297,7 @@
   font-weight: 800;
   letter-spacing: 0.04em;
 }
+.item-badge.frozen { background: var(--sb-gray-bg); color: var(--sb-text-sub); border: 1px solid var(--sb-border); }
 .item-badge.done   { background: var(--sb-green-bg); color: var(--sb-green); border: 1px solid var(--sb-green-lt); }
 .item-badge.active { background: var(--sb-primary-bg); color: var(--sb-primary); border: 1px solid var(--sb-primary-lt); }
 

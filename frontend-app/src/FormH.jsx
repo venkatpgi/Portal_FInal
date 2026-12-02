@@ -2583,7 +2583,7 @@ const HEME_PREFILL_FIELDS = [
   "peak_tsb", "phototherapy",
   "dvet", "dvet_number",
   "lowest_hb",
-  "prbc", "prbc_number",
+  "prbc", "prbc_number", "prbc_volume",
   "platelets", "platelet_number",
   "ffp_cryo", "ffp_number",
 ];
@@ -2625,6 +2625,15 @@ const fetchHemePrefill = async ({ force = false } = {}) => {
           stale[field] = true;
         }
       });
+      if (data.prbc_volume !== undefined && data.prbc_volume !== null && data.prbc_volume !== "") {
+        next.prbc_volume = data.prbc_volume;
+        filled.prbc_volume = true;
+      }
+      const prbcVol = Number(data.prbc_volume);
+      if (!Number.isNaN(prbcVol) && prbcVol > 0 && (isBlank(prev.prbc) || prev.prbc === "No" || force)) {
+        next.prbc = "Yes";
+        filled.prbc = true;
+      }
       return next;
     });
     if (Object.keys(filled).length) {
@@ -3281,6 +3290,7 @@ const RESP_PREFILL_FIELDS = [
   "extubation_failure", "extubation_episodes",
   "apnea", "apnea_onset_age",
   "caffeine_used", "caffeine_duration",
+  "steroid_age_days",
   "steroid_cum_hydrocortisone",
   "steroid_cum_dexamethasone",
   "steroid_cum_budesonide",
@@ -3290,6 +3300,7 @@ const RESP_PREFILL_FIELDS = [
 
 // Always re-sync from DMS totals (like fluid_bolus_number on CV prefill).
 const RESP_STEROID_CUM_ALWAYS_SYNC = [
+  "steroid_age_days",
   "steroid_cum_hydrocortisone",
   "steroid_cum_dexamethasone",
   "steroid_cum_budesonide",
@@ -6373,7 +6384,7 @@ const peripheralStatus= getPeripheralStatus();
          <div className="form-header-title-area">
            <div className="form-breadcrumb">
              <Home size={12}/>
-             {hospitalCourseOnly ? "Hospital Course" : "FORM H"}
+             {hospitalCourseOnly ? "FORM H1" : "FORM H"}
            </div>
            <h2 className="form-main-title fh-page-title">
              <span className="fh-page-title-icon"><activeCategoryMeta.Icon size={20} /></span>
@@ -7698,6 +7709,9 @@ const peripheralStatus= getPeripheralStatus();
               handleBlur(e);
             }}
           />
+          {respAutoFilled.steroid_age_days && (
+            <span className="field-hint-auto-inline">from daily logs (DOL at first DMS dose)</span>
+          )}
           {touched.steroid_age_days && errors.steroid_age_days && (
             <div className="error-text">{errors.steroid_age_days}</div>
           )}
@@ -10126,6 +10140,9 @@ const peripheralStatus= getPeripheralStatus();
           min="0"
           max="500"
         />
+        {hemeAutoFilled.prbc_volume && (
+          <span className="field-hint-auto-inline">summed from Daily Monitoring Sheet (ml/kg)</span>
+        )}
         {errors.prbc_volume && (
           <div className="error-text">{errors.prbc_volume}</div>
         )}

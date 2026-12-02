@@ -79,6 +79,7 @@ from concurrent_writes import (
     merge_mml_entries_json,
 )
 from mml_fio2_auc_sync import sync_fio2_auc_from_minimal_monitoring
+from mml_steroid_form_h import first_postnatal_steroid_dol_from_mml
 from sheet_day import first_sheet_date, first_sheet_for  # flow-sheet days (PI 2026-11-30)
 from helper_awaited_lock import (
     infect_gi_hema_awaited_labels,
@@ -3257,6 +3258,51 @@ def _sum_minimal_monitoring_transfusions(db, enrollment_id):
     )
 
 
+def _sum_prbc_volume_mlkg(rows):
+    """Sum DMS 5.6.A `heme_a.prbc_volume` (ml/kg) wherever PRBC was given.
+
+    entries_json wins. A row with no heme_a volumes falls back to the legacy
+    `prbc_volume` column when that row's products include PRBC (or are blank).
+    """
+    total = 0.0
+    found = False
+    for row in rows:
+        entries = _mml_heme_a_entries(getattr(row, "entries_json", None))
+        row_found = False
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            products = _mml_product_list(entry.get("transfusion_products"))
+            if products and "PRBC" not in products:
+                continue
+            vol = _mml_parse_leading_number(entry.get("prbc_volume"))
+            if vol is None:
+                continue
+            total += vol
+            found = True
+            row_found = True
+        if row_found:
+            continue
+        legacy = _mml_parse_leading_number(getattr(row, "prbc_volume", None))
+        if legacy is None:
+            continue
+        products = _mml_product_list(getattr(row, "transfusion_products", None))
+        if products and "PRBC" not in products:
+            continue
+        total += legacy
+        found = True
+    return _format_mml_count(total, found)
+
+
+def _sum_mml_prbc_volume(db, enrollment_id):
+    rows = (
+        db.query(MinimalMonitoringDayLog)
+        .filter(MinimalMonitoringDayLog.enrollment_id == enrollment_id)
+        .all()
+    )
+    return _sum_prbc_volume_mlkg(rows)
+
+
 def _sync_helper3_transfusions_from_minimal_monitoring(
     db, enrollment_id, record_date, entries_json
 ):
@@ -3363,13 +3409,16 @@ def get_heme_prefill(
       in entries_json) across every MM day row. An entry's count is split
       evenly across the selected products. None when no matching numeric
       entries exist (not a day-count of Helper 4 booleans).
+    - prbc_volume: sum of DMS 5.6.A `heme_a.prbc_volume` (ml/kg) on rows
+      that include PRBC, across every sheet. Legacy flat `prbc_volume`
+      is used only when that sheet has no heme_a volumes.
     - jaundice_onset: earliest NICU day jaundice was true, converted to a
       calendar date via NICUAdmission.day1_date — same pattern as Renal's
       aki_date, only returned when day1_date has been set.
     - jaundice_type (Conjugated/Unconjugated), bind, ivig, jaundice_etiology,
       anemia (the Yes/No itself — no fixed Hb cutoff works across every
       gestation/postnatal age, this needs real clinical judgement),
-      anemia_onset/etiology/symptoms, prbc_volume, cmv_screened,
+      anemia_onset/etiology/symptoms, cmv_screened,
       leukoreduced, irradiated: all intentionally never auto-filled — no
       day-log source, or (for anemia) a diagnosis call the day log's raw
       Hb number can't substitute for."""
@@ -3380,8 +3429,29 @@ def get_heme_prefill(
         .filter(InfectGIHemaDayLog.enrollment_id == enrollment_id)
         .all()
     )
+    prbc_number, platelet_number, ffp_number = (
+        _sum_minimal_monitoring_transfusions(db, enrollment_id)
+    )
+    prbc_volume = _sum_mml_prbc_volume(db, enrollment_id)
     if not logs:
-        return {"has_data": False}
+        if (
+            prbc_number is None
+            and platelet_number is None
+            and ffp_number is None
+            and prbc_volume is None
+        ):
+            return {"has_data": False}
+        return {
+            "has_data": True,
+            "log_days_count": 0,
+            "prbc": "Yes" if (prbc_number is not None or prbc_volume is not None) else "No",
+            "prbc_number": prbc_number,
+            "prbc_volume": prbc_volume,
+            "platelets": "Yes" if platelet_number is not None else "No",
+            "platelet_number": platelet_number,
+            "ffp_cryo": "Yes" if ffp_number is not None else "No",
+            "ffp_number": ffp_number,
+        }
 
     def any_day(attr):
         return any(getattr(l, attr) is True for l in logs)
@@ -3403,10 +3473,6 @@ def get_heme_prefill(
         if nicu and nicu.day1_date:
             jaundice_onset = (nicu.day1_date + timedelta(days=min(jaundice_days) - 1)).isoformat()
 
-    prbc_number, platelet_number, ffp_number = (
-        _sum_minimal_monitoring_transfusions(db, enrollment_id)
-    )
-
     return {
         "has_data": True,
         "log_days_count": len(logs),
@@ -3417,8 +3483,13 @@ def get_heme_prefill(
         "dvet": "Yes" if any_day("exchange_transfusion") else "No",
         "dvet_number": count_days("exchange_transfusion") or None,
         "lowest_hb": min(hb_values) if hb_values else None,
-        "prbc": "Yes" if any_day("prbc_transfusion") else "No",
+        "prbc": "Yes" if (
+            any_day("prbc_transfusion")
+            or prbc_number is not None
+            or prbc_volume is not None
+        ) else "No",
         "prbc_number": prbc_number,
+        "prbc_volume": prbc_volume,
         "platelets": "Yes" if any_day("platelet_transfusion") else "No",
         "platelet_number": platelet_number,
         "ffp_cryo": "Yes" if any_day("ffp_cryo") else "No",
@@ -4620,8 +4691,10 @@ def get_resp_prefill(
       steroid_cum_budesonide / steroid_cum_other: running sum of every
       DMS 5.2.D dose (mg/kg) for that drug name across all sheets.
       steroid_drug_other: merged unique "Other" names from DMS when present.
-    - steroid_age_days/steroid_drug/steroid_dose/steroid_dose_2/
-      steroid_indication(_other): not derived from DMS (manual Form H).
+    - steroid_age_days: DOL at the earliest DMS 5.2.D postnatal steroid
+      stamp (Form B date + time of birth; mirrors dayOfLife.js).
+    - steroid_drug/steroid_dose/steroid_dose_2/steroid_indication(_other):
+      not derived from DMS (manual Form H).
     """
     require_enrollment_access(enrollment_id, db, current_user)
 
@@ -4632,6 +4705,9 @@ def get_resp_prefill(
     )
     mml_steroid = _sum_mml_postnatal_steroid_cumulative(db, enrollment_id)
     mml_steroids = mml_steroid["any_filled"]
+    steroid_age_days = (
+        first_postnatal_steroid_dol_from_mml(db, enrollment_id) if mml_steroids else None
+    )
     steroid_cum_prefill = {
         k: mml_steroid[k]
         for k in (
@@ -4642,6 +4718,11 @@ def get_resp_prefill(
             "steroid_drug_other",
         )
     }
+    steroid_age_prefill = (
+        {"steroid_age_days": steroid_age_days}
+        if steroid_age_days is not None
+        else {}
+    )
     if not logs:
         if not mml_steroids:
             return {"has_data": False}
@@ -4650,6 +4731,7 @@ def get_resp_prefill(
             "log_days_count": 0,
             "postnatal_steroids": "Yes",
             **steroid_cum_prefill,
+            **steroid_age_prefill,
         }
 
     birth = (
@@ -4716,6 +4798,7 @@ def get_resp_prefill(
         "caffeine_used": "Yes" if any_day("caffeine") else "No",
         "caffeine_duration": count_days("caffeine") or None,
         **steroid_cum_prefill,
+        **steroid_age_prefill,
     }
 
 
@@ -10021,12 +10104,20 @@ def submit_form_k(
 # FORM L  -  Blender Data & Study Summary Endpoints
 # ============================================================================
 
+_FORM_M_FROZEN = "Form M is frozen. Blender Data & Summary is not filled by any site."
+
+
+def _reject_frozen_form_m():
+    raise HTTPException(status_code=403, detail=_FORM_M_FROZEN)
+
+
 @app.post("/form-l", response_model=BlenderSummaryOut)
 def create_form_l(
     data:         BlenderSummaryCreate,
     db:           Session = Depends(get_db),
     current_user: User    = Depends(get_current_user),
 ):
+    _reject_frozen_form_m()
     require_enrollment_access(data.enrollment_id, db, current_user)
 
     allowed = set(BlenderStudySummary.__table__.columns.keys()) - {
@@ -10086,6 +10177,7 @@ def update_form_l(
     db:            Session = Depends(get_db),
     current_user:  User    = Depends(get_current_user),
 ):
+    _reject_frozen_form_m()
     require_enrollment_access(enrollment_id, db, current_user)
     record = (
         db.query(BlenderStudySummary)
@@ -10120,6 +10212,7 @@ def submit_form_l(
     db:            Session = Depends(get_db),
     current_user:  User    = Depends(get_current_user),
 ):
+    _reject_frozen_form_m()
     require_enrollment_access(enrollment_id, db, current_user)
     record = (
         db.query(BlenderStudySummary)

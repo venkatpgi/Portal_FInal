@@ -634,7 +634,7 @@ export default function AdverseEventsForm() {
       <div className="form-header-action-row">
         <div className="form-header-title-area">
           <div className="form-breadcrumb">
-            <Home size={12} /> HELPER · ADVERSE EVENTS
+            <Home size={12} /> AE LIST
           </div>
           <h1 className="form-main-title">Adverse Events</h1>
           <p className="form-main-subtitle">
@@ -916,7 +916,7 @@ export default function AdverseEventsForm() {
       )}
 
       <FormNavBar
-        backLabel="Form Y"
+        backLabel="SAE Report"
         nextLabel="SAE List"
         step={2}
         totalSteps={3}

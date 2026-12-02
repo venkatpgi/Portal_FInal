@@ -945,6 +945,9 @@ STUDY_OUTCOMES_COLUMN_PATCHES = [
     "ALTER TABLE study_outcomes ADD COLUMN IF NOT EXISTS mortality_after_discharge_time VARCHAR",
     "ALTER TABLE study_outcomes ADD COLUMN IF NOT EXISTS mortality_after_discharge_age_days DOUBLE PRECISION",
     "ALTER TABLE study_outcomes ADD COLUMN IF NOT EXISTS crf_additional_notes JSON",
+    "ALTER TABLE study_outcomes ADD COLUMN IF NOT EXISTS composite_outcome_1 VARCHAR",
+    "ALTER TABLE study_outcomes ADD COLUMN IF NOT EXISTS composite_outcome_2 VARCHAR",
+    "ALTER TABLE study_outcomes ADD COLUMN IF NOT EXISTS mri_abnormality VARCHAR",
 ]
 # total new columns: 82
 

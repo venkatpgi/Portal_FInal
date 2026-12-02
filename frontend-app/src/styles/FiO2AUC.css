@@ -652,3 +652,89 @@
   margin: 2px 0 10px;
   font-weight: 600;
 }
+
+/* Compact log — replaces the old dashboard KPI cards */
+.fio2-log {
+  background: #fff;
+  border: 1px solid var(--c-outline-variant);
+  border-radius: var(--radius-lg);
+  padding: 18px 20px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.fio2-log-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+.fio2-log-lead {
+  margin: 4px 0 0;
+  max-width: 640px;
+  color: var(--c-on-surface-variant);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.fio2-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  padding: 12px 14px;
+  background: var(--c-surface-container-low);
+  border-radius: var(--radius);
+}
+.fio2-summary span {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--c-on-surface-variant);
+}
+.fio2-summary strong {
+  display: block;
+  margin-top: 2px;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--c-on-surface);
+  font-variant-numeric: tabular-nums;
+}
+.fio2-summary em {
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--c-on-surface-variant);
+}
+.fio2-log .fio2-empty-state {
+  padding: 8px 2px 4px;
+  text-align: left;
+  border: none;
+  background: transparent;
+  font-weight: 500;
+}
+.fio2-rules {
+  border-top: 1px solid var(--c-outline-variant);
+  padding-top: 10px;
+}
+.fio2-rules summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--c-primary);
+}
+.fio2-rules .info-list { margin-top: 8px; }
+.day-date {
+  margin-left: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--c-on-surface-variant);
+}
+.day-header { background: #fff; }
+.day-title { font-size: 16px; }
+.day-stack { gap: 8px; }
+
+@media (max-width: 768px) {
+  .fio2-log-head { flex-direction: column; }
+  .fio2-summary { grid-template-columns: 1fr 1fr; }
+}

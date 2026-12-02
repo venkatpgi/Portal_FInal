@@ -709,7 +709,7 @@ export default function FormJ() {
     <form className="screening-form form-j-page" onSubmit={handleSubmit}>
       <div className="form-header-action-row">
         <div className="form-header-title-area">
-          <div className="form-breadcrumb"><Home size={12} /> FORM J</div>
+          <div className="form-breadcrumb"><Home size={12} /> FORM K</div>
           <h2 className="form-main-title">Study Outcomes Assessment – External Hospital</h2>
           <p className="form-main-subtitle">
             To be filled by the healthcare team at the treating hospital · Share at follow-up and complete Form I accordingly
@@ -1015,7 +1015,7 @@ export default function FormJ() {
           if (Number(formData.assessment_weeks) >= 1) {
             try { await saveForm(); } catch (err) { console.error("Save before back failed:", err); }
           }
-          navigate(`/form-i/${enrollmentId}`, { state: { enrollmentId } });
+          navigate(`/fio2-auc/${enrollmentId}`, { state: { enrollmentId } });
         }}
         onSave={async () => { await saveForm(); }}
         onNext={async () => {
@@ -1028,7 +1028,7 @@ export default function FormJ() {
           const remaining = PROTOCOL_WEEKS.filter((w) => !done.has(w));
           if (remaining.length > 0) {
             const goK = window.confirm(
-              `Saved ${saved.assessment_weeks}-week assessment.\nRemaining visits: ${remaining.join(", ")} weeks.\n\nOK = go to Form K\nCancel = stay and fill another visit`,
+              `Saved ${saved.assessment_weeks}-week assessment.\nRemaining visits: ${remaining.join(", ")} weeks.\n\nOK = go to Form L\nCancel = stay and fill another visit`,
             );
             if (!goK) {
               startNew(remaining[0]);
@@ -1037,8 +1037,8 @@ export default function FormJ() {
           }
           navigate(`/form-k/${enrollmentId}`, { state: { enrollmentId } });
         }}
-        backLabel="Form I"
-        nextLabel="Form K"
+        backLabel="Form J"
+        nextLabel="Form L"
         step={10}
         totalSteps={12}
         isSaved={isSaved}
