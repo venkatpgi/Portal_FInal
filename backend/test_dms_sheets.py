@@ -57,3 +57,14 @@ def test_added_reading_is_new():
     incoming = {"cv_b": [{"id": "c", "date": "2026-11-01", "time": "14:00", "fluid_bolus_given": "Yes"}]}
     assert new_readings(STORED, json.dumps(incoming)) == ["cv_b 14:00"]
     assert new_readings(None, json.dumps(incoming)) == ["cv_b 14:00"]
+
+
+def test_sheet_list_before_0800_ends_at_yesterday():
+    """PI 2026-12-02: before 08:00 the newest listed sheet is yesterday's."""
+    from dms_sheets import sheet_dates
+    import dms_sheets
+    dms_sheets._context = lambda db, eid: (DOB, None)
+    dms_sheets.locked_helpers = lambda db, eid, dob: {}
+    early = sheet_dates(None, "x", MORNING)
+    assert early[0]["date"] == "2026-11-02" and early[0]["mode"] == "open"
+    assert sheet_dates(None, "x", NOON)[0]["date"] == "2026-11-03"
