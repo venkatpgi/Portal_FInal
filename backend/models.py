@@ -2430,6 +2430,7 @@ class BirthLogEntry(Base):
     gestation_days  = Column(Integer, nullable=True)
 
     mode_of_delivery   = Column(String, nullable=True)  # "Emergency LSCS" / "Elective LSCS" / "NVD" / "Instrumental" / "Other"
+    birth_outcome      = Column(String, nullable=True)  # "Live birth" (blank = live) / "Stillbirth" (PI 2026-12-01)
     birth_weight_grams = Column(Float, nullable=True)
 
     # Twin / triplet / quadruplet disambiguation (PI 2026-10-01): a multiple

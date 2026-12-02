@@ -24,7 +24,7 @@ def _consecutive_day_runs(days):
     return runs
 
 
-def _compute_infection_windows(logs, nicu):
+def _compute_infection_windows(logs, nicu, sheet1=None):
     """Shared trigger-window builder used by both get_infection_detect
     (Form H's advisory H11 banner) and get_post_resus_prefill (Form I's
     I.2 EOS/LOS/culture derivation) — kept as one function so the trigger
@@ -36,9 +36,12 @@ def _compute_infection_windows(logs, nicu):
     """
 
     def date_for(day):
-        if not nicu or not nicu.day1_date:
+        # Daily-log day -> date from the first flow sheet (PI 2026-11-30);
+        # falls back to Day 1 date for callers that do not pass it.
+        base = sheet1 or (nicu.day1_date if nicu else None)
+        if not base:
             return None
-        return (nicu.day1_date + timedelta(days=day - 1)).isoformat()
+        return (base + timedelta(days=day - 1)).isoformat()
 
     def make_window(signature, reason, suggested_type, start, end, **extra):
         return {

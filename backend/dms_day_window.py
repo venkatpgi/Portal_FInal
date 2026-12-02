@@ -62,22 +62,23 @@ def _eight_on(ymd: str) -> Optional[datetime]:
 
 
 def window_start(anchor_ymd: str, dob_ymd: Optional[str] = None, tob_hm: Optional[str] = None) -> Optional[datetime]:
+    """PI 2026-11-30: a sheet runs 08:00 on its date -> 08:00 next day, named by
+    the date it starts. The FIRST sheet starts at birth; for a birth before
+    08:00 it is the night sheet dated the day before (sheet_day.py, option B)."""
     anchor = _norm_ymd(anchor_ymd)
     if not anchor:
         return None
     dob = _norm_ymd(dob_ymd) if dob_ymd else None
-    if dob and anchor == dob:
-        eight = _eight_on(anchor)
-        if tob_hm:
-            bt = combine_local(anchor, tob_hm)
-            if bt and eight:
-                if bt < eight:
-                    return bt
+    if dob and tob_hm:
+        from sheet_day import first_sheet_date
+        try:
+            first = first_sheet_date(date.fromisoformat(dob), tob_hm)
+        except ValueError:
+            first = None
+        if first and anchor == first.isoformat():
+            bt = combine_local(dob, tob_hm)
+            if bt:
                 return bt
-        return eight
-    prev = prev_ymd(anchor)
-    if prev:
-        return _eight_on(prev)
     return _eight_on(anchor)
 
 
@@ -85,17 +86,8 @@ def window_end(anchor_ymd: str, dob_ymd: Optional[str] = None, tob_hm: Optional[
     anchor = _norm_ymd(anchor_ymd)
     if not anchor:
         return None
-    dob = _norm_ymd(dob_ymd) if dob_ymd else None
-    if dob and anchor == dob:
-        eight = _eight_on(anchor)
-        if tob_hm:
-            bt = combine_local(anchor, tob_hm)
-            if bt and eight and bt >= eight:
-                nxt = next_ymd(anchor)
-                return combine_local(nxt, f"{DMS_DAY_START_HOUR:02d}:00") if nxt else None
-        return eight
-    # Each helper calendar day ends at 08:00 on that anchor date (exclusive).
-    return _eight_on(anchor)
+    nxt = next_ymd(anchor)
+    return _eight_on(nxt) if nxt else None
 
 
 def entry_datetime(entry: dict, stored_record_date: Optional[str]) -> Optional[datetime]:

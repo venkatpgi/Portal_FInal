@@ -337,6 +337,8 @@ export default function BirthResuscitationForm() {
   babyNumberRef.current = babyNumber;
   const nrId = (sid) => nrEnrollmentId(sid, babyNumberRef.current);
   const [babies, setBabies] = useState([]);   // every Form B of this mother
+  // Form A pregnancy follow-up says stillbirth: no Form B (PI 2026-12-01)
+  const [stillbirthOnFormA, setStillbirthOnFormA] = useState(null);
   // what the Log of All Births / the pregnancy (Gestation Log -> Form A) say
   const [babyCounts, setBabyCounts] = useState({ log: null, pregnancy: null });
   const [confirmedEnrollmentId, setConfirmedEnrollmentId] = useState(null);
@@ -1775,6 +1777,11 @@ export default function BirthResuscitationForm() {
       try {
         const r=await api.get(`/screenings/by-screening-id/${screeningId}`);
         const d=r.data||{};
+        if (!cancelled) {
+          setStillbirthOnFormA(d.pregnancy_outcome === "Stillbirth"
+            ? (d.pregnancy_outcome_date ? String(d.pregnancy_outcome_date).slice(0, 10) : "date not given")
+            : null);
+        }
         let pii={};
         try {
           const p2 = await api.get(`/pii/screening/${screeningId}`);
@@ -1977,6 +1984,13 @@ export default function BirthResuscitationForm() {
         </div>
       )}
 
+      {stillbirthOnFormA && (
+        <div className="alert-danger" role="alert" style={{ margin: "12px 0" }}>
+          <strong>No Form B for this woman.</strong> Form A pregnancy follow-up records a stillbirth
+          ({stillbirthOnFormA}). A stillbirth is not entered on Form B and the portal will not save one.
+          If the stillbirth was recorded by mistake, correct the pregnancy outcome on Form A first.
+        </div>
+      )}
       <form className={`screening-form${isSaved&&!isEditing?" readonly":""}`} onSubmit={e=>e.preventDefault()}>
         <fieldset>
           <div className="form-inner">

@@ -11,7 +11,8 @@ import api from "../api/axios";
 import { useAuth } from "../context/AuthContext";
 import { isReadOnlyUser } from "../utils/roles";
 
-const OUTCOMES = ["Delivered here", "Delivered elsewhere", "Lost to follow-up"];
+// Stillbirth (PI 2026-12-01): the pregnancy ended in a stillbirth; there is no Form B.
+const OUTCOMES = ["Delivered here", "Delivered elsewhere", "Stillbirth", "Lost to follow-up"];
 
 const ymd = (v) => (v ? String(v).slice(0, 10) : "");
 const todayYmd = () => {

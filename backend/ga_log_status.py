@@ -195,6 +195,17 @@ def attach_live_status(db, records, today):
         # (refused: not approached again; PI 2026-10-20)
         consent_by_cr = {norm_cr(p.maternal_uid): consent_by_sid.get(sid)
                          for sid, p in pii.items() if norm_cr(p.maternal_uid)}
+        # Form A pregnancy follow-up "Stillbirth" ends the pregnancy too (PI 2026-12-01)
+        for sid, outcome, odate in db.query(Screening.screening_id, Screening.pregnancy_outcome,
+                                            Screening.pregnancy_outcome_date).filter(
+                Screening.site_name == site, Screening.is_deleted.isnot(True),
+                Screening.pregnancy_outcome == "Stillbirth").all():
+            p = pii.get(sid)
+            if p and odate:
+                births.append({"mother_uid": p.maternal_uid,
+                               "mother_name": " ".join(x for x in [p.mother_first_name, p.mother_surname] if x),
+                               "date_of_birth": odate, "gestation_weeks": None, "gestation_days": None,
+                               "source": "Form A (stillbirth)"})
         if pii:
             for fb in db.query(BirthResuscitation).filter(
                     BirthResuscitation.screening_id.in_(list(pii)),

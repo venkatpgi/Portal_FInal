@@ -67,20 +67,27 @@ def collect_ae_candidates(db, enrollment_id):
         .filter(NICUAdmission.enrollment_id == enrollment_id)
         .first()
     )
-    day1_date = nicu.day1_date if nicu else None
+    # PI 2026-11-30: daily-log days map to dates from the first flow sheet
+    # (sheet1_date = Form E Day 1 date); Form H ages (days / hours of life)
+    # count from the date of birth (day1_date below).
+    from models import BirthResuscitation
+    from sheet_day import first_sheet_for
+    br = db.query(BirthResuscitation).filter(BirthResuscitation.enrollment_id == enrollment_id).first()
+    sheet1_date = (nicu.day1_date if nicu else None) or first_sheet_for(br)
+    day1_date = (br.date_of_birth if br else None) or (nicu.day1_date if nicu else None)
 
     candidates = []
     if logs:
-        candidates += detect_metab_renal_vasc_eye_candidates(logs, day1_date=day1_date)
+        candidates += detect_metab_renal_vasc_eye_candidates(logs, day1_date=day1_date, sheet1_date=sheet1_date)
     candidates += detect_form_h_morbidity_candidates(nm, day1_date=day1_date)
     infection_windows = _compute_infection_windows(inf_logs, nicu) if inf_logs else []
     candidates += detect_infection_candidates(nm, infection_windows, day1_date=day1_date)
-    candidates += detect_form_h_heme_candidates(nm, inf_logs, day1_date=day1_date)
+    candidates += detect_form_h_heme_candidates(nm, inf_logs, day1_date=day1_date, sheet1_date=sheet1_date)
     candidates += detect_form_h_neuro_seizure_candidates(nm, day1_date=day1_date)
-    candidates += detect_form_h_cv_shock_candidates(nm, resp_logs, day1_date=day1_date)
-    candidates += detect_resp_misc_candidates(nm, resp_logs, inf_logs, logs, day1_date=day1_date)
+    candidates += detect_form_h_cv_shock_candidates(nm, resp_logs, day1_date=day1_date, sheet1_date=sheet1_date)
+    candidates += detect_resp_misc_candidates(nm, resp_logs, inf_logs, logs, day1_date=day1_date, sheet1_date=sheet1_date)
     candidates += detect_domain8_candidates(nm, postnatal, outcomes, resp_logs, inf_logs, logs,
-                                            day1_date=day1_date)
+                                            day1_date=day1_date, sheet1_date=sheet1_date)
     pending_cranial_usg_findings = detect_pending_cranial_usg_findings(cranial_usg_record, nm)
     # "Not an AE" (PI 2026-11-25): a dismissed term is left out everywhere
     gone = dismissed_terms(db, enrollment_id)

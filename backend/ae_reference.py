@@ -626,7 +626,7 @@ def _episode(slug, grade, day_dates, evidence):
     }
 
 
-def detect_metab_renal_vasc_eye_candidates(logs, day1_date=None):
+def detect_metab_renal_vasc_eye_candidates(logs, day1_date=None, sheet1_date=None):
     """logs: MetabRenalVascEyeDayLog rows for one enrollment, any order.
     Returns a list of AE-candidate dicts (see _episode) for the 8 AE terms
     in this module with hard numeric/staged thresholds, spanning the
@@ -640,7 +640,7 @@ def detect_metab_renal_vasc_eye_candidates(logs, day1_date=None):
     out = []
 
     def dt(nicu_day):
-        iso = _day_to_date(day1_date, nicu_day)
+        iso = _day_to_date(sheet1_date or day1_date, nicu_day)
         return iso if iso is not None else nicu_day
 
     # --- Hypernatremia / Hyponatremia (Metabolic) ---
@@ -1269,7 +1269,7 @@ def _any_day(inf_logs, attr):
     return days[0] if days else None
 
 
-def detect_form_h_heme_candidates(nm, inf_logs, day1_date=None):
+def detect_form_h_heme_candidates(nm, inf_logs, day1_date=None, sheet1_date=None):
     """Haematologic / bilirubin AE candidates — hyperbilirubinemia,
     anemia, thrombocytopenia. Every grade here comes from the *treatment*
     that was recorded, matching the document's own grade wording.
@@ -1323,13 +1323,13 @@ def detect_form_h_heme_candidates(nm, inf_logs, day1_date=None):
         exch_day = _any_day(inf_logs, "exchange_transfusion")
         jaun_day = _any_day(inf_logs, "jaundice")
         if exch_day is not None:
-            out.append(_fh_candidate("hyperbilirubinemia", 3, _day_to_date(day1_date, exch_day),
+            out.append(_fh_candidate("hyperbilirubinemia", 3, _day_to_date(sheet1_date or day1_date, exch_day),
                                      f"Exchange transfusion recorded on NICU day {exch_day} (Infect/GI/Hema day log); Form H Haematology not filled."))
         elif photo_day is not None:
-            out.append(_fh_candidate("hyperbilirubinemia", 2, _day_to_date(day1_date, photo_day),
+            out.append(_fh_candidate("hyperbilirubinemia", 2, _day_to_date(sheet1_date or day1_date, photo_day),
                                      f"Phototherapy recorded on NICU day {photo_day} (Infect/GI/Hema day log); Form H Haematology not filled."))
         elif jaun_day is not None:
-            out.append(_fh_candidate("hyperbilirubinemia", 1, _day_to_date(day1_date, jaun_day),
+            out.append(_fh_candidate("hyperbilirubinemia", 1, _day_to_date(sheet1_date or day1_date, jaun_day),
                                      f"Jaundice flagged on NICU day {jaun_day} (Infect/GI/Hema day log), no treatment recorded; Form H Haematology not filled."))
 
     # ---------------- Anemia ----------------
@@ -1352,7 +1352,7 @@ def detect_form_h_heme_candidates(nm, inf_logs, day1_date=None):
     else:
         prbc_day = _any_day(inf_logs, "prbc_transfusion")
         if prbc_day is not None:
-            out.append(_fh_candidate("anemia", 3, _day_to_date(day1_date, prbc_day),
+            out.append(_fh_candidate("anemia", 3, _day_to_date(sheet1_date or day1_date, prbc_day),
                                      f"PRBC transfusion recorded on NICU day {prbc_day} (Infect/GI/Hema day log); Form H Haematology not filled."))
 
     # ---------------- Thrombocytopenia ----------------
@@ -1366,7 +1366,7 @@ def detect_form_h_heme_candidates(nm, inf_logs, day1_date=None):
     else:
         plt_day = _any_day(inf_logs, "platelet_transfusion")
         if plt_day is not None:
-            out.append(_fh_candidate("thrombocytopenia", 2, _day_to_date(day1_date, plt_day),
+            out.append(_fh_candidate("thrombocytopenia", 2, _day_to_date(sheet1_date or day1_date, plt_day),
                                      f"Platelet transfusion recorded on NICU day {plt_day} "
                                      f"(Infect/GI/Hema day log); Form H Haematology not filled." + _THROMBO_NOTE))
 
@@ -1385,6 +1385,7 @@ def detect_form_h_heme_candidates(nm, inf_logs, day1_date=None):
 # --------------------------------------------------------------------------
 
 def _fh_or_daylog_presence(slug, nm, nm_attr, day_logs, day_log_attr, day1_date, source_label):
+    # day1_date here = first sheet date (callers pass sheet1_date or day1_date): only day-log days use it.
     """Generic detect-only presence check shared by most of the domain
     5-7 terms: Form H's own `nm_attr` field is PRIMARY -- but "primary"
     means the day log is only ever consulted when Form H hasn't ANSWERED
@@ -1451,7 +1452,7 @@ def detect_form_h_neuro_seizure_candidates(nm, day1_date=None):
     return [_fh_candidate(slug, None, None, ev)]
 
 
-def detect_form_h_cv_shock_candidates(nm, resp_logs, day1_date=None):
+def detect_form_h_cv_shock_candidates(nm, resp_logs, day1_date=None, sheet1_date=None):
     """Domain 6 -- Shock and Coagulation Disorder (Cardiovascular).
 
     Shock: Form H's own `shock` field is PRIMARY; RespCVNeuroDayLog's
@@ -1475,7 +1476,7 @@ def detect_form_h_cv_shock_candidates(nm, resp_logs, day1_date=None):
     resp_logs = resp_logs or []
 
     shock_candidate = _fh_or_daylog_presence(
-        "shock", nm, "shock", resp_logs, "shock", day1_date, "Resp/CV/Neuro"
+        "shock", nm, "shock", resp_logs, "shock", sheet1_date or day1_date, "Resp/CV/Neuro"
     )
     if shock_candidate:
         if nm is not None and _fh_truthy(getattr(nm, "shock", None)):
@@ -1497,7 +1498,7 @@ def detect_form_h_cv_shock_candidates(nm, resp_logs, day1_date=None):
     return out
 
 
-def detect_resp_misc_candidates(nm, resp_logs, inf_logs, metab_logs, day1_date=None):
+def detect_resp_misc_candidates(nm, resp_logs, inf_logs, metab_logs, day1_date=None, sheet1_date=None):
     """Domain 7 -- Respiratory & misc detect-only bundle (PI-confirmed
     2026-09-17 to build all 9 terms in one pass, matching the BPD
     precedent from domain 2): pneumothorax, pulmonary hemorrhage, PPHN,
@@ -1526,7 +1527,7 @@ def detect_resp_misc_candidates(nm, resp_logs, inf_logs, metab_logs, day1_date=N
         ("cholestasis", "cholestasis", inf_logs, "cholestasis", "Infect/GI/Hema"),
         ("ventriculomegaly_hydrocephalus", "ventriculomegaly_present", resp_logs, "ventriculomegaly", "Resp/CV/Neuro"),
     ):
-        c = _fh_or_daylog_presence(slug, nm, nm_attr, day_logs, day_attr, day1_date, source_label)
+        c = _fh_or_daylog_presence(slug, nm, nm_attr, day_logs, day_attr, sheet1_date or day1_date, source_label)
         if c:
             out.append(c)
 
@@ -1561,7 +1562,7 @@ def detect_resp_misc_candidates(nm, resp_logs, inf_logs, metab_logs, day1_date=N
                 continue
         if apnea_day is not None:
             out.append(_fh_candidate(
-                "apnea", None, _day_to_date(day1_date, apnea_day),
+                "apnea", None, _day_to_date(sheet1_date or day1_date, apnea_day),
                 f"Apnea episode(s) recorded on NICU day {apnea_day} (Resp/CV/Neuro day log); Form H not filled."
             ))
 
@@ -1569,7 +1570,7 @@ def detect_resp_misc_candidates(nm, resp_logs, inf_logs, metab_logs, day1_date=N
     ev_day = _any_day(metab_logs, "extravasation_injury")
     if ev_day is not None:
         out.append(_fh_candidate(
-            "extravasation_injury", None, _day_to_date(day1_date, ev_day),
+            "extravasation_injury", None, _day_to_date(sheet1_date or day1_date, ev_day),
             f"Extravasation injury recorded on NICU day {ev_day} (Metab/Renal/Vasc/Eye day log) "
             f"-- no Form H field exists for this term."
         ))
@@ -1593,7 +1594,7 @@ def _episode_start(e, day1_date):
     return _hours_to_date(e.get("sepsis_onset_age"), day1_date)
 
 
-def detect_domain8_candidates(nm, postnatal, outcomes, resp_logs, inf_logs, metab_logs, day1_date=None):
+def detect_domain8_candidates(nm, postnatal, outcomes, resp_logs, inf_logs, metab_logs, day1_date=None, sheet1_date=None):
     """nm = Form H, postnatal = Form D, outcomes = Form I (each a row or
     None); the day logs are Helpers 2/4/5. Returns AE-candidate dicts."""
     resp_logs = resp_logs or []
@@ -1634,7 +1635,7 @@ def detect_domain8_candidates(nm, postnatal, outcomes, resp_logs, inf_logs, meta
         day = _any_day(resp_logs, "surfactant")
         if day is not None:
             out.append(_fh_candidate(
-                "rds", None, _day_to_date(day1_date, day),
+                "rds", None, _day_to_date(sheet1_date or day1_date, day),
                 f"Surfactant given on NICU day {day} (Resp/CV/Neuro day log)."))
 
     # VAP: Form H infection episodes / VAP count, else Helper 4
@@ -1652,7 +1653,7 @@ def detect_domain8_candidates(nm, postnatal, outcomes, resp_logs, inf_logs, meta
             day = _any_day(inf_logs, "vap")
             if day is not None:
                 out.append(_fh_candidate(
-                    "vap", None, _day_to_date(day1_date, day),
+                    "vap", None, _day_to_date(sheet1_date or day1_date, day),
                     f"VAP recorded on NICU day {day} (Infect/GI/Hema day log); Form H not filled. "
                     "The scale starts at Grade 3."))
 
@@ -1671,7 +1672,7 @@ def detect_domain8_candidates(nm, postnatal, outcomes, resp_logs, inf_logs, meta
 
     # Osteopenia: Form H, else Helper 5 "osteopenia suspected"
     c = _fh_or_daylog_presence("osteopenia", nm, "osteopenia", metab_logs, "osteopenia_suspected",
-                               day1_date, "Metab/Renal/Vasc/Eye")
+                               sheet1_date or day1_date, "Metab/Renal/Vasc/Eye")
     if c:
         labs = [f"{lbl} {v:g}" for lbl, v in (("peak ALP", getattr(nm, "alp_peak", None)),
                                               ("lowest phosphorus", getattr(nm, "lowest_phosphorus", None)))

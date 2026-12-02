@@ -43,7 +43,7 @@ describe("DMS 5.2.A → Helper 2", () => {
         resp_a_hourly: [
           {
             date: "2026-09-17",
-            slot_time: "07:30",
+            slot_time: "09:30",
             respiratory_modes: ["CPAP"],
             max_map_cpap: "6",
             max_fio2: "30",

@@ -153,8 +153,9 @@ def sae_list_complete(r) -> bool:
 # ------------------------------------------------------------------ Helpers
 
 def nicu_day_today(dob: Optional[date], now: datetime) -> Optional[int]:
-    """NICU working day (Day 1 = date of birth; before 08:00 counts as the
-    previous day), same as frontend nicuDayNumberFromDay1."""
+    """NICU working (sheet) day. Pass the FIRST SHEET date (sheet_day.py:
+    the date of birth, or the day before for a birth before 08:00); before
+    08:00 counts as the previous day. Same as frontend nicuDayNumberFromDay1."""
     if not dob:
         return None
     ref = now.date() - timedelta(days=1) if now.hour < NICU_DAY_GRACE_HOUR else now.date()

@@ -28,6 +28,7 @@ still come from SQL / rop_consistency in routers/dashboard.py.
 from datetime import date, datetime
 
 from form_completion import helper_last_required_day, nicu_day_today
+from sheet_day import first_sheet_date
 
 ACTION_LABELS = {
     "delivered_no_form_b": "Delivered (birth logged) but Form B not entered",
@@ -93,9 +94,10 @@ def baby_tasks(b, now: datetime):
     dob = b.get("dob")
     if not dob:
         return out
+    sheet1 = b.get("sheet1") or dob   # Helper days count from the first flow sheet (PI 2026-11-30)
     end_day = None
     if b.get("discharge_date"):
-        end_day = max(1, (b["discharge_date"] - dob).days + 1)
+        end_day = max(1, (b["discharge_date"] - sheet1).days + 1)
     if b.get("death_day"):
         end_day = b["death_day"] if end_day is None else min(end_day, b["death_day"])
 
@@ -107,7 +109,7 @@ def baby_tasks(b, now: datetime):
         elif pma is not None and pma >= PMA_36_DAYS:
             out.append(("form_i_due", f"PMA {_fmt_ga(pma)}"))
 
-    last = helper_last_required_day(nicu_day_today(dob, now), end_day)
+    last = helper_last_required_day(nicu_day_today(sheet1, now), end_day)
     if last:
         gaps = []
         for h in HELPERS:
@@ -136,9 +138,11 @@ def iter_form_tasks(db, now: datetime | None = None):
               if by_sid else []):
         babies.setdefault(b.screening_id, []).append(b)
     logged, logged_babies = set(), {}
+    # A logged stillbirth needs no Form B (PI 2026-12-01): count live births only.
     for sid, n in (db.query(BirthLogEntry.matched_screening_id, BirthLogEntry.multiple_birth_count)
                    .filter(BirthLogEntry.match_status == "matched",
-                           BirthLogEntry.matched_screening_id.isnot(None)).all()):
+                           BirthLogEntry.matched_screening_id.isnot(None),
+                           BirthLogEntry.birth_outcome.is_distinct_from("Stillbirth")).all()):
         logged.add(sid)
         logged_babies[sid] = max(n or 1, logged_babies.get(sid, 1))
 
@@ -182,6 +186,7 @@ def iter_form_tasks(db, now: datetime | None = None):
             continue
         s = by_sid[b.screening_id]
         baby = {"required_resuscitation": b.required_resuscitation, "dob": b.date_of_birth,
+                "sheet1": first_sheet_date(b.date_of_birth, getattr(b, "time_of_birth", None)),
                 "ga_birth_weeks": b.gestation_weeks, "ga_birth_days": b.gestation_days,
                 "has_form_c": b.enrollment_id in form_c, "has_form_i": b.enrollment_id in form_i,
                 "discharge_date": discharge.get(b.enrollment_id), "death_day": death_day.get(b.enrollment_id),

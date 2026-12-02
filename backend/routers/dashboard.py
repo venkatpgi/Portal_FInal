@@ -196,6 +196,7 @@ NEVER_CHECKED_QUERY = text(f"""
     SELECT site_name, COUNT(*) AS n
     FROM birth_log_all_births
     WHERE match_status = 'in_range_no_match' AND ga_log_missing = TRUE
+      AND birth_outcome IS DISTINCT FROM 'Stillbirth'
       AND {_BIRTH_LOG_IN_TRIAL_SQL}
     GROUP BY site_name
 """)
@@ -204,6 +205,7 @@ NEVER_CHECKED_REASON_QUERY = text(f"""
     SELECT site_name, reason_not_approached AS reason, COUNT(*) AS n
     FROM birth_log_all_births
     WHERE match_status = 'in_range_no_match' AND ga_log_missing = TRUE
+      AND birth_outcome IS DISTINCT FROM 'Stillbirth'
       AND reason_not_approached IS NOT NULL AND reason_not_approached != ''
       AND {_BIRTH_LOG_IN_TRIAL_SQL}
     GROUP BY site_name, reason_not_approached
@@ -332,6 +334,9 @@ SCREENING_QUERY = text(f"""
                  AND br.required_resuscitation = FALSE AND NOT {_IN_ERROR_SQL}
             THEN 1 ELSE 0 END) AS box7_vigorous,
         SUM(CASE WHEN s.consent_given = 'Yes' AND br.id IS NULL THEN 1 ELSE 0 END) AS box7_no_form_b,
+        -- Consented, Form A pregnancy follow-up says stillbirth (PI 2026-12-01)
+        SUM(CASE WHEN s.consent_given = 'Yes' AND br.id IS NULL AND s.pregnancy_outcome = 'Stillbirth'
+            THEN 1 ELSE 0 END) AS box7_stillbirth,
         COUNT(DISTINCT CASE WHEN s.consent_given = 'Yes' AND COALESCE(br.randomised, FALSE) = FALSE
                                  AND NOT {_IN_ERROR_SQL}
                             THEN s.screening_id END) AS box7_mothers,
@@ -443,7 +448,7 @@ def _blank_screening_counts():
         "box3": 0,
         "box4a": 0, "box4b": 0, "box4b_anomaly": 0, "box4b_hydrops": 0,
         "box4b_forgo_resus": 0, "box4b_insufficient_time": 0, "box4b_iufd_legacy": 0,
-        "box5": 0, "box6": 0, "box7": 0, "box7_vigorous": 0, "box8_in_error": 0, "box7_no_form_b": 0, "box7_mothers": 0,
+        "box5": 0, "box6": 0, "box7": 0, "box7_vigorous": 0, "box8_in_error": 0, "box7_no_form_b": 0, "box7_stillbirth": 0, "box7_mothers": 0,
         "box8": 0, "box8_mothers": 0,
     }
 
@@ -730,7 +735,10 @@ def _build_rows(ga_counts_by_site, never_checked_by_site, never_checked_reasons_
             source="Form B saved, not randomised, PPV not answered No, and no reason chosen."))
     box7_sub_rows = [
         _row(None, "No Form B yet (awaiting delivery, or Form B not entered)", box7_no_form_b, sites,
-             source="Consent Yes and no Form B. These women are still in the trial's flow, not lost from it."),
+             source="Consent Yes and no Form B. These women are still in the trial's flow, not lost from it.",
+             sub_rows=([_row(None, "Stillbirth", m("box7_stillbirth"), sites,
+                             source="Form A pregnancy follow-up outcome Stillbirth (no Form B).")]
+                       if _sum_sites(m("box7_stillbirth"), sites) else None)),
         _row(None, "Form B saved, not randomised", box7_delivered, sites, sub_rows=delivered_sub_rows,
              source="Consent Yes and a Form B with randomised not Yes. Counts babies."),
     ]

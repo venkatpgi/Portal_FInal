@@ -34,10 +34,9 @@ test("1h slot order is 08:00 through 07:00 within NICU day", () => {
   expect(slots.indexOf("00:00")).toBeGreaterThan(slots.indexOf("23:00"));
 });
 
-test("overnight entry before anchor 08:00 counts on anchor day", () => {
-  const anchor = "2026-01-10";
-  const e = { date: anchor, time: "03:00", glucose: 1 };
-  expect(entryInDmsWindow(anchor, e, anchor)).toBe(true);
+test("overnight entry belongs to the sheet that started the morning before", () => {
+  expect(entryInDmsWindow("2026-01-10", { date: "2026-01-11", time: "03:00" }, "2026-01-11")).toBe(true);
+  expect(entryInDmsWindow("2026-01-10", { date: "2026-01-10", time: "03:00" }, "2026-01-10")).toBe(false);
 });
 
 test("post-midnight slots use next calendar date", () => {
@@ -45,27 +44,20 @@ test("post-midnight slots use next calendar date", () => {
   expect(dmsSlotCalendarDate("2026-01-10", "10:00")).toBe("2026-01-10");
 });
 
-test("pre-08:00 on calendar day 2 belongs to helper day 2 anchor", () => {
-  const dob = "2026-01-10";
-  const day2 = "2026-01-11";
-  const e = { date: day2, slot_time: "07:00", ph: 6.5 };
-  expect(entryInDmsWindow(dob, e, dob, dob, "07:00")).toBe(false);
-  expect(entryInDmsWindow(day2, e, dob, dob, "07:00")).toBe(true);
+test("born 20:00: an overnight reading is on one sheet only (PI 2026-11-30)", () => {
+  const dob = "2026-11-30";
+  const e = { date: "2026-12-01", time: "03:00" };
+  const on = ["2026-11-29", "2026-11-30", "2026-12-01"].filter((s) => entryInDmsWindow(s, e, "2026-12-01", dob, "20:00"));
+  expect(on).toEqual(["2026-11-30"]);
 });
 
-test("birth day pH windows TOB→08 DOB; day2 ends 08:00 on 2 Jan", () => {
-  const dob = "2026-01-01";
-  const day2 = "2026-01-02";
-  const day3 = "2026-01-03";
-  const early = { date: dob, time: "07:15", ph: 7.0 };
-  const late = { date: dob, time: "08:15", ph: 7.1 };
-  const day3Only = { date: day2, time: "08:30", ph: 7.2 };
-  expect(entryInDmsWindow(dob, early, dob, dob, "07:00")).toBe(true);
-  expect(entryInDmsWindow(day2, early, dob, dob, "07:00")).toBe(false);
-  expect(entryInDmsWindow(dob, late, dob, dob, "07:00")).toBe(false);
-  expect(entryInDmsWindow(day2, late, dob, dob, "07:00")).toBe(true);
-  expect(entryInDmsWindow(day2, day3Only, dob, dob, "07:00")).toBe(false);
-  expect(entryInDmsWindow(day3, day3Only, dob, dob, "07:00")).toBe(true);
+test("PI case 01-A-786: born 1 Dec 07:00, 07:11 reading is on the first (30 Nov) sheet", () => {
+  const dob = "2026-12-01";
+  const r1 = { date: dob, time: "07:11", pao2: "67" };
+  const r2 = { date: dob, time: "12:13", pao2: "63" };
+  expect(entryInDmsWindow("2026-11-30", r1, dob, dob, "07:00")).toBe(true);
+  expect(entryInDmsWindow("2026-12-01", r1, dob, dob, "07:00")).toBe(false);
+  expect(entryInDmsWindow("2026-12-01", r2, dob, dob, "07:00")).toBe(true);
 });
 
 test("birth-date pre-08:00 scheduled slots before TOB are before birth", () => {
@@ -79,10 +71,20 @@ test("birth-date pre-08:00 scheduled slots before TOB are before birth", () => {
   expect(flowsheetSlotIsBeforeBirth(dob, "06:00", min, null, null)).toBe(true);
 });
 
-test("sheet window banner uses 08:00 start and 07:00 inclusive end", () => {
+test("sheet window banner: real start and end (10 Jan 08:00 to 11 Jan 08:00)", () => {
   const banner = describeDmsSheetWindowBanner("2026-01-10");
-  expect(banner?.primary).toMatch(/9 Jan 2026 08:00/);
-  expect(banner?.primary).toMatch(/10 Jan 2026 07:00/);
+  expect(banner?.primary).toMatch(/10 Jan 2026 08:00 → 11 Jan 2026 08:00/);
   expect(banner?.primary).toContain("(IST");
-  expect(banner?.secondary).toContain("8:00 AM–7:00 AM");
+});
+
+test("first-sheet banner, born 1 Dec 07:00 (PI 2026-12-01): from birth to 08:00", () => {
+  const b = describeDmsSheetWindowBanner("2026-11-30", "2026-12-01", "07:00");
+  expect(b?.primary).toMatch(/from birth 1 Dec 2026 07:00 → 1 Dec 2026 08:00/);
+  expect(b?.secondary).toMatch(/First sheet/);
+});
+test("night first sheet (born 03:00): slots before birth are before birth", () => {
+  const dob = "2026-11-30";
+  expect(flowsheetSlotIsBeforeBirth("2026-11-29", "20:00", null, dob, "03:00")).toBe(true);
+  expect(flowsheetSlotIsBeforeBirth("2026-11-29", "02:00", null, dob, "03:00")).toBe(true);
+  expect(flowsheetSlotIsBeforeBirth("2026-11-29", "04:00", null, dob, "03:00")).toBe(false);
 });

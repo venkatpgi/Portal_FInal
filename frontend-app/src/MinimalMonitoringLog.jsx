@@ -45,6 +45,7 @@ import {
   formatDmsSlotStart,
   flowsheetSlotIsBeforeBirth,
   mergeHydratedEntries,
+  mergeSheetEntriesForAnchor,
   minutesFromWindowStart,
   DMS_FLOWSHEET_DAY_LABEL,
   DMS_RESP_FLOWSHEET_DAY_LABEL,
@@ -2065,7 +2066,7 @@ function EntryBlock({
 
       {!showForm && (
         <p className="mml-correction-hint">
-          Earlier sheet: tap <strong>Edit</strong> on a reading below to correct it. New readings go on today&apos;s open sheet.
+          Older sheet: tap <strong>Edit</strong> on a reading below to correct it. New readings go on the current sheet or any of the 5 sheets before it.
         </p>
       )}
       {showForm && (
@@ -2816,20 +2817,38 @@ export default function MinimalMonitoringLog() {
       if (!dates?.length) dates = await loadSheetDates();
       const modeMap = Object.fromEntries((dates || []).map(d => [d.date, d.mode || "open"]));
       const ymds = (dates || []).map(d => d.date).filter(Boolean);
+      // A sheet runs 08:00 -> 08:00, so its readings sit on two calendar-date
+      // records: fetch the day after the last sheet too (PI 2026-12-01).
+      const lastYmd = [...ymds].sort().pop();
+      const fetchYmds = lastYmd ? [...new Set([...ymds, addDaysYmd(lastYmd, 1)])] : ymds;
       const results = await Promise.all(
-        ymds.map(date =>
+        fetchYmds.map(date =>
           api.get(`/minimal-monitoring/${enrollmentId}/on/${date}`)
             .then(res => ({ date, data: res?.data }))
             .catch(() => ({ date, data: null })),
         ),
       );
-      const allDays = results
-        .map(r => ({
-          date: r.date,
-          entries: r.data ? mmlEntriesFromSheet(r.data) : {},
-          mode: modeMap[r.date] || "open",
-          hasData: mmlSheetHasSavedData(r.data),
-        }))
+      // Each column = one sheet: its readings from the two calendar-date
+      // records, by clock time (the first sheet starts at birth). Before this
+      // the 07:11 reading of a 07:00 birth showed under the next day's column.
+      const byDate = Object.fromEntries(results.map(r => [r.date, r.data ? mmlEntriesFromSheet(r.data) : {}]));
+      const allDays = ymds
+        .map((date) => {
+          const merged = mergeSheetEntriesForAnchor(
+            date,
+            { ...(byDate[date] || {}), recordDate: date },
+            { ...(byDate[addDaysYmd(date, 1)] || {}), recordDate: addDaysYmd(date, 1) },
+            dobYmd || null,
+            tobHm || null,
+          );
+          const entries = Object.fromEntries(Object.entries(merged).filter(([, v]) => Array.isArray(v) && v.length));
+          return {
+            date,
+            entries,
+            mode: modeMap[date] || "open",
+            hasData: Object.keys(entries).length > 0,
+          };
+        })
         .sort((a, b) => a.date.localeCompare(b.date));
       setTableViewAllDays(allDays);
     } catch (err) {
@@ -3696,7 +3715,7 @@ export default function MinimalMonitoringLog() {
             )}
             {sheetDate && dobYmd && (
               <p className="mml-dol-line mml-dol-line--toolbar">
-                {birth ? describeDayOfLife(sheetDol) : "Day of life: enter time of birth in Form B."}
+                {birth ? describeDayOfLife(sheetDol, { withDate: true }) : "Day of life: enter time of birth in Form B."}
               </p>
             )}
             {!stayEnd && !isReadOnlyUser(user) && !showEndForm && (
@@ -3709,8 +3728,8 @@ export default function MinimalMonitoringLog() {
           </div>
 
           <p id="mml-sheet-help" className="mml-sheet-note mml-sheet-note--compact">
-            New readings go on today&apos;s open sheet (until {MML_DROPDOWN_CUTOFF_HOUR}:00, yesterday still counts as open).
-            Choose another date to review or correct past entries.
+            New readings go on the current sheet or any of the 5 sheets before it (until that day&apos;s Helper is locked).
+            Older sheets take corrections only.
           </p>
 
           {!stayEnd && showEndForm && (
@@ -3760,7 +3779,7 @@ export default function MinimalMonitoringLog() {
             <div className="rcn-status-banner mml-correction-banner">
               <div className="rcn-status-banner-text">
                 <strong>Correcting {formatDateToDDMMYYYY(sheetDate)}</strong>
-                <span>Edit or remove saved readings here. To log new spot values, switch to today&apos;s open sheet.</span>
+                <span>Edit or remove saved readings here. This sheet is older than the last 5: new readings go on a recent sheet.</span>
               </div>
             </div>
           )}

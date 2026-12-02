@@ -79,6 +79,7 @@ from concurrent_writes import (
     merge_mml_entries_json,
 )
 from mml_fio2_auc_sync import sync_fio2_auc_from_minimal_monitoring
+from sheet_day import first_sheet_date, first_sheet_for  # flow-sheet days (PI 2026-11-30)
 from helper_awaited_lock import (
     infect_gi_hema_awaited_labels,
     metab_renal_vasc_eye_awaited_labels,
@@ -744,6 +745,12 @@ def require_eligible_screening_for_form_b(db: Session, screening_id: str | None)
         raise HTTPException(
             status_code=422,
             detail=f"Screening {sid}: the woman withdrew consent (Form A pregnancy follow-up), so Form B is not filled.",
+        )
+    if getattr(screening, "pregnancy_outcome", None) == "Stillbirth":
+        raise HTTPException(
+            status_code=422,
+            detail=(f"Screening {sid}: Form A records a stillbirth (pregnancy follow-up), so there is no Form B. "
+                    "If that is a mistake, correct the pregnancy outcome on Form A first."),
         )
 
 
@@ -2021,7 +2028,7 @@ def create_birth_resuscitation(
                 db, existing.screening_id, existing.enrollment_id, existing.baby_number
             )
             _sync_number_of_babies(db, existing.screening_id, data.number_of_babies)
-            _sync_day1_date(db, existing.enrollment_id, dob=existing.date_of_birth)
+            _sync_day1_date(db, existing.enrollment_id, dob=existing.date_of_birth, tob=existing.time_of_birth)
 
             return existing
 
@@ -2034,7 +2041,7 @@ def create_birth_resuscitation(
         # mobile / not-randomised / no-PPV saves) so Form B reopen works.
         link_screening_enrollment(db, entry.screening_id, entry.enrollment_id, entry.baby_number)
         _sync_number_of_babies(db, entry.screening_id, data.number_of_babies)
-        _sync_day1_date(db, entry.enrollment_id, dob=entry.date_of_birth)
+        _sync_day1_date(db, entry.enrollment_id, dob=entry.date_of_birth, tob=entry.time_of_birth)
 
         return entry
 
@@ -2219,7 +2226,7 @@ def update_birth_resuscitation(
         # Keep screenings.enrollment_id in sync for randomised and NR- rows.
         link_screening_enrollment(db, entry.screening_id, entry.enrollment_id, entry.baby_number)
         _sync_number_of_babies(db, entry.screening_id, updated_data.number_of_babies)
-        _sync_day1_date(db, entry.enrollment_id, dob=entry.date_of_birth)
+        _sync_day1_date(db, entry.enrollment_id, dob=entry.date_of_birth, tob=entry.time_of_birth)
 
         return entry
 
@@ -2498,7 +2505,17 @@ def _validate_admission_after_birth(db: Session, enrollment_id: str, admission_d
         )
 
 
-def _sync_day1_date(db: Session, enrollment_id: str, *, nicu_record=None, dob=None) -> None:
+def _sheet_age_shift(db: Session, enrollment_id: str) -> int:
+    """Age in days from a Helper day N = N - 1 + shift. The shift is -1 when
+    the first flow sheet is the night before birth (born before 08:00,
+    PI 2026-11-30), else 0."""
+    br = db.query(BirthResuscitation).filter(BirthResuscitation.enrollment_id == enrollment_id).first()
+    if not br or not br.date_of_birth:
+        return 0
+    return (first_sheet_for(br) - br.date_of_birth).days
+
+
+def _sync_day1_date(db: Session, enrollment_id: str, *, nicu_record=None, dob=None, tob=None) -> None:
     """day1_date (used throughout main.py for every PMA-checkpoint and
     AE/SAE onset-date calculation) has no nurse-facing field anywhere --
     the DOB/Day1 sync UI built for this (useHelperDobSyncDay1 /
@@ -2514,19 +2531,30 @@ def _sync_day1_date(db: Session, enrollment_id: str, *, nicu_record=None, dob=No
         .filter(NICUAdmission.enrollment_id == enrollment_id)
         .first()
     )
-    if not nicu_record or nicu_record.day1_date is not None:
+    # PI 2026-11-30: Day 1 date = the FIRST FLOW SHEET (sheet_day.py): the
+    # date of birth, or the night sheet before it for a birth before 08:00.
+    # A system-set value follows Form B when the time of birth changes; a
+    # value set by a person still sticks.
+    if not nicu_record:
         return
-    if dob is None:
+    system_set = (nicu_record.day1_date_set_by or "").startswith("system")
+    if nicu_record.day1_date is not None and not system_set:
+        return
+    if dob is None or tob is None:
         birth = (
             db.query(BirthResuscitation)
             .filter(BirthResuscitation.enrollment_id == enrollment_id)
             .first()
         )
-        dob = birth.date_of_birth if birth else None
+        dob = dob if dob is not None else (birth.date_of_birth if birth else None)
+        tob = tob if tob is not None else (birth.time_of_birth if birth else None)
     if not dob:
         return
-    nicu_record.day1_date = dob
-    nicu_record.day1_date_set_by = "system (Form B date of birth)"
+    first = first_sheet_date(dob, tob)
+    if nicu_record.day1_date == first:
+        return
+    nicu_record.day1_date = first
+    nicu_record.day1_date_set_by = "system (Form B date and time of birth)"
     nicu_record.day1_date_set_at = datetime.utcnow()
     db.commit()
 
@@ -3552,19 +3580,22 @@ def get_gi_prefill(
         day1, birth_g, logs, mml_logs,
     )
     age_full_feeds_val = dms_gi_feed.age_at_full_feeds_ml_kg(merged_feed)
+    age_shift = _sheet_age_shift(db, enrollment_id)   # Helper day -> age (PI 2026-11-30)
+    if age_full_feeds_val is not None:
+        age_full_feeds_val += age_shift
 
     nec_date = None
     nec_age_days = None
     nec_days = [l.nicu_day for l in logs if l.nec_suspected is True]
     if nec_days:
-        nec_age_days = min(nec_days) - 1
-        if nicu and nicu.day1_date:
-            nec_date = (nicu.day1_date + timedelta(days=nec_age_days)).isoformat()
+        nec_age_days = min(nec_days) - 1 + age_shift
+        if nicu and nicu.day1_date:   # Day 1 date = first sheet
+            nec_date = (nicu.day1_date + timedelta(days=min(nec_days) - 1)).isoformat()
 
     age_first_feed = None
     feed_days = [l.nicu_day for l in logs if l.enteral_feeds_received is True]
     if feed_days:
-        age_first_feed = min(feed_days) - 1
+        age_first_feed = min(feed_days) - 1 + age_shift
 
     def _yn_or_none(attr):
         if not logs:
@@ -4353,7 +4384,7 @@ def get_bpd_suggestion(
         default=None,
     )
     if dob and death_day:
-        death_date = dob + timedelta(days=death_day - 1)
+        death_date = first_sheet_for(birth) + timedelta(days=death_day - 1)
     elif outcome == "Died" and discharge_date:
         death_date = discharge_date
 
@@ -4380,7 +4411,7 @@ def get_bpd_suggestion(
                 .first()
             )
         if log is not None:
-            cal = calendar_date_for_nicu_day_from_birth(dob, n)
+            cal = calendar_date_for_nicu_day_from_birth(dob, n, birth.time_of_birth if birth else None)
             if cal:
                 _overlay_resp_cv_from_mml(db, enrollment_id, log, cal)
             cache[n] = {k: getattr(log, k, None) for k in (
@@ -4610,7 +4641,7 @@ def get_resp_prefill(
     )
     dob = birth.date_of_birth if birth else None
     for log in logs:
-        cal = calendar_date_for_nicu_day_from_birth(dob, log.nicu_day) if dob else None
+        cal = calendar_date_for_nicu_day_from_birth(dob, log.nicu_day, birth.time_of_birth if birth else None) if dob else None
         if cal:
             _overlay_resp_cv_from_mml(db, enrollment_id, log, cal)
 
@@ -4663,7 +4694,7 @@ def get_resp_prefill(
         "extubation_failure": "Yes" if any_day("extub_failure") else "No",
         "extubation_episodes": count_days("extub_failure") or None,
         "apnea": "Yes" if apnea_days else "No",
-        "apnea_onset_age": (min(apnea_days) - 1) if apnea_days else None,
+        "apnea_onset_age": (min(apnea_days) - 1 + _sheet_age_shift(db, enrollment_id)) if apnea_days else None,
         "caffeine_used": "Yes" if any_day("caffeine") else "No",
         "caffeine_duration": count_days("caffeine") or None,
         **steroid_cum_prefill,
@@ -4766,7 +4797,8 @@ def get_hospital_course_prefill(
             MinimalMonitoringDayLog.enrollment_id == enrollment_id):
         weights += [(d or str(day or "")[:10], t, v) for d, t, v in range_rules.dms_values(raw, "growth_a", "weight_g")]
     return hospital_course.build(birth.date_of_birth if birth else None, end, helper5, helper4, weights,
-                                 resp if isinstance(resp, dict) else {}, gi if isinstance(gi, dict) else {})
+                                 resp if isinstance(resp, dict) else {}, gi if isinstance(gi, dict) else {},
+                                 sheet1=first_sheet_for(birth))
 
 
 @app.get("/neonatal-morbidities/post-resus-prefill/{enrollment_id}")
@@ -4900,7 +4932,7 @@ def get_post_resus_prefill(
         with db.no_autoflush:
             for l in resp_logs:
                 if l.nicu_day <= 3:
-                    cal = calendar_date_for_nicu_day_from_birth(dob, l.nicu_day)
+                    cal = calendar_date_for_nicu_day_from_birth(dob, l.nicu_day, birth_row.time_of_birth if birth_row else None)
                     if cal:
                         _overlay_resp_cv_from_mml(db, enrollment_id, l, cal)
         window_hit = any(
@@ -4951,7 +4983,7 @@ def get_post_resus_prefill(
         death_days = sorted({l.nicu_day for l in metab_logs if l.survived_the_day is False})
         if death_days:
             death_day = min(death_days)
-            age_days = death_day - 1
+            age_days = death_day - 1 + _sheet_age_shift(db, enrollment_id)   # age, not sheet (PI 2026-11-30)
             death_date = date_for(death_day)
             mortality_7_days = "Yes" if age_days <= 7 else "No"
             mortality_28_days = "Yes" if age_days <= 28 else "No"
@@ -5387,7 +5419,7 @@ def get_nec_stage_suggestion(
         .all()
     )
     staged = [
-        nec_finding(dob + timedelta(days=l.nicu_day - 1) if dob else None,
+        nec_finding(first_sheet_for(birth) + timedelta(days=l.nicu_day - 1) if dob else None,
                     nec_stage_rank(l.nec_confirmed_stage), f"Helper 4 Day {l.nicu_day}")
         for l in inf_logs if nec_stage_rank(l.nec_confirmed_stage)
     ]
@@ -5420,6 +5452,7 @@ def get_composite_suggestion(
     if isinstance(dob, str):
         dob = date.fromisoformat(dob[:10])
     gw, gd = (b.get("gestation_weeks"), b.get("gestation_days")) if isinstance(b, dict) else (None, None)
+    _sheet1 = first_sheet_date(dob, b.get("time_of_birth") if isinstance(b, dict) else None) if dob else None
     t36 = _pma_target_date(dob, gw, gd, 36)
     t44 = _pma_target_date(dob, gw, gd, 44)
 
@@ -5440,13 +5473,13 @@ def get_composite_suggestion(
     if dob:
         dead_day = min((l.nicu_day for l in metab if l.survived_the_day is False), default=None)
         if dead_day:
-            deaths.append((dob + timedelta(days=dead_day - 1), f"Helper 5 Day {dead_day}"))
+            deaths.append((_sheet1 + timedelta(days=dead_day - 1), f"Helper 5 Day {dead_day}"))
         log_days = [l.nicu_day for l in metab if l.survived_the_day is not False]
         for model in (RespCVNeuroDayLog, InfectGIHemaDayLog):
             log_days += [r[0] for r in db.query(model.nicu_day).filter(model.enrollment_id == enrollment_id).all()]
         if log_days:
             last = max(log_days)
-            alive.append((dob + timedelta(days=last - 1), f"daily logs Day {last}"))
+            alive.append((_sheet1 + timedelta(days=last - 1), f"daily logs Day {last}"))
     if form_h and form_h.discharge_date:
         if form_h.outcome == "Died":
             deaths.append((form_h.discharge_date, "Form H outcome Died"))
@@ -7618,8 +7651,9 @@ def _downstream_completion(db, enrollment_id, birth, nicu):
     }
 
     # Helpers: every NICU day up to yesterday at 100%, stopping at discharge.
-    today = fc.nicu_day_today(dob, clinical_now())
-    discharge_day = (form_h.discharge_date - dob).days + 1 if (form_h and form_h.discharge_date and dob) else None
+    sheet1 = first_sheet_for(birth)   # Helper days count from the first flow sheet (PI 2026-11-30)
+    today = fc.nicu_day_today(sheet1, clinical_now())
+    discharge_day = (form_h.discharge_date - sheet1).days + 1 if (form_h and form_h.discharge_date and sheet1) else None
     last = fc.helper_last_required_day(today, discharge_day)
 
     def scorer(model, pct_fn, overlay=None):
@@ -7636,7 +7670,7 @@ def _downstream_completion(db, enrollment_id, birth, nicu):
             if raw is not None and raw >= 100:
                 return raw
             if overlay and dob:
-                cal = calendar_date_for_nicu_day_from_birth(dob, day)
+                cal = calendar_date_for_nicu_day_from_birth(dob, day, birth.time_of_birth if birth else None)
                 if cal:
                     overlay(db, enrollment_id, r, cal)
             return pct_fn(r)
@@ -7666,7 +7700,7 @@ def _downstream_completion(db, enrollment_id, birth, nicu):
             for d, r in h2_rows.items():
                 if fio2_last and d <= fio2_last:
                     if r.supp_o2 not in (True, False) and dob:
-                        cal = calendar_date_for_nicu_day_from_birth(dob, d)
+                        cal = calendar_date_for_nicu_day_from_birth(dob, d, birth.time_of_birth if birth else None)
                         if cal:
                             _overlay_resp_cv_from_mml(db, enrollment_id, r, cal)
                     supp_o2[d] = r.supp_o2  # True / False / None (unanswered)
@@ -7987,9 +8021,10 @@ def _helper_records_page(
         .all()
     )
 
-    dob_map = {
-        r.enrollment_id: r.date_of_birth
-        for r in db.query(BirthResuscitation.enrollment_id, BirthResuscitation.date_of_birth)
+    dob_map = {   # first flow sheet per baby (PI 2026-11-30)
+        r.enrollment_id: first_sheet_date(r.date_of_birth, r.time_of_birth)
+        for r in db.query(BirthResuscitation.enrollment_id, BirthResuscitation.date_of_birth,
+                          BirthResuscitation.time_of_birth)
         .filter(BirthResuscitation.enrollment_id.in_(accessible.keys()))
         .all()
     }
@@ -8165,7 +8200,7 @@ def get_resp_cv_neuro_summary(
     pct_by_day = {}
     with db.no_autoflush:
         for r in records:
-            cal = calendar_date_for_nicu_day_from_birth(dob, r.nicu_day)
+            cal = calendar_date_for_nicu_day_from_birth(dob, r.nicu_day, birth.time_of_birth if birth else None)
             if cal:
                 _overlay_resp_cv_from_mml(db, enrollment_id, r, cal)
             pct_by_day[r.nicu_day] = _compute_completion_pct(r)
@@ -8256,7 +8291,8 @@ def get_resp_cv_neuro_day(
     )
     cal = calendar_date_for_nicu_day_from_birth(
         birth.date_of_birth if birth else None,
-        nicu_day,
+        birth_time=birth.time_of_birth if birth else None,
+        nicu_day=nicu_day,
     )
     if cal:
         _overlay_resp_cv_from_mml(db, enrollment_id, record, cal)
@@ -9224,7 +9260,7 @@ def get_metab_renal_vasc_eye_summary(
     pct_by_day = {}
     with db.no_autoflush:
         for r in records:
-            cal = calendar_date_for_nicu_day_from_birth(dob, r.nicu_day)
+            cal = calendar_date_for_nicu_day_from_birth(dob, r.nicu_day, birth.time_of_birth if birth else None)
             if cal:
                 _overlay_helper5_from_mml(db, enrollment_id, r, cal)
             pct_by_day[r.nicu_day] = _metab_completion_pct(r)
@@ -9276,7 +9312,8 @@ def get_metab_renal_vasc_eye_day(
     )
     cal = calendar_date_for_nicu_day_from_birth(
         birth.date_of_birth if birth else None,
-        nicu_day,
+        birth_time=birth.time_of_birth if birth else None,
+        nicu_day=nicu_day,
     )
     if cal:
         _overlay_helper5_from_mml(db, enrollment_id, record, cal)
@@ -10092,6 +10129,12 @@ from trial_dates import is_pre_trial, trial_start
 from ga_log_status import attach_live_status as ga_attach_live_status
 
 BIRTH_LOG_WRITE_FIELDS = set(BirthLogEntryCreate.model_fields.keys()) - {"site_name", "allow_duplicate_cr"}
+BIRTH_OUTCOMES = ("Live birth", "Stillbirth")   # PI 2026-12-01; blank = live birth
+
+
+def _require_birth_outcome(value) -> None:
+    if value not in (None, "") and value not in BIRTH_OUTCOMES:
+        raise HTTPException(status_code=422, detail="Birth outcome must be Live birth or Stillbirth.")
 
 
 def _refuse_duplicate_cr(db, model, site_name, mother_uid, *, exclude_id=None,
@@ -10138,6 +10181,7 @@ def create_birth_log_entry(
         raise HTTPException(status_code=422, detail="site_name is required")
 
     payload = {k: v for k, v in data.model_dump().items() if k in BIRTH_LOG_WRITE_FIELDS}
+    _require_birth_outcome(payload.get("birth_outcome"))
     require_plausible_gestation(payload.get("gestation_weeks"), payload.get("gestation_days"))
     require_valid_identity(site_name, payload)
     _refuse_duplicate_cr(db, BirthLogEntry, site_name, payload.get("mother_uid"),
@@ -10179,6 +10223,7 @@ def update_birth_log_entry(
         raise HTTPException(status_code=403, detail="Not authorized for this site")
 
     payload = {k: v for k, v in data.model_dump().items() if k in BIRTH_LOG_WRITE_FIELDS}
+    _require_birth_outcome(payload.get("birth_outcome"))
     require_plausible_gestation(payload.get("gestation_weeks"), payload.get("gestation_days"))
     require_valid_identity(record.site_name, payload,
                            stored_values(record, ("mother_uid", "mother_name", "husband_name")))
@@ -10233,9 +10278,14 @@ def list_birth_log_entries(
     checked = checked_possible_matches(db)
 
     out = []
+    from site_hours import outside_hours, outside_hours_reason
     for r in records:
         _mark_cr_pending(r)
         r.match_checked = checked.get(r.id) if r.match_status == "possible_match" else None
+        # Site enrolment hours (site_hours.py, PI 2026-12-01): shown, never stored
+        r.outside_enrolment_hours = (r.birth_outcome != "Stillbirth"
+                                     and outside_hours(r.site_name, r.time_of_birth))
+        r.enrolment_hours_reason = outside_hours_reason(r.site_name) if r.outside_enrolment_hours else None
         if not can_view_pii_for_site(current_user, r.site_name):
             r.mother_uid = None
             r.mother_name = None
@@ -10277,6 +10327,12 @@ def get_birth_log_alerts(
     checked = checked_possible_matches(db)
     records = [r for r in records if not (r.match_status == "possible_match" and r.id in checked
                                           and not r.ga_log_missing)]
+    # A stillbirth is not a trial birth; a birth outside the site's enrolment
+    # hours (site_hours.py) is not a missed Form A -- PI 2026-12-01.
+    from site_hours import outside_hours
+    records = [r for r in records if r.birth_outcome != "Stillbirth"]
+    records = [r for r in records if not (r.match_status == "in_range_no_match" and not r.ga_log_missing
+                                          and outside_hours(r.site_name, r.time_of_birth))]
 
     can_view = lambda r: can_view_pii_for_site(current_user, r.site_name)
     return [

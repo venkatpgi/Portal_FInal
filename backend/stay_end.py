@@ -36,7 +36,9 @@ def stay_end(db, enrollment_id: str) -> dict | None:
     days = [r[0] for r in db.query(MetabRenalVascEyeDayLog.nicu_day)
             .filter(MetabRenalVascEyeDayLog.enrollment_id == enrollment_id,
                     MetabRenalVascEyeDayLog.survived_the_day.is_(False)) if r[0]]
-    return end_of_stay(br.date_of_birth if br else None, nm.discharge_date if nm else None,
+    # Helper days count from the FIRST SHEET (sheet_day.py, PI 2026-11-30)
+    from sheet_day import first_sheet_for
+    return end_of_stay(first_sheet_for(br), nm.discharge_date if nm else None,
                        nm.outcome if nm else None, days, nm.death_time if nm else None)
 
 

@@ -1,4 +1,5 @@
 /** DMS sheet window: 08:00 on anchor YYYY-MM-DD → 08:00 next calendar day. */
+import { firstSheetDate } from "./sheetDay";
 import {
   formatTimeAmPm,
   NICU_DAY_GRACE_HOUR,
@@ -45,44 +46,27 @@ export function addDaysYmd(ymd, delta) {
 const eightOnYmd = (ymd) =>
   combineDateAndHm(ymd, `${String(DMS_DAY_START_HOUR).padStart(2, "0")}:00`);
 
+// PI 2026-11-30: a sheet runs 08:00 on its date -> 08:00 the next day, named
+// by the date it starts (like the paper flow sheet). The FIRST sheet starts at
+// birth; for a birth before 08:00 it is the night sheet dated the day before
+// (option B, utils/sheetDay.js).
 export function dmsWindowStart(anchorYmd, dobYmd, tobHm) {
   if (!anchorYmd) return null;
   const anchor = toDateOnlyValue(parseDateOnly(anchorYmd)) || String(anchorYmd).slice(0, 10);
-  const dob = dobYmd
-    ? (toDateOnlyValue(parseDateOnly(dobYmd)) || String(dobYmd).slice(0, 10))
-    : null;
   const tobHmNorm = normalizeClockTimeHm(tobHm);
-  if (dob && anchor === dob) {
-    const eight = eightOnYmd(anchorYmd);
-    if (tobHmNorm) {
-      const bt = combineDateAndHm(anchorYmd, tobHmNorm);
-      if (bt) return bt;
-    }
-    return eight;
-  }
-  const prev = addDaysYmd(anchorYmd, -1);
-  return prev ? eightOnYmd(prev) : eightOnYmd(anchorYmd);
-}
-
-export function dmsWindowEnd(anchorYmd, dobYmd = null, tobHm = null) {
-  if (!anchorYmd) return null;
-  const anchor = toDateOnlyValue(parseDateOnly(anchorYmd)) || String(anchorYmd).slice(0, 10);
-  const dob = dobYmd
-    ? (toDateOnlyValue(parseDateOnly(dobYmd)) || String(dobYmd).slice(0, 10))
-    : null;
-  const tobHmNorm = normalizeClockTimeHm(tobHm);
-  if (dob && anchor === dob) {
-    const eight = eightOnYmd(anchorYmd);
-    if (tobHmNorm) {
-      const bt = combineDateAndHm(anchorYmd, tobHmNorm);
-      if (bt && eight && bt >= eight) {
-        const nxt = addDaysYmd(anchorYmd, 1);
-        return nxt ? eightOnYmd(nxt) : null;
-      }
-    }
-    return eight;
+  if (dobYmd && tobHmNorm && anchor === firstSheetDate(dobYmd, tobHmNorm)) {
+    const dob = toDateOnlyValue(parseDateOnly(dobYmd)) || String(dobYmd).slice(0, 10);
+    const bt = combineDateAndHm(dob, tobHmNorm);
+    if (bt) return bt;
   }
   return eightOnYmd(anchorYmd);
+}
+
+// eslint-disable-next-line no-unused-vars
+export function dmsWindowEnd(anchorYmd, dobYmd = null, tobHm = null) {
+  if (!anchorYmd) return null;
+  const nxt = addDaysYmd(anchorYmd, 1);
+  return nxt ? eightOnYmd(nxt) : null;
 }
 
 /** Inclusive end of the nursing day for banners (07:00 on the morning after anchor). */
@@ -192,6 +176,13 @@ export function flowsheetSlotIsBeforeBirth(anchorYmd, slotHm, minTimeHm, dobYmd 
     ? (toDateOnlyValue(parseDateOnly(dobYmd)) || String(dobYmd).slice(0, 10))
     : null;
   const tobHmNorm = normalizeClockTimeHm(tobHm) || null;
+  // Any slot whose clock time falls before birth (incl. the night first sheet
+  // of a baby born before 08:00, PI 2026-11-30).
+  if (dob && tobHmNorm) {
+    const slotDt = combineDateAndHm(dmsSlotCalendarDate(anchorYmd, slotHm), slotHm);
+    const birth = combineDateAndHm(dob, tobHmNorm);
+    if (slotDt && birth && slotDt < birth) return true;
+  }
   const slotT = parseHm(slotHm);
   const tobT = tobHmNorm ? parseHm(tobHmNorm) : null;
   const minT = minTimeHm ? parseHm(minTimeHm) : null;
@@ -339,12 +330,18 @@ export function formatDmsSheetWindowEndpoint(dt) {
  * @returns {{ primary: string, secondary: string } | null}
  */
 export function describeDmsSheetWindowBanner(anchorYmd, dobYmd = null, tobHm = null) {
+  // PI 2026-12-01: show the sheet's real start and end (it ends at 08:00, not
+  // 07:00); the first sheet starts at birth and may last only an hour.
   if (!anchorYmd) return null;
   const from = dmsWindowStart(anchorYmd, dobYmd, tobHm);
-  const to = dmsWindowEndInclusive(anchorYmd, dobYmd, tobHm);
+  const to = dmsWindowEnd(anchorYmd, dobYmd, tobHm);
   if (!from || !to) return null;
+  const tobNorm = tobHm ? normalizeClockTimeHm(tobHm) : "";
+  const first = Boolean(dobYmd && tobNorm && anchorYmd === firstSheetDate(dobYmd, tobNorm));
   return {
-    primary: `This sheet: ${formatDmsSheetWindowEndpoint(from)} → ${formatDmsSheetWindowEndpoint(to)} (IST, through 7:00 AM)`,
-    secondary: "NICU day = sheet date · 8:00 AM–7:00 AM · Before 08:00, default open sheet = yesterday",
+    primary: `This sheet: ${first ? "from birth " : ""}${formatDmsSheetWindowEndpoint(from)} → ${formatDmsSheetWindowEndpoint(to)} (IST)`,
+    secondary: first
+      ? "First sheet: starts at the time of birth and ends at 08:00. Later sheets run 08:00 → 08:00."
+      : "Hourly slots 08:00 … 07:00. A reading timed before 08:00 belongs to the previous day's sheet.",
   };
 }

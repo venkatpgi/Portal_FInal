@@ -399,7 +399,9 @@ fieldset { border: none; padding: 0; margin: 0; min-width: 0; }
 /* Training host: red banner stays at the viewport bottom; save bar sits above it. */
 body.portal-training-site .form-navigation {
   bottom: var(--training-banner-height, 36px);
-  z-index: 100000;
+  /* Sits above the red training strip by position (bottom offset), so it
+     keeps its normal layer: popups (table view, lock, history) must cover it
+     (PI 2026-12-01: DMS table view looked frozen under the save bar). */
 }
 
 /* ── Buttons ── */
