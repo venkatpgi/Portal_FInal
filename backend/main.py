@@ -1240,6 +1240,24 @@ def get_screening_stages(
     for sid, mine in babies.items():
         if len(mine) > 1:   # twins / triplets: every baby, for the list and its search
             out[sid] = {**out.get(sid, {}), "babies": mine}
+    # Outcome per baby for the Randomised list (PI 2026-12-01): Form H outcome
+    # (Died / Discharged / Back referred ...), else "Died" from a Helper 5
+    # "did not survive" day, else "In NICU".
+    eids = {b["enrollment_id"]: sid for sid, mine in babies.items() for b in mine
+            if b.get("enrollment_id") and not str(b["enrollment_id"]).startswith("NR-")}
+    if eids:
+        fh = {}
+        for eid, outcome in (db.query(NeonatalMorbidities.enrollment_id, NeonatalMorbidities.outcome)
+                             .filter(NeonatalMorbidities.enrollment_id.in_(list(eids)))
+                             .order_by(NeonatalMorbidities.id)):
+            if outcome:
+                fh[eid] = outcome
+        died = {eid for (eid,) in db.query(MetabRenalVascEyeDayLog.enrollment_id).filter(
+            MetabRenalVascEyeDayLog.enrollment_id.in_(list(eids)),
+            MetabRenalVascEyeDayLog.survived_the_day.is_(False))}
+        for eid, sid in eids.items():
+            label = fh.get(eid) or ("Died" if eid in died else "In NICU")
+            out.setdefault(sid, {}).setdefault("outcomes", {})[eid] = label
     return out
 
 

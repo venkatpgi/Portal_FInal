@@ -303,8 +303,12 @@ function KpiRecordsModal({
   onOpenParticipant,
   onOpenSae,
   openLabel = "View",
+  tileKey = null,
 }) {
   const [q, setQ] = useState("");
+  // Randomised list (PI 2026-12-01): outcome column, grouped by site
+  const isRandomisedList = tileKey === "randomised";
+  const outcomeOf = (row) => stageByScreening?.[row.screening_id]?.outcomes?.[row.enrollment_id] || "—";
 
   useEffect(() => {
     const onKey = (e) => { if (e.key === "Escape") onClose(); };
@@ -448,19 +452,26 @@ function KpiRecordsModal({
               <thead>
                 <tr>
                   <th>Screening ID</th>
-                  <th>Name</th>
                   <th>Enrollment ID</th>
+                  <th>Name</th>
                   <th>Site</th>
                   <th>Gestation</th>
                   <th>Status</th>
                   <th>Consent</th>
+                  {isRandomisedList && <th>Outcome</th>}
                   {kind === "exclusions" && <th>Exclusion</th>}
                   <th></th>
                 </tr>
               </thead>
               <tbody>
-                {visible.map(row => {
+                {(isRandomisedList
+                  ? [...visible].sort((a, b) => String(a.site_name || "").localeCompare(String(b.site_name || ""))
+                      || String(a.enrollment_id || "").localeCompare(String(b.enrollment_id || "")))
+                  : visible
+                ).map((row, i, arr) => {
                   const sk = statusKey(row.screening_status);
+                  const groupHead = isRandomisedList && (i === 0 || arr[i - 1].site_name !== row.site_name);
+                  const siteCount = groupHead ? arr.filter(r => r.site_name === row.site_name).length : 0;
                   // a row from a Form B tile is a baby with a Form B: always "B/o"
                   // (twin 2's Form B status is not fetched, only Form A's baby 1)
                   const name = listNameForEntry(
@@ -469,19 +480,24 @@ function KpiRecordsModal({
                       : (row.enrollment_id ? enrollData[row.enrollment_id] : null),
                   );
                   return (
+                    <React.Fragment key={row.rowKey || row.id || row.screening_id}>
+                    {groupHead && (
+                      <tr className="kpi-modal-group">
+                        <td colSpan={9}>{formatSiteName(row.site_name)} · {siteCount}</td>
+                      </tr>
+                    )}
                     <tr
-                      key={row.rowKey || row.id || row.screening_id}
                       className="kpi-modal-row"
                       onClick={() => onOpenParticipant(row)}
                     >
                       <td className="kpi-modal-id">{row.screening_id || "—"}</td>
-                      <td>{name || "—"}</td>
                       <td>
                         {row.enrollment_id || "—"}
                         {(stageByScreening?.[row.screening_id]?.babies || []).length > 1 && row.baby_number && (
                           <small> (baby {row.baby_number})</small>
                         )}
                       </td>
+                      <td>{name || "—"}</td>
                       <td>{formatSiteName(row.site_name)}</td>
                       <td>{formatGa(row)}</td>
                       <td><Badge sk={sk} label={row.screening_status || "Pending"}/></td>
@@ -490,6 +506,7 @@ function KpiRecordsModal({
                           {row.consent_given || "—"}
                         </span>
                       </td>
+                      {isRandomisedList && <td>{outcomeOf(row)}</td>}
                       {kind === "exclusions" && (
                         <td>
                           <div className="kpi-excl-list">
@@ -509,6 +526,7 @@ function KpiRecordsModal({
                         </button>
                       </td>
                     </tr>
+                    </React.Fragment>
                   );
                 })}
               </tbody>
@@ -763,6 +781,16 @@ export default function ViewEntries() {
   const [stageByScreening, setStageByScreening] = useState({});
   const [tileFilter, setTileFilter] = useState("");
   const [kpiModal,   setKpiModal]   = useState(null);
+  // Back from a baby to the list it was opened from (/entries?list=<tile key>)
+  useEffect(() => {
+    const key = new URLSearchParams(window.location.search).get("list");
+    if (!key) return;
+    const tile = [...SCREENING_TILES, ...RANDOMISATION_TILES].find(t => t.key === key);
+    let label = tile?.label || key;
+    try { label = tile?.label || JSON.parse(sessionStorage.getItem("ve_back_to_list") || "{}").label || key; } catch (e) { /* ignore */ }
+    setKpiModal({ key, label });
+    window.history.replaceState(null, "", window.location.pathname);
+  }, []);
   const [loading,    setLoading]    = useState(true);
   const [search,     setSearch]     = useState("");
   const [siteFilter, setSiteFilter] = useState("");
@@ -1261,7 +1289,12 @@ export default function ViewEntries() {
         stageByScreening={stageByScreening}
         onClose={() => setKpiModal(null)}
         openLabel={kpiModal.key === "drafts" ? "Open draft" : "View"}
+        tileKey={kpiModal.key}
         onOpenParticipant={(entry) => {
+          // "Back to <list>" on the baby's pages (PI 2026-12-01; layouts/FormLayout.jsx)
+          try {
+            sessionStorage.setItem("ve_back_to_list", JSON.stringify({ key: kpiModal.key, label: kpiModal.label }));
+          } catch (e) { /* storage blocked: no back button */ }
           setKpiModal(null);
           // a twin 2 / 3 row (Form B tiles list babies) opens that baby's own Form B
           if (entry.rowKey && entry.baby_number > 1) { openForm(entry, "form_b"); return; }

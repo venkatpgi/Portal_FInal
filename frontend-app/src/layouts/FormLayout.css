@@ -116,3 +116,12 @@ body.portal-training-site .form-layout-container {
 /* Twin / triplet bar (components/TwinBanner.jsx, PI 2026-11-26) */
 .twin-banner { border: 2px solid; border-radius: 10px; background: #fff; padding: 8px 12px; margin: 0 0 12px; font-size: 14px; }
 .twin-banner strong { font-size: 15px; }
+
+
+/* Back to the View Entries list the baby was opened from (PI 2026-12-01) */
+.form-back-to-list { margin: 0 0 10px; }
+.form-back-to-list button {
+  border: 1px solid #0f4c81; background: #fff; color: #0f4c81; font-weight: 600;
+  font-size: 13px; padding: 6px 12px; border-radius: 8px; cursor: pointer;
+}
+.form-back-to-list button:hover { background: #eef4fb; }
