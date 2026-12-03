@@ -813,6 +813,9 @@ class NeonatalMorbidities(Base):
     bifidobacterium = Column(String)
     ebm_days = Column(Integer)
     bm_days = Column(Integer)
+    # Form H "Answers differ" cards: answers kept on purpose, JSON
+    # {field: {"form_h": shown value, "source": shown value}} (PI 2026-12-03).
+    source_kept = Column(Text)
     fi_abdominal_distension = Column(Boolean)
     fi_altered_aspirates = Column(Boolean)
     fi_prefeed_aspirates = Column(Boolean)

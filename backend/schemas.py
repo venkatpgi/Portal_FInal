@@ -1496,6 +1496,7 @@ class NeonatalMorbiditiesCreate(BaseModel):
     bifidobacterium: Optional[str] = None
     ebm_days: Optional[int] = None
     bm_days: Optional[int] = None
+    source_kept: Optional[str] = None  # JSON, Form H kept answers (PI 2026-12-03)
     fi_abdominal_distension: Optional[bool] = None
     fi_altered_aspirates: Optional[bool] = None
     fi_prefeed_aspirates: Optional[bool] = None

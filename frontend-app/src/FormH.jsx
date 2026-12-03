@@ -279,7 +279,6 @@ export default function FormH({ hospitalCourseOnly = false }) {
     [enrollmentId, patientData],
   );
   const [formHBootstrapping, setFormHBootstrapping] = useState(() => !!enrollmentId);
-  const [keepTick, setKeepTick] = useState(0);
 const [touched, setTouched] = useState({});
 const [roster, setRoster] = useState([]);
 const [rosterReady, setRosterReady] = useState(false);
@@ -294,7 +293,6 @@ const jumpNavContentRef = React.useRef(null);
 // already existed for this enrollment before this page load. Used to gate
 // the Cranial USG (IVH/cPVL) auto-force-sync below — see its own comment.
 const formHRecordExistedOnLoadRef = React.useRef(null);
-const keptSourceRef = React.useRef({});
 const goToCategory = (key) => {
   setActiveCategory(key);
   // Scroll the content area (not the whole page) back to the top of
@@ -1059,9 +1057,11 @@ useEffect(() => {
       fetchRopConsistency();
       fetchRespPrefill();
       fetchSurvivalCheck();
+      // Form F seeds IVH / cPVL only before Form H is first saved, also on
+      // a re-check after a daily-log save (PI 2026-12-03: no silent fills).
       fetchCranialUsgPrefill({
         force: !live && !formHRecordExistedOnLoadRef.current,
-        autoFillBlanks: live || !formHRecordExistedOnLoadRef.current,
+        autoFillBlanks: !formHRecordExistedOnLoadRef.current,
       });
     };
 
@@ -1095,16 +1095,16 @@ useEffect(() => {
       .then(() => runPrefills())
       .then(() => {
         if (cancelled) return;
-        liveId = window.setInterval(() => {
-          if (!cancelled) runPrefills({ live: true });
-        }, 20000);
+        // No timer (PI 2026-12-03): re-check the logs only when a daily log
+        // is saved in this browser, or when the nurse presses Refill empty
+        // fields. A 20-second timer refilled boxes cleared on purpose and
+        // kept the server busy for every open Form H.
         window.addEventListener("portal-mml-saved", onMmlSaved);
       })
       .finally(() => {
         if (!cancelled) setFormHBootstrapping(false);
       });
 
-    let liveId = null;
     const onMmlSaved = (e) => {
       const eid = e?.detail?.enrollmentId;
       if (cancelled) return;
@@ -1114,7 +1114,6 @@ useEffect(() => {
 
     return () => {
       cancelled = true;
-      if (liveId) window.clearInterval(liveId);
       window.removeEventListener("portal-mml-saved", onMmlSaved);
     };
   }, [enrollmentId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -2361,14 +2360,24 @@ const showAnswer = (v) => {
   return String(v);
 };
 
-const sourceSignature = (data, field) => {
-  const ev = data?.evidence?.[field];
-  if (ev && (ev.helper || ev.day)) {
-    return `${ev.helper || ""}|${ev.day || ""}|${ev.value || data?.[field] || ""}`;
+// "Keep" on an Answers differ card is saved with Form H (column
+// source_kept: {field: {form_h, source}}), so the card and its data query
+// (FORM_H_SOURCE_MISMATCH) stay closed until either answer changes
+// (PI 2026-12-03). row = the form values to judge (prev inside setFormData).
+const parseKept = (raw) => {
+  if (!raw) return {};
+  if (typeof raw === "object") return raw;
+  try {
+    const o = JSON.parse(raw);
+    return o && typeof o === "object" ? o : {};
+  } catch (_) {
+    return {};
   }
-  return String(data?.[field] ?? "");
 };
-const sourceKept = (data, field) => keptSourceRef.current[field] === sourceSignature(data, field);
+const sourceKept = (data, field, row = formData) => {
+  const k = parseKept(row?.source_kept)[field];
+  return !!k && k.form_h === showAnswer(row?.[field]) && k.source === showAnswer(data?.[field]);
+};
 
 // force: overwrite fields that already hold an answer, not just blank ones.
 // Needed when Form H was answered before the day logs had the data yet —
@@ -2397,7 +2406,7 @@ const fetchVascularAccessPrefill = async ({ force = false } = {}) => {
         if (currentlyBlank || (force && disagrees)) {
           next[field] = value;
           filled[field] = true;
-        } else if (disagrees && !sourceKept(data, field)) {
+        } else if (disagrees && !sourceKept(data, field, prev)) {
           stale[field] = true;
         }
       });
@@ -2492,7 +2501,7 @@ const fetchMetabolicPrefill = async ({ force = false } = {}) => {
         if (currentlyBlank || (force && disagrees)) {
           next[field] = value;
           filled[field] = true;
-        } else if (disagrees && !sourceKept(data, field)) {
+        } else if (disagrees && !sourceKept(data, field, prev)) {
           stale[field] = true;
         }
       });
@@ -2582,7 +2591,7 @@ const fetchRenalPrefill = async ({ force = false } = {}) => {
         if (currentlyBlank || (force && disagrees)) {
           next[field] = value;
           filled[field] = true;
-        } else if (disagrees && !sourceKept(data, field)) {
+        } else if (disagrees && !sourceKept(data, field, prev)) {
           stale[field] = true;
         }
       });
@@ -2660,7 +2669,7 @@ const fetchHemePrefill = async ({ force = false } = {}) => {
         if (currentlyBlank || (force && disagrees)) {
           next[field] = value;
           filled[field] = true;
-        } else if (disagrees && !sourceKept(data, field)) {
+        } else if (disagrees && !sourceKept(data, field, prev)) {
           stale[field] = true;
         }
       });
@@ -2747,7 +2756,7 @@ const fetchNeuroPrefill = async ({ force = false } = {}) => {
         if (currentlyBlank || (force && disagrees)) {
           next[field] = value;
           filled[field] = true;
-        } else if (disagrees && !sourceKept(data, field)) {
+        } else if (disagrees && !sourceKept(data, field, prev)) {
           stale[field] = true;
         }
       });
@@ -2921,7 +2930,7 @@ const fetchGiPrefill = async ({ force = false } = {}) => {
         if (currentlyBlank || (force && disagrees)) {
           next[field] = value;
           filled[field] = true;
-        } else if (disagrees && !sourceKept(data, field)) {
+        } else if (disagrees && !sourceKept(data, field, prev)) {
           stale[field] = true;
         }
       });
@@ -3049,7 +3058,7 @@ const fetchRopThermoPrefill = async ({ force = false } = {}) => {
         if (currentlyBlank || (force && disagrees)) {
           next[field] = value;
           filled[field] = true;
-        } else if (disagrees && !sourceKept(data, field)) {
+        } else if (disagrees && !sourceKept(data, field, prev)) {
           stale[field] = true;
         }
       });
@@ -3140,7 +3149,7 @@ const fetchCvPrefill = async ({ force = false } = {}) => {
         if (currentlyBlank || (force && disagrees)) {
           next[field] = value;
           filled[field] = true;
-        } else if (disagrees && !sourceKept(data, field)) {
+        } else if (disagrees && !sourceKept(data, field, prev)) {
           stale[field] = true;
         }
       });
@@ -3383,7 +3392,7 @@ const fetchRespPrefill = async ({ force = false } = {}) => {
         if (currentlyBlank || (force && disagrees)) {
           next[field] = value;
           filled[field] = true;
-        } else if (disagrees && !sourceKept(data, field)) {
+        } else if (disagrees && !sourceKept(data, field, prev)) {
           stale[field] = true;
         }
       });
@@ -3451,21 +3460,36 @@ const cancelForceRefill = () => setForceRefillConfirm(null);
 // sections (Respiratory H2.2), so the save warning pointed at a button the
 // nurse could not find. Same buttons as the in-card notices.
 const renderSectionRefillBox = (domainLabel, prefill, fetchFn, stale, note = null, helperFallback = "The daily log") => {
-  void fetchFn;
-  void keepTick;
   const staleFields = Object.keys(stale || {}).filter((field) => (
     !sourceKept(prefill, field)
     && String(formData[field] ?? "") !== String(prefill?.[field] ?? "")
   ));
-  if (!staleFields.length && !note) return null;
-  if (!staleFields.length) {
-    return (
-      <div className="fh-refill-box" role="note">
-        <div className="fh-refill-box-text">{note}</div>
+  // Empty fields fill when the form opens and when a daily log is saved in
+  // this browser; this button pulls in anything newer. It never overwrites
+  // an answer: a disagreement shows as a card below (PI 2026-12-03).
+  const days = prefill?.log_days_count;
+  const header = prefill?.has_data ? (
+    <div className="fh-refill-box" role="group" aria-label={`${domainLabel} answers from the daily logs`}>
+      <div className="fh-refill-box-text">
+        <strong>Answers from the daily logs</strong>
+        {days ? ` (${days} day${days === 1 ? "" : "s"} recorded)` : ""}. Empty fields are filled
+        from the logs; verify before saving.{note ? ` ${note}` : ""}
       </div>
-    );
-  }
+      <div className="fh-refill-box-actions">
+        <button type="button" className="fh-refill-btn" onClick={() => fetchFn()}>
+          Refill empty fields
+        </button>
+      </div>
+    </div>
+  ) : note ? (
+    <div className="fh-refill-box" role="note">
+      <div className="fh-refill-box-text">{note}</div>
+    </div>
+  ) : null;
+  if (!staleFields.length) return header;
   return (
+    <>
+    {header}
     <div className="fh-source-list" role="group" aria-label={`${domainLabel} answers that differ`}>
       {staleFields.map((field) => {
         const ev = prefill?.evidence?.[field] || {};
@@ -3502,8 +3526,11 @@ const renderSectionRefillBox = (domainLabel, prefill, fetchFn, stale, note = nul
                 type="button"
                 className="fh-source-change"
                 onClick={() => {
-                  delete keptSourceRef.current[field];
-                  setFormData((prev) => ({ ...prev, [field]: sourceValue }));
+                  setFormData((prev) => {
+                    const kept = { ...parseKept(prev.source_kept) };
+                    delete kept[field];
+                    return { ...prev, [field]: sourceValue, source_kept: JSON.stringify(kept) };
+                  });
                 }}
               >
                 Change to {sourceLabel}
@@ -3511,9 +3538,15 @@ const renderSectionRefillBox = (domainLabel, prefill, fetchFn, stale, note = nul
               <button
                 type="button"
                 className="fh-source-keep"
+                title="Saved with Form H when you press Save"
                 onClick={() => {
-                  keptSourceRef.current[field] = sourceSignature(prefill, field);
-                  setKeepTick((n) => n + 1);
+                  setFormData((prev) => ({
+                    ...prev,
+                    source_kept: JSON.stringify({
+                      ...parseKept(prev.source_kept),
+                      [field]: { form_h: showAnswer(prev[field]), source: showAnswer(prefill?.[field]) },
+                    }),
+                  }));
                 }}
               >
                 {keepLabel}
@@ -3523,6 +3556,7 @@ const renderSectionRefillBox = (domainLabel, prefill, fetchFn, stale, note = nul
         );
       })}
     </div>
+    </>
   );
 };
 
@@ -3697,6 +3731,8 @@ const confirmFormHConflicts = async () => {
         const liveValue = live[field];
         if (isBlank(liveValue)) return;
         const savedValue = formData[field];
+        // An answer kept on its "Answers differ" card is not asked again.
+        if (sourceKept(live, field)) return;
         if (!isBlank(savedValue) && String(savedValue) !== String(liveValue)) {
           conflicts.push(`• ${label} — ${PREFILL_FIELD_LABELS[field] || field}: saved "${conflictWord(savedValue)}", source data now says "${conflictWord(liveValue)}"`);
           places.add(FORM_H_DOMAIN_PLACE[label] || label);
@@ -3764,7 +3800,7 @@ const fetchCranialUsgPrefill = async ({ force = false, scope = "all", autoFillBl
           filled[field] = true;
         } else if (currentlyBlank) {
           newlyAvailable[field] = true;
-        } else if (disagrees && !sourceKept(data, field)) {
+        } else if (disagrees && !sourceKept(data, field, prev)) {
           stale[field] = true;
         }
       });
@@ -3837,7 +3873,7 @@ const noteSourceDisagreement = (name, value) => {
         !isBlank(source)
         && !isBlank(value)
         && String(value) !== String(source)
-        && !sourceKept(data, name)
+        && !sourceKept(data, name, { ...formData, [name]: value })
       ) {
         next[name] = true;
       } else {
@@ -3859,7 +3895,7 @@ const syncCranialStale = (name, value) => {
       !isBlank(source)
       && !isBlank(value)
       && String(value) !== String(source)
-      && !sourceKept(cranialUsgPrefill, name)
+      && !sourceKept(cranialUsgPrefill, name, { ...formData, [name]: value })
     ) {
       next[name] = true;
     } else {
