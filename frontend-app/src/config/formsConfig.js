@@ -12,7 +12,7 @@ export const FORMS_CONFIG = [
   { key: "form_j", label: "Form K – External Hospital Outcomes", route: "/form-j" },
 
   { key: "form_k", label: "Form L - MRI Brain Assessment", route: "/form-k" },
-  { key: "form_l", label: "Form M - Study Completion", route: "/form-l" },
+  { key: "form_l", label: "Form M - Blender Data", route: "/form-l" },
 
   // Helper forms
   { key: "minimal_monitoring", label: "Helper 1 — Daily Monitoring Sheet (DMS)", route: "/minimal-monitoring" },

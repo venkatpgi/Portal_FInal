@@ -1,3 +1,4 @@
+import PortalDateInput from "./components/PortalDateInput";
 // SafetyEvents.jsx — Section 5: Adverse Events, SAEs & Major Morbidities
 import React, { useEffect, useState } from "react";
 import api from "./api/axios";
@@ -187,11 +188,11 @@ function SummaryReportPanel() {
       <div className="cq-report-controls">
         <label>
           From:{" "}
-          <input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)} />
+          <PortalDateInput value={dateFrom} onChange={e => setDateFrom(e.target.value)} />
         </label>
         <label>
           To:{" "}
-          <input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)} />
+          <PortalDateInput value={dateTo} onChange={e => setDateTo(e.target.value)} />
         </label>
         <button type="button" disabled={generating} onClick={generate}>
           {generating ? "Generating…" : "Generate cumulative report (.docx)"}

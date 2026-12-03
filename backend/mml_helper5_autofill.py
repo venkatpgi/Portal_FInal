@@ -47,7 +47,11 @@ from typing import Any, Dict, List, Optional
 
 from dms_day_window import entry_in_window
 
-from mml_resp_a_autofill import NOT_RECORDED_LABEL, parse_resp_b_ph_rows
+from mml_resp_a_autofill import (
+    NOT_RECORDED_LABEL,
+    parse_resp_b_ph_rows,
+    payload_keeping_first_entry_id,
+)
 
 
 def _normalize_ymd(raw: Any) -> Optional[str]:
@@ -148,6 +152,8 @@ def compute_helper5_day_autofill(
     glucose_vals: List[float] = []
     temp_vals: List[float] = []
     seen_ids = set()
+    seen_entries: set = set()
+    prepared = []
     for row in mml_rows:
         if row is None:
             continue
@@ -156,6 +162,8 @@ def compute_helper5_day_autofill(
             if rid in seen_ids:
                 continue
             seen_ids.add(rid)
+        prepared.append(payload_keeping_first_entry_id(row, seen_entries))
+    for row in prepared:
         glucose_vals.extend(
             _block_values(
                 row, "met_a", "glucose", "glucose", helper_calendar_date, dob_ymd, tob_hm
@@ -207,9 +215,7 @@ def compute_helper5_day_autofill(
         result["axillary_temperature"] = _fmt_num(max(hot))
 
     ph_rows: List[Dict[str, Any]] = []
-    for row in mml_rows:
-        if row is None:
-            continue
+    for row in prepared:
         ph_rows.extend(
             parse_resp_b_ph_rows(row, helper_calendar_date, dob_ymd, tob_hm)
         )

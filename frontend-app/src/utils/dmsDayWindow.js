@@ -215,6 +215,30 @@ export function filterEntriesForDmsSheet(anchorYmd, entries, storedRecordDate, d
   );
 }
 
+/**
+ * A new reading on an older sheet is stamped with today's date and the
+ * current clock time, while the date box shows this sheet's calendar day
+ * for that clock time. Move the stored date onto the sheet when that
+ * clock time belongs here (3:29 PM on the 1 Dec sheet is 1 Dec, not today).
+ * A time that still falls outside (before birth) is left unchanged.
+ */
+export function alignEntryDateToSheet(entry, anchorYmd, dobYmd, tobHm) {
+  if (!entry || !anchorYmd) return entry;
+  const hm = entry.time || entry.slot_time;
+  if (!hm) return entry;
+  if (entryInDmsWindow(anchorYmd, entry, entry.date || anchorYmd, dobYmd, tobHm)) return entry;
+  if (dobYmd && tobHm && entry.date) {
+    const stamp = combineDateAndHm(entry.date, hm);
+    const born = combineDateAndHm(dobYmd, normalizeClockTimeHm(tobHm) || tobHm);
+    if (stamp && born && stamp < born) return entry;
+  }
+  const date = dmsCalendarDateForStamp(anchorYmd, hm);
+  if (!date || date === entry.date) return entry;
+  const moved = { ...entry, date };
+  if (!entryInDmsWindow(anchorYmd, moved, date, dobYmd, tobHm)) return entry;
+  return moved;
+}
+
 export function mergeSheetEntriesForAnchor(anchorYmd, primarySheet, nextDaySheet, dobYmd, tobHm) {
   const blocks = new Set([
     ...(primarySheet?.entries ? Object.keys(primarySheet.entries) : []),
@@ -243,12 +267,7 @@ export function mergeSheetEntriesForAnchor(anchorYmd, primarySheet, nextDaySheet
       dobYmd,
       tobHm,
     );
-    const byId = new Map();
-    [...fromPrimary, ...fromNext].forEach((e) => {
-      const id = e?.id || JSON.stringify(e);
-      byId.set(id, e);
-    });
-    out[block] = [...byId.values()];
+    out[block] = preferSheetCopy(fromPrimary, fromNext);
   });
   return out;
 }
@@ -276,14 +295,42 @@ export function mergeHydratedEntries(anchorYmd, primaryEntries, nextDayEntries, 
       dobYmd,
       tobHm,
     );
-    const byId = new Map();
-    [...fromPrimary, ...fromNext].forEach((e) => {
-      const key = e?.id || `${e?.date}|${e?.time}|${e?.slot_time}`;
-      byId.set(key, e);
-    });
-    out[block] = [...byId.values()];
+    out[block] = preferSheetCopy(fromPrimary, fromNext);
   });
   return out;
+}
+
+/** Same entry id on the sheet record and the next calendar record: keep the
+ *  sheet record. A save writes the correction there; the next-day copy is the
+ *  older one and must not cover it when the sheet is opened again. */
+function preferSheetCopy(fromPrimary, fromNext) {
+  const byId = new Map();
+  [...(fromNext || []), ...(fromPrimary || [])].forEach((e) => {
+    const key = e?.id || `${e?.date}|${e?.time}|${e?.slot_time}`;
+    byId.set(key, e);
+  });
+  return [...byId.values()];
+}
+
+export function collectEntryIds(entries) {
+  const ids = new Set();
+  Object.values(entries || {}).forEach((list) => {
+    (Array.isArray(list) ? list : []).forEach((e) => {
+      if (e?.id) ids.add(String(e.id));
+    });
+  });
+  return ids;
+}
+
+/** Entry ids on `entries` that belong to this sheet window. */
+export function idsInSheetWindow(anchorYmd, entries, storedRecordDate, dobYmd, tobHm) {
+  const ids = [];
+  Object.values(entries || {}).forEach((list) => {
+    filterEntriesForDmsSheet(anchorYmd, list, storedRecordDate, dobYmd, tobHm).forEach((e) => {
+      if (e?.id) ids.push(String(e.id));
+    });
+  });
+  return ids;
 }
 
 export function splitEntriesForPersist(anchorYmd, mergedEntries, dobYmd, tobHm) {

@@ -17,6 +17,7 @@ import {
 import { siteShortCode } from "./utils/siteNames";
 import { formatAuditClock, formatAuditDateTime } from "./utils/datetime";
 import "./AuditTrail.css";
+import PortalDateInput from "./components/PortalDateInput";
 
 const PAGE_SIZE = 50;
 
@@ -334,11 +335,11 @@ export default function AuditTrail() {
         <div className="audit-filters">
           <label className="audit-filter">
             <span>From</span>
-            <input type="date" value={dateFrom} onChange={(e) => { setPage(0); setDateFrom(e.target.value); }} />
+            <PortalDateInput value={dateFrom} onChange={(e) => { setPage(0); setDateFrom(e.target.value); }} />
           </label>
           <label className="audit-filter">
             <span>To</span>
-            <input type="date" value={dateTo} onChange={(e) => { setPage(0); setDateTo(e.target.value); }} />
+            <PortalDateInput value={dateTo} onChange={(e) => { setPage(0); setDateTo(e.target.value); }} />
           </label>
           <button
             type="button"

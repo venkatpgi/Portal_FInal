@@ -1,3 +1,4 @@
+import PortalDateInput from "./PortalDateInput";
 // Form A · A6 Pregnancy follow-up (PI 2026-10-20).
 // For a consented woman not yet delivered: discharges home undelivered and
 // readmissions, the final pregnancy outcome, and consent withdrawn by the
@@ -97,13 +98,13 @@ export default function PregnancyFollowUp({ screeningId }) {
           <div className="form-grid-2" key={i}>
             <div className="form-group">
               <label>Discharged home undelivered on</label>
-              <input type="date" value={e.discharged} max={max} disabled={readOnly}
+              <PortalDateInput value={e.discharged} max={max} disabled={readOnly}
                 onChange={ev => setEp(i, "discharged", ev.target.value)} />
             </div>
             <div className="form-group">
               <label>Readmitted on (blank if not yet)</label>
               <div style={{ display: "flex", gap: 8 }}>
-                <input type="date" value={e.readmitted} min={e.discharged || undefined} max={max} disabled={readOnly}
+                <PortalDateInput value={e.readmitted} min={e.discharged || undefined} max={max} disabled={readOnly}
                   onChange={ev => setEp(i, "readmitted", ev.target.value)} />
                 {!readOnly && (
                   <button type="button" className="btn btn-secondary"
@@ -134,7 +135,7 @@ export default function PregnancyFollowUp({ screeningId }) {
           {outcome && (
             <div className="form-group">
               <label>Date of outcome<span className="required">*</span></label>
-              <input type="date" value={outcomeDate} max={max} disabled={readOnly}
+              <PortalDateInput value={outcomeDate} max={max} disabled={readOnly}
                 onChange={ev => setOutcomeDate(ev.target.value)} />
             </div>
           )}
@@ -154,7 +155,7 @@ export default function PregnancyFollowUp({ screeningId }) {
           {withdrawn && (
             <div className="form-group">
               <label>Date withdrawn<span className="required">*</span></label>
-              <input type="date" value={withdrawnDate} max={max} disabled={readOnly}
+              <PortalDateInput value={withdrawnDate} max={max} disabled={readOnly}
                 onChange={ev => setWithdrawnDate(ev.target.value)} />
             </div>
           )}

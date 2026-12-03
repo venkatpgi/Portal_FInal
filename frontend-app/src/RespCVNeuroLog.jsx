@@ -34,6 +34,7 @@ import { getMapCpapMode, validateMapCpap } from "./utils/mapCpapMode";
 import { isOversightUser, isReadOnlyUser } from "./utils/roles";
 import {
   computeRespAAutofillFromMml,
+  dedupeMmlRowsByEntryId,
   mergeMmlRespHourlyFio2Vals,
   mmlSuppO2GreaterThan21,
   parseRespAHourlyEntries,
@@ -49,7 +50,7 @@ import {
   respNumericLooksMmlSourced,
   VASOACTIVE_DRUG_NAME_ALIASES,
 } from "./utils/mmlRespASync";
-import { mmlHelperWindowCtx, mmlRowInHelperWindow, mmlSheetDatesForHelperDay } from "./utils/mmlHelperWindow";
+import { mmlHelperWindowCtx, mmlPayloadKeepingFirstEntryId, mmlRowInHelperWindow, mmlSheetDatesForHelperDay } from "./utils/mmlHelperWindow";
 import {
   ArrowLeft, ArrowRight, Save, ChevronDown,
   CheckCircle, AlertCircle, Clock, Check,
@@ -123,8 +124,10 @@ function mmlHasFluidBolus(data) {
 
 async function loadMmlFluidBolusForHelperDay(enrollmentId, recordDate, ctx = {}) {
   let has = false;
+  const seenEntryIds = new Set();
   const ingest = (payload) => {
-    if (mmlHasFluidBolusForHelperDay(payload, recordDate, ctx)) has = true;
+    const fresh = mmlPayloadKeepingFirstEntryId(payload, seenEntryIds);
+    if (mmlHasFluidBolusForHelperDay(fresh, recordDate, ctx)) has = true;
   };
   const helperYmd = recordDate ? String(recordDate).slice(0, 10) : null;
   for (const ymd of mmlSheetDatesForHelperDay(helperYmd)) {
@@ -282,11 +285,13 @@ async function loadMmlBloodGasReadingsForHelperDay(
 ) {
   let merged = { ph: [], pao2: [], paco2: [] };
   const helperYmd = recordDate ? String(recordDate).slice(0, 10) : null;
+  const seenEntryIds = new Set();
   const ingest = (payload) => {
     if (!payload || !helperYmd) return;
+    const fresh = mmlPayloadKeepingFirstEntryId(payload, seenEntryIds);
     merged = mergeBloodGasReadingLists(
       merged,
-      parseRespBBloodGasReadings(payload, helperYmd, mmlWinCtx),
+      parseRespBBloodGasReadings(fresh, helperYmd, mmlWinCtx),
     );
   };
   const cacheQ = bustCache ? `?_=${Date.now()}` : "";
@@ -329,8 +334,10 @@ async function loadMmlRespAPayloadsForHelperDay(enrollmentId, recordDate, { bust
   const cacheQ = bustCache ? `?_=${Date.now()}` : "";
   const payloads = [];
   const seenKeys = new Set();
+  const seenEntryIds = new Set();
   const push = (payload) => {
     if (!payload || typeof payload !== "object") return;
+    payload = mmlPayloadKeepingFirstEntryId(payload, seenEntryIds);
     const rd = payload.record_date ? String(payload.record_date).slice(0, 10) : "";
     const key = rd || `_noid_${payloads.length}`;
     if (!seenKeys.add(key)) return;
@@ -395,7 +402,7 @@ async function loadMmlRespAAutofillForHelperDay(
       hourlyRows.push(...parseRespAHourlyEntries(payload, helperYmd, mmlWinCtx));
     }
     const computed = computeRespAAutofillFromMml(rows, mmlFmtAutofillNum);
-    const hourlyFio2 = mergeMmlRespHourlyFio2Vals(hourlyRows);
+    const hourlyFio2 = mergeMmlRespHourlyFio2Vals(dedupeMmlRowsByEntryId(hourlyRows));
     const suggestSuppO2 = computed.suggestSuppO2 || mmlSuppO2GreaterThan21(hourlyFio2);
     return mapRespAComputedShape({ ...computed, suggestSuppO2 });
   } catch (_) {
@@ -442,17 +449,24 @@ async function loadMmlListFieldForHelperDay(
   const helperYmd = String(recordDate).slice(0, 10);
   const cacheQ = bustCache ? `?t=${Date.now()}` : "";
   const parts = [];
+  const seenEntryIds = new Set();
   for (const ymd of mmlSheetDatesForHelperDay(helperYmd)) {
     try {
       const res = await getMmlSheet(`/minimal-monitoring/${enrollmentId}/on/${ymd}${cacheQ}`);
-      parts.push(parseMmlListField(res?.data, helperYmd, blockKey, listKey, valueMap, mmlWinCtx));
+      parts.push(parseMmlListField(
+        mmlPayloadKeepingFirstEntryId(res?.data, seenEntryIds),
+        helperYmd, blockKey, listKey, valueMap, mmlWinCtx,
+      ));
     } catch (_) { /* optional */ }
   }
   try {
     const res = await getMmlSheet(
       `/minimal-monitoring/${enrollmentId}/today${cacheQ ? `${cacheQ}&` : "?"}boundary_hour=${NICU_DAY_GRACE_HOUR}`,
     );
-    parts.push(parseMmlListField(res?.data, helperYmd, blockKey, listKey, valueMap, mmlWinCtx));
+    parts.push(parseMmlListField(
+      mmlPayloadKeepingFirstEntryId(res?.data, seenEntryIds),
+      helperYmd, blockKey, listKey, valueMap, mmlWinCtx,
+    ));
   } catch (_) { /* optional */ }
   return mergeMmlListFieldAutofill(parts);
 }
@@ -513,6 +527,7 @@ async function loadMmlEpisodeReadingsForHelperDay(
   let merged = { apnea: [], desaturation: [], severeDesat: [] };
   const helperYmd = recordDate ? String(recordDate).slice(0, 10) : null;
   const ingestedSheets = new Set();
+  const seenEntryIds = new Set();
   const ingest = (payload) => {
     if (!payload || !helperYmd) return;
     const sheetYmd = payload.record_date
@@ -521,9 +536,10 @@ async function loadMmlEpisodeReadingsForHelperDay(
     const dedupeKey = sheetYmd || `_noid_${ingestedSheets.size}`;
     if (ingestedSheets.has(dedupeKey)) return;
     ingestedSheets.add(dedupeKey);
+    const fresh = mmlPayloadKeepingFirstEntryId(payload, seenEntryIds);
     merged = mergeEpisodeReadingLists(
       merged,
-      parseRespCEpisodeReadings(payload, helperYmd, mmlWinCtx),
+      parseRespCEpisodeReadings(fresh, helperYmd, mmlWinCtx),
     );
   };
   const cacheQ = bustCache ? `?_=${Date.now()}` : "";

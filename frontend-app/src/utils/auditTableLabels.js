@@ -11,7 +11,7 @@ export const AUDIT_TABLE_LABELS = {
   study_outcomes: "Form I — Study Outcomes",
   external_hospital_assessments: "Form K — External Hospital",
   mri_brain_assessments: "Form L — MRI Brain",
-  blender_study_summaries: "Form M — Blender Summary",
+  blender_study_summaries: "Form M — Blender Data",
   minimal_monitoring_day_logs: "Daily Monitoring Sheet (DMS)",
   resp_cv_neuro_day_logs: "Helper 2 — Resp/CV/Neuro (daily)",
   fio2_auc_logs: "Form J — Oxygen Related Outcomes",

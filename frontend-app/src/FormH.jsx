@@ -13,7 +13,7 @@ import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import { toDateOnlyValue, parseDateOnly, formatDateToDDMMYYYY } from "./utils/datetime";
 import { dobOnwardMinDate, dobOnwardMaxDate } from "./utils/clinicalDateBounds";
-import { Plus, Trash2, Brain, Wind, Utensils, Activity, HeartPulse, Droplets, Eye, Thermometer, Syringe, Bug, ClipboardList, Home, CheckCircle2, Circle, AlertTriangle } from "lucide-react";
+import { Plus, Trash2, Brain, Wind, Utensils, Activity, HeartPulse, Droplets, Eye, Thermometer, Syringe, Bug, ClipboardList, Home, CheckCircle2, Circle, AlertTriangle, ArrowRight } from "lucide-react";
 import FormNavBar from "./components/FormNavBar";
 import { PillSelect, ChipMultiSelect, CollapsibleCard, FieldRow } from "./components/formh/FormHFields";
 import { isFormHComplete } from "./utils/formCompletion";
@@ -24,6 +24,7 @@ import {
   LEGACY_BACK_REFERRAL_HOSPITALS,
 } from "./utils/sncuHospitals";
 import { isPgimerBaby } from "./utils/helperLocation";
+import PortalDateInput from "./components/PortalDateInput";
 
 const h12HasValue = (v) => v !== undefined && v !== null && String(v).trim() !== "";
 const h12Num = (v) => {
@@ -278,6 +279,7 @@ export default function FormH({ hospitalCourseOnly = false }) {
     [enrollmentId, patientData],
   );
   const [formHBootstrapping, setFormHBootstrapping] = useState(() => !!enrollmentId);
+  const [keepTick, setKeepTick] = useState(0);
 const [touched, setTouched] = useState({});
 const [roster, setRoster] = useState([]);
 const [rosterReady, setRosterReady] = useState(false);
@@ -292,6 +294,7 @@ const jumpNavContentRef = React.useRef(null);
 // already existed for this enrollment before this page load. Used to gate
 // the Cranial USG (IVH/cPVL) auto-force-sync below — see its own comment.
 const formHRecordExistedOnLoadRef = React.useRef(null);
+const keptSourceRef = React.useRef({});
 const goToCategory = (key) => {
   setActiveCategory(key);
   // Scroll the content area (not the whole page) back to the top of
@@ -611,6 +614,7 @@ rop_laser_left: false, rop_anti_vegf_left: false, rop_vitrectomy_left: false, ro
   };
 
   setFormData(updatedForm);
+  noteSourceDisagreement(name, val);
 
   // 🔥 Run IVH validation
   validateIVH(name, val, updatedForm);
@@ -1039,7 +1043,7 @@ useEffect(() => {
       }
     };
 
-    const runPrefills = () => {
+    const runPrefills = ({ live = false } = {}) => {
       if (cancelled) return;
       fetchVascularAccessPrefill();
       fetchMetabolicPrefill();
@@ -1056,8 +1060,8 @@ useEffect(() => {
       fetchRespPrefill();
       fetchSurvivalCheck();
       fetchCranialUsgPrefill({
-        force: !formHRecordExistedOnLoadRef.current,
-        autoFillBlanks: !formHRecordExistedOnLoadRef.current,
+        force: !live && !formHRecordExistedOnLoadRef.current,
+        autoFillBlanks: live || !formHRecordExistedOnLoadRef.current,
       });
     };
 
@@ -1089,11 +1093,30 @@ useEffect(() => {
     // hint ("Refill empty fields from Form F") in the IVH/PVL cards below.
     loadExistingFormH()
       .then(() => runPrefills())
+      .then(() => {
+        if (cancelled) return;
+        liveId = window.setInterval(() => {
+          if (!cancelled) runPrefills({ live: true });
+        }, 20000);
+        window.addEventListener("portal-mml-saved", onMmlSaved);
+      })
       .finally(() => {
         if (!cancelled) setFormHBootstrapping(false);
       });
 
-    return () => { cancelled = true; };
+    let liveId = null;
+    const onMmlSaved = (e) => {
+      const eid = e?.detail?.enrollmentId;
+      if (cancelled) return;
+      if (eid && eid !== enrollmentId) return;
+      runPrefills({ live: true });
+    };
+
+    return () => {
+      cancelled = true;
+      if (liveId) window.clearInterval(liveId);
+      window.removeEventListener("portal-mml-saved", onMmlSaved);
+    };
   }, [enrollmentId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const yesNoToBool = (v) => {
@@ -1881,6 +1904,7 @@ const validateFeeding = (name, value, updatedForm = formData) => {
 
     case "pdhm_days":
     case "ebm_days":
+    case "bm_days":
     case "fm_days":
       error = checkRange(value, 0, 365);
       break;
@@ -2330,6 +2354,21 @@ const VASCULAR_STALE_CHECK_FIELDS = [
 ];
 
 const isBlank = (v) => v === "" || v === undefined || v === null;
+const showAnswer = (v) => {
+  if (v === true || v === "true") return "Yes";
+  if (v === false || v === "false") return "No";
+  if (isBlank(v)) return "blank";
+  return String(v);
+};
+
+const sourceSignature = (data, field) => {
+  const ev = data?.evidence?.[field];
+  if (ev && (ev.helper || ev.day)) {
+    return `${ev.helper || ""}|${ev.day || ""}|${ev.value || data?.[field] || ""}`;
+  }
+  return String(data?.[field] ?? "");
+};
+const sourceKept = (data, field) => keptSourceRef.current[field] === sourceSignature(data, field);
 
 // force: overwrite fields that already hold an answer, not just blank ones.
 // Needed when Form H was answered before the day logs had the data yet —
@@ -2358,7 +2397,7 @@ const fetchVascularAccessPrefill = async ({ force = false } = {}) => {
         if (currentlyBlank || (force && disagrees)) {
           next[field] = value;
           filled[field] = true;
-        } else if (disagrees) {
+        } else if (disagrees && !sourceKept(data, field)) {
           stale[field] = true;
         }
       });
@@ -2453,7 +2492,7 @@ const fetchMetabolicPrefill = async ({ force = false } = {}) => {
         if (currentlyBlank || (force && disagrees)) {
           next[field] = value;
           filled[field] = true;
-        } else if (disagrees) {
+        } else if (disagrees && !sourceKept(data, field)) {
           stale[field] = true;
         }
       });
@@ -2543,7 +2582,7 @@ const fetchRenalPrefill = async ({ force = false } = {}) => {
         if (currentlyBlank || (force && disagrees)) {
           next[field] = value;
           filled[field] = true;
-        } else if (disagrees) {
+        } else if (disagrees && !sourceKept(data, field)) {
           stale[field] = true;
         }
       });
@@ -2621,7 +2660,7 @@ const fetchHemePrefill = async ({ force = false } = {}) => {
         if (currentlyBlank || (force && disagrees)) {
           next[field] = value;
           filled[field] = true;
-        } else if (disagrees) {
+        } else if (disagrees && !sourceKept(data, field)) {
           stale[field] = true;
         }
       });
@@ -2708,7 +2747,7 @@ const fetchNeuroPrefill = async ({ force = false } = {}) => {
         if (currentlyBlank || (force && disagrees)) {
           next[field] = value;
           filled[field] = true;
-        } else if (disagrees) {
+        } else if (disagrees && !sourceKept(data, field)) {
           stale[field] = true;
         }
       });
@@ -2796,8 +2835,8 @@ const fetchVmDopplerPrefill = async () => {
 // see /neonatal-morbidities/bilirubin-prefill. MAX-RATCHET: only update
 // when the incoming value is higher than what's already there (blank
 // counts as "no current value"). Never overwrite a clinician's higher
-// typed value. No Force Refill for this field. Visibility (Cholestasis
-// = Yes) is unchanged — formData still updates while the input is hidden.
+// typed value. No Force Refill for this field. A recorded value also
+// sets Cholestasis to Yes on the GI prefill, which is what shows this box.
 const fetchBilirubinPrefill = async () => {
   if (!enrollmentId) return;
   try {
@@ -2842,14 +2881,14 @@ const GI_PREFILL_FIELDS = [
   "nec", "nec_date", "nec_age_days",
   "age_first_feed",
   "age_full_feeds",
-  "pdhm_days", "ebm_days", "fm_days",
+  "pdhm_days", "ebm_days", "bm_days", "fm_days",
   "pn", "pn_days",
   "probiotic",
   "cholestasis",
 ];
 
 // Only the 5 Yes/No fields get checked for staleness — nec_date/
-// nec_age_days/age_first_feed/pdhm_days/ebm_days/fm_days/pn_days are
+// nec_age_days/age_first_feed/pdhm_days/ebm_days/bm_days/fm_days/pn_days are
 // excluded on purpose, same reasoning as every other domain: those keep
 // drifting naturally as more daily-log entries come in, so flagging them
 // would be noise, not a meaningful "review this" signal.
@@ -2882,7 +2921,7 @@ const fetchGiPrefill = async ({ force = false } = {}) => {
         if (currentlyBlank || (force && disagrees)) {
           next[field] = value;
           filled[field] = true;
-        } else if (disagrees) {
+        } else if (disagrees && !sourceKept(data, field)) {
           stale[field] = true;
         }
       });
@@ -3010,7 +3049,7 @@ const fetchRopThermoPrefill = async ({ force = false } = {}) => {
         if (currentlyBlank || (force && disagrees)) {
           next[field] = value;
           filled[field] = true;
-        } else if (disagrees) {
+        } else if (disagrees && !sourceKept(data, field)) {
           stale[field] = true;
         }
       });
@@ -3101,7 +3140,7 @@ const fetchCvPrefill = async ({ force = false } = {}) => {
         if (currentlyBlank || (force && disagrees)) {
           next[field] = value;
           filled[field] = true;
-        } else if (disagrees) {
+        } else if (disagrees && !sourceKept(data, field)) {
           stale[field] = true;
         }
       });
@@ -3341,11 +3380,10 @@ const fetchRespPrefill = async ({ force = false } = {}) => {
         const disagrees = !currentlyBlank
           && RESP_STALE_CHECK_FIELDS.includes(field)
           && String(prev[field]) !== String(value);
-        const steroidsGiven = field === "postnatal_steroids" && value === "Yes" && prev[field] === "No";
-        if (currentlyBlank || (force && disagrees) || steroidsGiven) {
+        if (currentlyBlank || (force && disagrees)) {
           next[field] = value;
           filled[field] = true;
-        } else if (disagrees) {
+        } else if (disagrees && !sourceKept(data, field)) {
           stale[field] = true;
         }
       });
@@ -3412,52 +3450,78 @@ const cancelForceRefill = () => setForceRefillConfirm(null);
 // 2026-11-28): the Force refill used to sit inside a closed card for some
 // sections (Respiratory H2.2), so the save warning pointed at a button the
 // nurse could not find. Same buttons as the in-card notices.
-const renderSectionRefillBox = (domainLabel, prefill, fetchFn, stale, note = null) => {
-  if (!prefill?.has_data) return null;
-  const staleFields = Object.keys(stale || {});
-  const days = prefill.log_days_count;
+const renderSectionRefillBox = (domainLabel, prefill, fetchFn, stale, note = null, helperFallback = "The daily log") => {
+  void fetchFn;
+  void keepTick;
+  const staleFields = Object.keys(stale || {}).filter((field) => (
+    !sourceKept(prefill, field)
+    && String(formData[field] ?? "") !== String(prefill?.[field] ?? "")
+  ));
+  if (!staleFields.length && !note) return null;
+  if (!staleFields.length) {
+    return (
+      <div className="fh-refill-box" role="note">
+        <div className="fh-refill-box-text">{note}</div>
+      </div>
+    );
+  }
   return (
-    <div className="fh-refill-box" role="group" aria-label={`${domainLabel} answers from the daily logs`}>
-      <div className="fh-refill-box-text">
-        <strong>Answers from the daily logs</strong>
-        {days ? ` (${days} day${days === 1 ? "" : "s"} recorded)` : ""}. Empty fields are filled
-        automatically; verify before saving.{note ? ` ${note}` : ""}
-        {staleFields.length > 0 && (
-          <div className="fh-refill-box-stale">
-            ⚠ The daily logs now disagree with the saved answer for:{" "}
-            {staleFields.map((f) => PREFILL_FIELD_LABELS[f] || f).join(", ")}.
-            If the daily logs are correct, press <strong>Force refill</strong>, then Save.
+    <div className="fh-source-list" role="group" aria-label={`${domainLabel} answers that differ`}>
+      {staleFields.map((field) => {
+        const ev = prefill?.evidence?.[field] || {};
+        const fromFormG = prefill?.sources?.[field] === "form_g";
+        const helper = ev.helper || (fromFormG ? "Form G" : helperFallback);
+        const where = ev.day ? `${helper} · day ${ev.day}` : helper;
+        const sourceValue = ev.value ?? (isBlank(prefill?.[field]) ? "Yes" : prefill[field]);
+        const current = showAnswer(formData[field]);
+        const sourceLabel = showAnswer(sourceValue);
+        const label = PREFILL_FIELD_LABELS[field] || field;
+        const keepLabel = current === "blank" ? "Keep blank" : `Keep ${current}`;
+        return (
+          <div key={field} className="fh-source-card">
+            <div className="fh-source-mark" aria-hidden="true">
+              <AlertTriangle size={16} strokeWidth={2.25} />
+            </div>
+            <div className="fh-source-copy">
+              <div className="fh-source-kicker">Answers differ</div>
+              <div className="fh-source-title">{label}</div>
+            </div>
+            <div className="fh-source-compare">
+              <div className="fh-source-pill">
+                <span>Form H</span>
+                <strong>{current}</strong>
+              </div>
+              <ArrowRight size={16} className="fh-source-arrow" aria-hidden="true" />
+              <div className="fh-source-pill is-source">
+                <span>{where}</span>
+                <strong>{sourceLabel}</strong>
+              </div>
+            </div>
+            <div className="fh-source-actions">
+              <button
+                type="button"
+                className="fh-source-change"
+                onClick={() => {
+                  delete keptSourceRef.current[field];
+                  setFormData((prev) => ({ ...prev, [field]: sourceValue }));
+                }}
+              >
+                Change to {sourceLabel}
+              </button>
+              <button
+                type="button"
+                className="fh-source-keep"
+                onClick={() => {
+                  keptSourceRef.current[field] = sourceSignature(prefill, field);
+                  setKeepTick((n) => n + 1);
+                }}
+              >
+                {keepLabel}
+              </button>
+            </div>
           </div>
-        )}
-      </div>
-      <div className="fh-refill-box-actions">
-        <button type="button" className="fh-refill-btn" onClick={() => fetchFn()}>
-          Refill empty fields
-        </button>
-        <button type="button" className="fh-refill-btn fh-refill-btn-force"
-          onClick={() => confirmForceRefill(domainLabel, fetchFn)}>
-          Force refill (overwrite answers)
-        </button>
-      </div>
-    </div>
-  );
-};
-
-const renderRopThermoFieldStaleBanner = (field, phrase) => {
-  if (!ropThermoStale[field]) return null;
-  const fromLogs = ropThermoPrefill?.[field] || "Yes";
-  const current = formData[field] || "blank";
-  const sourceName = ropThermoPrefill?.sources?.[field] === "form_g" ? "Form G" : "Daily logs";
-  return (
-    <div className="field-hint-stale-inline" role="status">
-      {sourceName} show {phrase} ({fromLogs}), but this is currently answered {current}. Click Refill to update.
-      <button
-        type="button"
-        className="link-button"
-        onClick={() => confirmForceRefill("ROP/Thermoregulation", fetchRopThermoPrefill)}
-      >
-        Refill
-      </button>
+        );
+      })}
     </div>
   );
 };
@@ -3700,7 +3764,7 @@ const fetchCranialUsgPrefill = async ({ force = false, scope = "all", autoFillBl
           filled[field] = true;
         } else if (currentlyBlank) {
           newlyAvailable[field] = true;
-        } else if (disagrees) {
+        } else if (disagrees && !sourceKept(data, field)) {
           stale[field] = true;
         }
       });
@@ -3739,8 +3803,75 @@ const clearCranialUsgAutoFilled = (name) => {
   });
 };
 
+const staleSlice = (stale, fields) => {
+  const out = {};
+  (fields || []).forEach((field) => {
+    if (stale?.[field]) out[field] = true;
+  });
+  return out;
+};
+
+const cranialStaleSlice = (fields) => staleSlice(cranialUsgStale, fields);
+
+// A typed answer that differs from its source shows the comparison card
+// at once, in whichever section owns the field.
+const noteSourceDisagreement = (name, value) => {
+  const watch = [
+    [cranialUsgPrefill, CRANIAL_USG_STALE_CHECK_FIELDS, setCranialUsgStale],
+    [neuroPrefill, NEURO_STALE_CHECK_FIELDS, setNeuroStale],
+    [respPrefill, RESP_STALE_CHECK_FIELDS, setRespStale],
+    [giPrefill, GI_STALE_CHECK_FIELDS, setGiStale],
+    [metabolicPrefill, METABOLIC_STALE_CHECK_FIELDS, setMetabolicStale],
+    [cvPrefill, CV_STALE_CHECK_FIELDS, setCvStale],
+    [hemePrefill, HEME_STALE_CHECK_FIELDS, setHemeStale],
+    [renalPrefill, RENAL_STALE_CHECK_FIELDS, setRenalStale],
+    [ropThermoPrefill, ROP_THERMO_STALE_CHECK_FIELDS, setRopThermoStale],
+    [vascularPrefill, VASCULAR_STALE_CHECK_FIELDS, setVascularStale],
+  ];
+  watch.forEach(([data, fields, setStale]) => {
+    if (!fields.includes(name)) return;
+    const source = data?.[name];
+    setStale((prev) => {
+      const next = { ...prev };
+      if (
+        !isBlank(source)
+        && !isBlank(value)
+        && String(value) !== String(source)
+        && !sourceKept(data, name)
+      ) {
+        next[name] = true;
+      } else {
+        delete next[name];
+      }
+      return next;
+    });
+  });
+};
+
+// A typed No (or a different grade/side) stays. The note appears at once,
+// without waiting for the next prefill pass.
+const syncCranialStale = (name, value) => {
+  if (!CRANIAL_USG_STALE_CHECK_FIELDS.includes(name)) return;
+  const source = cranialUsgPrefill?.[name];
+  setCranialUsgStale((prev) => {
+    const next = { ...prev };
+    if (
+      !isBlank(source)
+      && !isBlank(value)
+      && String(value) !== String(source)
+      && !sourceKept(cranialUsgPrefill, name)
+    ) {
+      next[name] = true;
+    } else {
+      delete next[name];
+    }
+    return next;
+  });
+};
+
 const handleCranialUsgChange = (e) => {
   clearCranialUsgAutoFilled(e.target.name);
+  syncCranialStale(e.target.name, e.target.value);
   handleChange(e);
 };
 
@@ -3750,6 +3881,7 @@ const handleCranialUsgChange = (e) => {
 const handleIvhPvlPresentChange = (e) => {
   clearNeuroAutoFilled(e.target.name);
   clearCranialUsgAutoFilled(e.target.name);
+  syncCranialStale(e.target.name, e.target.value);
   handleChange(e);
 };
 
@@ -3760,6 +3892,7 @@ const handleIvhPvlPresentChange = (e) => {
 const handleVentriculomegalyChange = (e) => {
   clearNeuroAutoFilled(e.target.name);
   clearCranialUsgAutoFilled(e.target.name);
+  syncCranialStale(e.target.name, e.target.value);
   handleChange(e);
 };
 
@@ -6396,7 +6529,7 @@ const peripheralStatus= getPeripheralStatus();
            <p className="form-main-subtitle">
              {hospitalCourseOnly
                ? "Length of stay, nutrition summary, discharge / back referral, and follow-up calendar — same record as Form H"
-               : "Diagnosed morbidities and complications during NICU stay · Complete when diagnosed or at discharge"}
+               : "Diagnosed morbidities and complications during hospital stay · Complete when diagnosed or at discharge"}
            </p>
            {hospitalCourseOnly && formData.enrollment_id && (
              <p className="field-hint" style={{ marginTop: 8 }}>
@@ -6492,7 +6625,6 @@ const peripheralStatus= getPeripheralStatus();
 <div id="cat-neuro" className={`form-section soft-blue${activeCategory === "neuro" ? "" : " cat-hidden"}`}>
 
   <h3><Brain size={17} className="sec-icon" /> <span className="sec-num">H1</span> NEUROLOGICAL</h3>
-  {renderSectionRefillBox("Neurological", neuroPrefill, fetchNeuroPrefill, neuroStale)}
 
   {/* ================= IVH ================= */}
   <CollapsibleCard
@@ -6506,39 +6638,13 @@ const peripheralStatus= getPeripheralStatus();
     onToggle={() => setOpenSection(openSection === "ivh" ? null : "ivh")}
   >
 
-{/* Neuro-domain (daily-log) banner deliberately removed from this card
-    2026-09 — ivh_present/pvl_present are no longer part of NEURO_PREFILL_FIELDS,
-    Form F below is the sole source now. */}
-{cranialUsgPrefill?.has_data && (
-  <div className="field-hint field-hint-auto" style={{ marginBottom: "10px" }}>
-    Form F (Cranial USG) has {cranialUsgPrefill.scan_count} scan{cranialUsgPrefill.scan_count === 1 ? "" : "s"} recorded.
-    Empty IVH grade, side, date and age fields below are filled from it automatically — verify before saving.
-    {" "}
-    <button type="button" className="link-button"
-      onClick={() => fetchCranialUsgPrefill({ scope: "ivh", autoFillBlanks: true })}>
-      Refill empty fields from Form F
-    </button>
-    
-    <button type="button" className="link-button link-button-danger"
-      onClick={() => confirmForceRefill("IVH (Form F)", (opts) => fetchCranialUsgPrefill({ ...opts, scope: "ivh" }), "Form F's latest scan data")}>
-      Force refill (overwrite existing answers)
-    </button>
-  </div>
-)}
-{Object.keys(cranialUsgStale).some((f) => CRANIAL_USG_IVH_STALE_CHECK_FIELDS.includes(f)) && (
-  <div className="field-hint field-hint-warning">
-    ⚠ Form F (Cranial USG) now disagrees with the saved answer for:{" "}
-    {Object.keys(cranialUsgStale).filter((f) => CRANIAL_USG_IVH_STALE_CHECK_FIELDS.includes(f)).map((f) => PREFILL_FIELD_LABELS[f] || f).join(", ")}.
-    This can happen if Form H was answered before the scan data existed.
-    Use "Force refill" above if Form F is correct.
-  </div>
-)}
-{Object.keys(cranialUsgNewlyAvailable).some((f) => CRANIAL_USG_IVH_FIELDS.includes(f)) && (
-  <div className="field-hint field-hint-warning">
-    Form F (Cranial USG) now has new data for:{" "}
-    {Object.keys(cranialUsgNewlyAvailable).filter((f) => CRANIAL_USG_IVH_FIELDS.includes(f)).map((f) => PREFILL_FIELD_LABELS[f] || f).join(", ")}.
-    Use "Refill empty fields from Form F" above to pull it in.
-  </div>
+{renderSectionRefillBox(
+  "IVH",
+  cranialUsgPrefill,
+  fetchCranialUsgPrefill,
+  cranialStaleSlice(CRANIAL_USG_IVH_STALE_CHECK_FIELDS),
+  null,
+  "Form F",
 )}
 
         <div className="form-group">
@@ -6716,39 +6822,13 @@ const peripheralStatus= getPeripheralStatus();
     onToggle={() => setOpenSection(openSection === "pvl" ? null : "pvl")}
   >
 
-{/* Neuro-domain (daily-log) banner deliberately removed from this card
-    2026-09 — ivh_present/pvl_present are no longer part of NEURO_PREFILL_FIELDS,
-    Form F below is the sole source now. */}
-{cranialUsgPrefill?.has_data && (
-  <div className="field-hint field-hint-auto" style={{ marginBottom: "10px" }}>
-    Form F (Cranial USG) has {cranialUsgPrefill.scan_count} scan{cranialUsgPrefill.scan_count === 1 ? "" : "s"} recorded.
-    Empty cPVL grade, side, date and age fields below are filled from it automatically — verify before saving.
-    {" "}
-    <button type="button" className="link-button"
-      onClick={() => fetchCranialUsgPrefill({ scope: "pvl", autoFillBlanks: true })}>
-      Refill empty fields from Form F
-    </button>
-    
-    <button type="button" className="link-button link-button-danger"
-      onClick={() => confirmForceRefill("cPVL (Form F)", (opts) => fetchCranialUsgPrefill({ ...opts, scope: "pvl" }), "Form F's latest scan data")}>
-      Force refill (overwrite existing answers)
-    </button>
-  </div>
-)}
-{Object.keys(cranialUsgStale).some((f) => CRANIAL_USG_PVL_STALE_CHECK_FIELDS.includes(f)) && (
-  <div className="field-hint field-hint-warning">
-    ⚠ Form F (Cranial USG) now disagrees with the saved answer for:{" "}
-    {Object.keys(cranialUsgStale).filter((f) => CRANIAL_USG_PVL_STALE_CHECK_FIELDS.includes(f)).map((f) => PREFILL_FIELD_LABELS[f] || f).join(", ")}.
-    This can happen if Form H was answered before the scan data existed.
-    Use "Force refill" above if Form F is correct.
-  </div>
-)}
-{Object.keys(cranialUsgNewlyAvailable).some((f) => CRANIAL_USG_PVL_FIELDS.includes(f)) && (
-  <div className="field-hint field-hint-warning">
-    Form F (Cranial USG) now has new data for:{" "}
-    {Object.keys(cranialUsgNewlyAvailable).filter((f) => CRANIAL_USG_PVL_FIELDS.includes(f)).map((f) => PREFILL_FIELD_LABELS[f] || f).join(", ")}.
-    Use "Refill empty fields from Form F" above to pull it in.
-  </div>
+{renderSectionRefillBox(
+  "cPVL",
+  cranialUsgPrefill,
+  fetchCranialUsgPrefill,
+  cranialStaleSlice(CRANIAL_USG_PVL_STALE_CHECK_FIELDS),
+  null,
+  "Form F",
 )}
 
         <div className="form-group">
@@ -6914,59 +6994,21 @@ const peripheralStatus= getPeripheralStatus();
     onToggle={() => setOpenSection(openSection === "vm" ? null : "vm")}
   >
 
-{neuroPrefill?.has_data && (
-  <div className="field-hint field-hint-auto" style={{ marginBottom: "10px" }}>
-    Daily logs available ({neuroPrefill.log_days_count} day{neuroPrefill.log_days_count === 1 ? "" : "s"} recorded).
-    Empty fields below were filled from them automatically — verify before saving.
-    {" "}
-    <button type="button" className="link-button" onClick={() => fetchNeuroPrefill()}>
-      Refill empty fields from daily logs
-    </button>
-    
-    <button type="button" className="link-button link-button-danger"
-      onClick={() => confirmForceRefill("Neurological", fetchNeuroPrefill)}>
-      Force refill (overwrite existing answers)
-    </button>
-  </div>
+{renderSectionRefillBox(
+  "Ventriculomegaly",
+  neuroPrefill,
+  fetchNeuroPrefill,
+  staleSlice(neuroStale, ["ventriculomegaly_present"]),
+  null,
+  "Helper 2",
 )}
-{Object.keys(neuroStale).length > 0 && (
-  <div className="field-hint field-hint-warning">
-    ⚠ The daily logs now disagree with the saved answer for:{" "}
-    {Object.keys(neuroStale).map((f) => PREFILL_FIELD_LABELS[f] || f).join(", ")}.
-    This can happen if Form H was answered before the daily logs had this
-    data. Use "Force refill" above if the daily logs are correct.
-  </div>
-)}
-{cranialUsgPrefill?.has_data && (
-  <div className="field-hint field-hint-auto" style={{ marginBottom: "10px" }}>
-    Form F (Cranial USG) has {cranialUsgPrefill.scan_count} scan{cranialUsgPrefill.scan_count === 1 ? "" : "s"} recorded.
-    An empty field below is filled from its Other Findings section automatically — verify before saving.
-    {" "}
-    <button type="button" className="link-button"
-      onClick={() => fetchCranialUsgPrefill({ scope: "other", autoFillBlanks: true })}>
-      Refill empty fields from Form F
-    </button>
-    
-    <button type="button" className="link-button link-button-danger"
-      onClick={() => confirmForceRefill("Ventriculomegaly (Form F)", (opts) => fetchCranialUsgPrefill({ ...opts, scope: "other" }), "Form F's Other Findings section")}>
-      Force refill (overwrite existing answers)
-    </button>
-  </div>
-)}
-{Object.keys(cranialUsgStale).some((f) => CRANIAL_USG_OTHER_STALE_CHECK_FIELDS.includes(f)) && (
-  <div className="field-hint field-hint-warning">
-    ⚠ Form F (Cranial USG) now disagrees with the saved answer for:{" "}
-    {Object.keys(cranialUsgStale).filter((f) => CRANIAL_USG_OTHER_STALE_CHECK_FIELDS.includes(f)).map((f) => PREFILL_FIELD_LABELS[f] || f).join(", ")}.
-    This can happen if Form H was answered before the scan data existed.
-    Use "Force refill" above if Form F is correct.
-  </div>
-)}
-{Object.keys(cranialUsgNewlyAvailable).some((f) => CRANIAL_USG_OTHER_FIELDS.includes(f)) && (
-  <div className="field-hint field-hint-warning">
-    Form F (Cranial USG) now has new data for:{" "}
-    {Object.keys(cranialUsgNewlyAvailable).filter((f) => CRANIAL_USG_OTHER_FIELDS.includes(f)).map((f) => PREFILL_FIELD_LABELS[f] || f).join(", ")}.
-    Use "Refill empty fields from Form F" above to pull it in.
-  </div>
+{renderSectionRefillBox(
+  "Ventriculomegaly",
+  cranialUsgPrefill,
+  fetchCranialUsgPrefill,
+  cranialStaleSlice(CRANIAL_USG_OTHER_STALE_CHECK_FIELDS),
+  null,
+  "Form F",
 )}
 
       {/* Present */}
@@ -7121,28 +7163,13 @@ const peripheralStatus= getPeripheralStatus();
     onToggle={() => setOpenSection(openSection === "seizure" ? null : "seizure")}
   >
 
-{neuroPrefill?.has_data && (
-  <div className="field-hint field-hint-auto" style={{ marginBottom: "10px" }}>
-    Daily logs available ({neuroPrefill.log_days_count} day{neuroPrefill.log_days_count === 1 ? "" : "s"} recorded).
-    Empty fields below were filled from them automatically — verify before saving.
-    {" "}
-    <button type="button" className="link-button" onClick={() => fetchNeuroPrefill()}>
-      Refill empty fields from daily logs
-    </button>
-    
-    <button type="button" className="link-button link-button-danger"
-      onClick={() => confirmForceRefill("Neurological", fetchNeuroPrefill)}>
-      Force refill (overwrite existing answers)
-    </button>
-  </div>
-)}
-{Object.keys(neuroStale).length > 0 && (
-  <div className="field-hint field-hint-warning">
-    ⚠ The daily logs now disagree with the saved answer for:{" "}
-    {Object.keys(neuroStale).map((f) => PREFILL_FIELD_LABELS[f] || f).join(", ")}.
-    This can happen if Form H was answered before the daily logs had this
-    data. Use "Force refill" above if the daily logs are correct.
-  </div>
+{renderSectionRefillBox(
+  "Seizures",
+  neuroPrefill,
+  fetchNeuroPrefill,
+  staleSlice(neuroStale, ["seizures"]),
+  null,
+  "Helper 2",
 )}
 
         <div className="form-group">
@@ -7301,7 +7328,6 @@ const peripheralStatus= getPeripheralStatus();
 {/* ================= RESPIRATORY ================= */}
 <div id="cat-resp" className={`form-section soft-blue${activeCategory === "resp" ? "" : " cat-hidden"}`}>
   <h3><Wind size={17} className="sec-icon" /> <span className="sec-num">H2</span> RESPIRATORY</h3>
-  {renderSectionRefillBox("Respiratory", respPrefill, fetchRespPrefill, respStale)}
 
  {/* ================= BPD ================= */}
   <CollapsibleCard
@@ -7401,28 +7427,13 @@ const peripheralStatus= getPeripheralStatus();
     onToggle={() => setOpenSection(openSection === "support" ? null : "support")}
   >
 
-{respPrefill?.has_data && (
-  <div className="field-hint field-hint-auto" style={{ marginBottom: "10px" }}>
-    Daily logs available ({respPrefill.log_days_count} day{respPrefill.log_days_count === 1 ? "" : "s"} recorded).
-    Empty fields below were filled from them automatically — verify before saving.
-    {" "}
-    <button type="button" className="link-button" onClick={() => fetchRespPrefill()}>
-      Refill empty fields from daily logs
-    </button>
-    
-    <button type="button" className="link-button link-button-danger"
-      onClick={() => confirmForceRefill("Respiratory", fetchRespPrefill)}>
-      Force refill (overwrite existing answers)
-    </button>
-  </div>
-)}
-{Object.keys(respStale).length > 0 && (
-  <div className="field-hint field-hint-warning">
-    ⚠ The daily logs now disagree with the saved answer for:{" "}
-    {Object.keys(respStale).map((f) => PREFILL_FIELD_LABELS[f] || f).join(", ")}.
-    This can happen if Form H was answered before the daily logs had this
-    data. Use "Force refill" above if the daily logs are correct.
-  </div>
+{renderSectionRefillBox(
+  "Respiratory support",
+  respPrefill,
+  fetchRespPrefill,
+  staleSlice(respStale, ["nasal_cannula", "cpap", "nippv", "hfnc", "invasive_ventilation", "postnatal_steroids"]),
+  null,
+  "Helper 2",
 )}
 
   {/* 38. O2 Days */}
@@ -7853,28 +7864,13 @@ const peripheralStatus= getPeripheralStatus();
     onToggle={() => setOpenSection(openSection === "otherResp" ? null : "otherResp")}
   >
 
-{respPrefill?.has_data && (
-  <div className="field-hint field-hint-auto" style={{ marginBottom: "10px" }}>
-    Daily logs available ({respPrefill.log_days_count} day{respPrefill.log_days_count === 1 ? "" : "s"} recorded).
-    Empty fields below were filled from them automatically — verify before saving.
-    {" "}
-    <button type="button" className="link-button" onClick={() => fetchRespPrefill()}>
-      Refill empty fields from daily logs
-    </button>
-    
-    <button type="button" className="link-button link-button-danger"
-      onClick={() => confirmForceRefill("Respiratory", fetchRespPrefill)}>
-      Force refill (overwrite existing answers)
-    </button>
-  </div>
-)}
-{Object.keys(respStale).length > 0 && (
-  <div className="field-hint field-hint-warning">
-    ⚠ The daily logs now disagree with the saved answer for:{" "}
-    {Object.keys(respStale).map((f) => PREFILL_FIELD_LABELS[f] || f).join(", ")}.
-    This can happen if Form H was answered before the daily logs had this
-    data. Use "Force refill" above if the daily logs are correct.
-  </div>
+{renderSectionRefillBox(
+  "Other respiratory",
+  respPrefill,
+  fetchRespPrefill,
+  staleSlice(respStale, ["pulmonary_hemorrhage", "pneumothorax", "chest_drain", "pulmonary_hypertension", "extubation_failure"]),
+  null,
+  "Helper 2",
 )}
 
 {/* 56. Pulmonary Hemorrhage */}
@@ -8015,28 +8011,13 @@ const peripheralStatus= getPeripheralStatus();
     onToggle={() => setOpenSection(openSection === "apnea" ? null : "apnea")}
   >
 
-{respPrefill?.has_data && (
-  <div className="field-hint field-hint-auto" style={{ marginBottom: "10px" }}>
-    Daily logs available ({respPrefill.log_days_count} day{respPrefill.log_days_count === 1 ? "" : "s"} recorded).
-    Empty fields below were filled from them automatically — verify before saving.
-    {" "}
-    <button type="button" className="link-button" onClick={() => fetchRespPrefill()}>
-      Refill empty fields from daily logs
-    </button>
-    
-    <button type="button" className="link-button link-button-danger"
-      onClick={() => confirmForceRefill("Respiratory", fetchRespPrefill)}>
-      Force refill (overwrite existing answers)
-    </button>
-  </div>
-)}
-{Object.keys(respStale).length > 0 && (
-  <div className="field-hint field-hint-warning">
-    ⚠ The daily logs now disagree with the saved answer for:{" "}
-    {Object.keys(respStale).map((f) => PREFILL_FIELD_LABELS[f] || f).join(", ")}.
-    This can happen if Form H was answered before the daily logs had this
-    data. Use "Force refill" above if the daily logs are correct.
-  </div>
+{renderSectionRefillBox(
+  "Apnoea",
+  respPrefill,
+  fetchRespPrefill,
+  staleSlice(respStale, ["apnea", "caffeine_used"]),
+  null,
+  "Helper 2",
 )}
 
 <div className="fh-grid-row">
@@ -8112,7 +8093,6 @@ const peripheralStatus= getPeripheralStatus();
 {/* ================= GASTROINTESTINAL ================= */}
 <div id="cat-gi" className={`form-section soft-blue${activeCategory === "gi" ? "" : " cat-hidden"}`}>
   <h3><Utensils size={17} className="sec-icon" /> <span className="sec-num">H3</span> GASTROINTESTINAL</h3>
-  {renderSectionRefillBox("Gastrointestinal", giPrefill, fetchGiPrefill, giStale)}
   
   <CollapsibleCard
     title="Feed Intolerance"
@@ -8124,28 +8104,13 @@ const peripheralStatus= getPeripheralStatus();
     onToggle={() => setOpenSection(openSection === "fi" ? null : "fi")}
   >
 
-{giPrefill?.has_data && (
-  <div className="field-hint field-hint-auto" style={{ marginBottom: "10px" }}>
-    Daily logs available ({giPrefill.log_days_count} day{giPrefill.log_days_count === 1 ? "" : "s"} recorded).
-    Empty fields below were filled from them automatically — verify before saving.
-    {" "}
-    <button type="button" className="link-button" onClick={() => fetchGiPrefill()}>
-      Refill empty fields from daily logs
-    </button>
-    
-    <button type="button" className="link-button link-button-danger"
-      onClick={() => confirmForceRefill("Gastrointestinal", fetchGiPrefill)}>
-      Force refill (overwrite existing answers)
-    </button>
-  </div>
-)}
-{Object.keys(giStale).length > 0 && (
-  <div className="field-hint field-hint-warning">
-    ⚠ The daily logs now disagree with the saved answer for:{" "}
-    {Object.keys(giStale).map((f) => PREFILL_FIELD_LABELS[f] || f).join(", ")}.
-    This can happen if Form H was answered before the daily logs had this
-    data. Use "Force refill" above if the daily logs are correct.
-  </div>
+{renderSectionRefillBox(
+  "Feed intolerance",
+  giPrefill,
+  fetchGiPrefill,
+  staleSlice(giStale, ["feed_intolerance"]),
+  null,
+  "Helper 3",
 )}
 
   <div className="fh-grid-row">
@@ -8199,28 +8164,13 @@ const peripheralStatus= getPeripheralStatus();
     onToggle={() => setOpenSection(openSection === "nec" ? null : "nec")}
   >
 
-{giPrefill?.has_data && (
-  <div className="field-hint field-hint-auto" style={{ marginBottom: "10px" }}>
-    Daily logs available ({giPrefill.log_days_count} day{giPrefill.log_days_count === 1 ? "" : "s"} recorded).
-    Empty fields below were filled from them automatically — verify before saving.
-    {" "}
-    <button type="button" className="link-button" onClick={() => fetchGiPrefill()}>
-      Refill empty fields from daily logs
-    </button>
-    
-    <button type="button" className="link-button link-button-danger"
-      onClick={() => confirmForceRefill("Gastrointestinal", fetchGiPrefill)}>
-      Force refill (overwrite existing answers)
-    </button>
-  </div>
-)}
-{Object.keys(giStale).length > 0 && (
-  <div className="field-hint field-hint-warning">
-    ⚠ The daily logs now disagree with the saved answer for:{" "}
-    {Object.keys(giStale).map((f) => PREFILL_FIELD_LABELS[f] || f).join(", ")}.
-    This can happen if Form H was answered before the daily logs had this
-    data. Use "Force refill" above if the daily logs are correct.
-  </div>
+{renderSectionRefillBox(
+  "NEC",
+  giPrefill,
+  fetchGiPrefill,
+  staleSlice(giStale, ["nec"]),
+  null,
+  "Helper 3",
 )}
 
 <div className="form-group">
@@ -8277,8 +8227,7 @@ const peripheralStatus= getPeripheralStatus();
           <span className="field-num">72.</span> Date <span className="required">*</span>
         </label>
 
-        <input
-          type="date"
+        <PortalDateInput
           name="nec_date"
           value={formData.nec_date || ""}
           onChange={handleGiChange}
@@ -8399,32 +8348,13 @@ const peripheralStatus= getPeripheralStatus();
     onToggle={() => setOpenSection(openSection === "feeding" ? null : "feeding")}
   >
 
-{giPrefill?.has_data && (
-  <div className="field-hint field-hint-auto" style={{ marginBottom: "10px" }}>
-    Daily logs available ({giPrefill.log_days_count} day{giPrefill.log_days_count === 1 ? "" : "s"} recorded
-    {giPrefill.mml_days_count != null && giPrefill.mml_days_count > 0
-      ? `; ${giPrefill.mml_days_count} DMS day${giPrefill.mml_days_count === 1 ? "" : "s"} for feed volumes`
-      : ""}
-    ).
-    Empty fields below were filled from them automatically — verify before saving.
-    {" "}
-    <button type="button" className="link-button" onClick={() => fetchGiPrefill()}>
-      Refill empty fields from daily logs
-    </button>
-    
-    <button type="button" className="link-button link-button-danger"
-      onClick={() => confirmForceRefill("Gastrointestinal", fetchGiPrefill)}>
-      Force refill (overwrite existing answers)
-    </button>
-  </div>
-)}
-{Object.keys(giStale).length > 0 && (
-  <div className="field-hint field-hint-warning">
-    ⚠ The daily logs now disagree with the saved answer for:{" "}
-    {Object.keys(giStale).map((f) => PREFILL_FIELD_LABELS[f] || f).join(", ")}.
-    This can happen if Form H was answered before the daily logs had this
-    data. Use "Force refill" above if the daily logs are correct.
-  </div>
+{renderSectionRefillBox(
+  "Feeding",
+  giPrefill,
+  fetchGiPrefill,
+  staleSlice(giStale, ["pn", "probiotic", "cholestasis"]),
+  null,
+  "Helper 3",
 )}
 
 {/* ---------------- BASIC FIELDS ---------------- */}
@@ -8491,6 +8421,21 @@ const peripheralStatus= getPeripheralStatus();
     />
     {giAutoFilled.ebm_days && <span className="field-hint-auto-inline">from daily logs</span>}
     {errors.ebm_days && <div className="error-text">{errors.ebm_days}</div>}
+  </div>
+
+  <div className="form-group">
+    <label><span className="field-num">82a.</span> BM (days)</label>
+    <input
+      type="number"
+      name="bm_days"
+      value={formData.bm_days || ""}
+      onChange={handleGiChange}
+      onBlur={handleBlur}
+      min="0"
+      max="365"
+    />
+    {giAutoFilled.bm_days && <span className="field-hint-auto-inline">from daily logs</span>}
+    {errors.bm_days && <div className="error-text">{errors.bm_days}</div>}
   </div>
 
   <div className="form-group">
@@ -8607,11 +8552,13 @@ const peripheralStatus= getPeripheralStatus();
       )}
     </div>
 
-    {formData.cholestasis === "Yes" && (
+    {(formData.cholestasis === "Yes" || formData.max_direct_bilirubin !== "" && formData.max_direct_bilirubin != null) && (
       <div className="fh-grid-row">
-        <div className="form-group">
-          <YesNoToggle label="93. TPN Associated" name="tpn_associated" value={formData.tpn_associated} onChange={handleChange} />
-        </div>
+        {formData.cholestasis === "Yes" && (
+          <div className="form-group">
+            <YesNoToggle label="93. TPN Associated" name="tpn_associated" value={formData.tpn_associated} onChange={handleChange} />
+          </div>
+        )}
 
         <div className="form-group">
           <label><span className="field-num">94.</span> Max Direct Bilirubin (mg/dL)</label>
@@ -8640,7 +8587,7 @@ const peripheralStatus= getPeripheralStatus();
 {/* ================= METABOLIC ================= */}
 <div id="cat-metabolic" className={`form-section soft-blue${activeCategory === "metabolic" ? "" : " cat-hidden"}`}>
   <h3><Activity size={17} className="sec-icon" /> <span className="sec-num">H4</span> METABOLIC</h3>
-  {renderSectionRefillBox("Metabolic", metabolicPrefill, fetchMetabolicPrefill, metabolicStale)}
+  {renderSectionRefillBox("Metabolic", metabolicPrefill, fetchMetabolicPrefill, metabolicStale, null, "Helper 4")}
 
   {/* ================= METABOLIC DISTURBANCES ================= */}
   <CollapsibleCard
@@ -9002,7 +8949,6 @@ const peripheralStatus= getPeripheralStatus();
 <div id="cat-cvs" className={`form-section soft-blue${activeCategory === "cvs" ? "" : " cat-hidden"}`}>
 
   <h3><HeartPulse size={17} className="sec-icon" /> <span className="sec-num">H5</span> CARDIOVASCULAR</h3>
-  {renderSectionRefillBox("Cardiovascular", cvPrefill, fetchCvPrefill, cvStale)}
 
   {/* ================= STRUCTURAL HEART DISEASE ================= */}
   <CollapsibleCard
@@ -9051,28 +8997,13 @@ const peripheralStatus= getPeripheralStatus();
     onToggle={() => setOpenSection(openSection === "pda" ? null : "pda")}
   >
 
-{cvPrefill?.has_data && (
-  <div className="field-hint field-hint-auto" style={{ marginBottom: "10px" }}>
-    Daily logs available ({cvPrefill.log_days_count} day{cvPrefill.log_days_count === 1 ? "" : "s"} recorded).
-    Empty fields below were filled from them automatically — verify before saving.
-    {" "}
-    <button type="button" className="link-button" onClick={() => fetchCvPrefill()}>
-      Refill empty fields from daily logs
-    </button>
-    
-    <button type="button" className="link-button link-button-danger"
-      onClick={() => confirmForceRefill("Cardiovascular", fetchCvPrefill)}>
-      Force refill (overwrite existing answers)
-    </button>
-  </div>
-)}
-{Object.keys(cvStale).length > 0 && (
-  <div className="field-hint field-hint-warning">
-    ⚠ The daily logs now disagree with the saved answer for:{" "}
-    {Object.keys(cvStale).map((f) => PREFILL_FIELD_LABELS[f] || f).join(", ")}.
-    This can happen if Form H was answered before the daily logs had this
-    data. Use "Force refill" above if the daily logs are correct.
-  </div>
+{renderSectionRefillBox(
+  "PDA",
+  cvPrefill,
+  fetchCvPrefill,
+  staleSlice(cvStale, ["pda_medical_rx", "pda_indo", "pda_ibu", "pda_pcm", "pda_courses", "pda_cumulative_dose"]),
+  null,
+  "Helper 2",
 )}
 
 <div className="pn-adverse-card">
@@ -9378,32 +9309,13 @@ const peripheralStatus= getPeripheralStatus();
     onToggle={() => setOpenSection(openSection === "shock" ? null : "shock")}
   >
 
-{cvPrefill?.has_data && (
-  <div className="field-hint field-hint-auto" style={{ marginBottom: "10px" }}>
-    Daily logs available ({cvPrefill.log_days_count} Resp/CV/Neuro day{cvPrefill.log_days_count === 1 ? "" : "s"},
-    {" "}{cvPrefill.mml_days_count || 0} Minimal Monitoring day{cvPrefill.mml_days_count === 1 ? "" : "s"} recorded).
-    Empty fields below were filled from them automatically — verify before saving. SBP/DBP/MAP are each the
-    lowest value ever recorded for that vital across the whole NICU stay, from Minimal Monitoring.
-    {" "}
-    <button type="button" className="link-button" onClick={() => fetchCvPrefill()}>
-      Refill empty fields from daily logs
-    </button>
-    
-    <button type="button" className="link-button link-button-danger"
-      onClick={() => confirmForceRefill("Cardiovascular", fetchCvPrefill)}>
-      Force refill (overwrite existing answers)
-    </button>
-  </div>
-)}
-{Object.keys(cvStale).length > 0 && (
-  <div className="field-hint field-hint-warning">
-    ⚠ The daily logs now disagree with the saved answer for:{" "}
-    {Object.keys(cvStale).map((f) => PREFILL_FIELD_LABELS[f] || f).join(", ")}.
-    This can happen if Form H was answered before the daily logs had this
-    data (for SBP/DBP/MAP it can also mean a new, lower reading has since
-    been logged in Minimal Monitoring). Use "Force refill" above if the
-    daily logs are correct.
-  </div>
+{renderSectionRefillBox(
+  "Shock",
+  cvPrefill,
+  fetchCvPrefill,
+  staleSlice(cvStale, ["shock", "fluid_bolus", "inotropes", "inotrope_dopa", "inotrope_dobu", "inotrope_adr", "inotrope_nadr", "inotrope_milri", "inotrope_vaso", "sbp", "dbp", "map"]),
+  null,
+  "Helper 2",
 )}
 
 <div className="pn-adverse-card">
@@ -9708,7 +9620,6 @@ const peripheralStatus= getPeripheralStatus();
 <div id="cat-heme" className={`form-section soft-blue${activeCategory === "heme" ? "" : " cat-hidden"}`}>
 
   <h3><Droplets size={17} className="sec-icon" /> <span className="sec-num">H6</span> HEMATOLOGY</h3>
-  {renderSectionRefillBox("Hematology", hemePrefill, fetchHemePrefill, hemeStale)}
   <CollapsibleCard
     code="H6.1"
     title="Jaundice / Hyperbilirubinemia"
@@ -9720,28 +9631,13 @@ const peripheralStatus= getPeripheralStatus();
     onToggle={() => setOpenSection(openSection === "jaundice" ? null : "jaundice")}
   >
 
-{hemePrefill?.has_data && (
-  <div className="field-hint field-hint-auto" style={{ marginBottom: "10px" }}>
-    Daily logs available ({hemePrefill.log_days_count} day{hemePrefill.log_days_count === 1 ? "" : "s"} recorded).
-    Empty fields below were filled from them automatically — verify before saving.
-    {" "}
-    <button type="button" className="link-button" onClick={() => fetchHemePrefill()}>
-      Refill empty fields from daily logs
-    </button>
-    
-    <button type="button" className="link-button link-button-danger"
-      onClick={() => confirmForceRefill("Hematology", fetchHemePrefill)}>
-      Force refill (overwrite existing answers)
-    </button>
-  </div>
-)}
-{Object.keys(hemeStale).length > 0 && (
-  <div className="field-hint field-hint-warning">
-    ⚠ The daily logs now disagree with the saved answer for:{" "}
-    {Object.keys(hemeStale).map((f) => PREFILL_FIELD_LABELS[f] || f).join(", ")}.
-    This can happen if Form H was answered before the daily logs had this
-    data. Use "Force refill" above if the daily logs are correct.
-  </div>
+{renderSectionRefillBox(
+  "Jaundice",
+  hemePrefill,
+  fetchHemePrefill,
+  staleSlice(hemeStale, ["jaundice_intervention", "phototherapy", "dvet"]),
+  null,
+  "Helper 3",
 )}
 
     {/* Jaundice */}
@@ -9782,8 +9678,7 @@ const peripheralStatus= getPeripheralStatus();
 
       <div className="form-group">
         <label><span className="field-num">149.</span> Onset date <span className="required">*</span></label>
-        <input
-          type="date"
+        <PortalDateInput
           name="jaundice_onset"
           value={formData.jaundice_onset || ""}
           onChange={handleHemeChange}
@@ -9797,8 +9692,7 @@ const peripheralStatus= getPeripheralStatus();
 
       <div className="form-group">
         <label><span className="field-num">150.</span> Passive date</label>
-        <input
-          type="date"
+        <PortalDateInput
           name="jaundice_passive"
           value={formData.jaundice_passive || ""}
           onChange={handleChange}
@@ -10075,28 +9969,13 @@ const peripheralStatus= getPeripheralStatus();
     onToggle={() => setOpenSection(openSection === "transfusion" ? null : "transfusion")}
   >
 
-{hemePrefill?.has_data && (
-  <div className="field-hint field-hint-auto" style={{ marginBottom: "10px" }}>
-    Daily logs available ({hemePrefill.log_days_count} day{hemePrefill.log_days_count === 1 ? "" : "s"} recorded).
-    Empty fields below were filled from them automatically — verify before saving.
-    {" "}
-    <button type="button" className="link-button" onClick={() => fetchHemePrefill()}>
-      Refill empty fields from daily logs
-    </button>
-    
-    <button type="button" className="link-button link-button-danger"
-      onClick={() => confirmForceRefill("Hematology", fetchHemePrefill)}>
-      Force refill (overwrite existing answers)
-    </button>
-  </div>
-)}
-{Object.keys(hemeStale).length > 0 && (
-  <div className="field-hint field-hint-warning">
-    ⚠ The daily logs now disagree with the saved answer for:{" "}
-    {Object.keys(hemeStale).map((f) => PREFILL_FIELD_LABELS[f] || f).join(", ")}.
-    This can happen if Form H was answered before the daily logs had this
-    data. Use "Force refill" above if the daily logs are correct.
-  </div>
+{renderSectionRefillBox(
+  "Transfusions",
+  hemePrefill,
+  fetchHemePrefill,
+  staleSlice(hemeStale, ["prbc", "platelets", "ffp_cryo"]),
+  null,
+  "Helper 3",
 )}
 
      <h4>Transfusions</h4>
@@ -10247,7 +10126,7 @@ const peripheralStatus= getPeripheralStatus();
 <div id="cat-renal" className={`form-section soft-blue${activeCategory === "renal" ? "" : " cat-hidden"}`}>
 
 <h3><Droplets size={17} className="sec-icon" /> <span className="sec-num">H7</span> RENAL</h3>
-{renderSectionRefillBox("Renal", renalPrefill, fetchRenalPrefill, renalStale, "Oliguria has no daily-log source and always needs manual entry.")}
+{renderSectionRefillBox("Renal", renalPrefill, fetchRenalPrefill, renalStale, "Oliguria has no daily-log source and always needs manual entry.", "Helper 4")}
   <CollapsibleCard
     code="H7.1"
     title="Acute Kidney Injury (AKI)"
@@ -10272,8 +10151,7 @@ const peripheralStatus= getPeripheralStatus();
   {formData.aki === "Yes" && (
     <div className="form-group">
       <label><span className="field-num">174.</span> Date <span className="required">*</span></label>
-      <input
-        type="date"
+      <PortalDateInput
         name="aki_date"
         value={formData.aki_date || ""}
         onChange={handleRenalChange}
@@ -10364,7 +10242,6 @@ const peripheralStatus= getPeripheralStatus();
 <div id="cat-eye" className={`form-section soft-blue${activeCategory === "eye" ? "" : " cat-hidden"}`}>
 
 <h3><Eye size={17} className="sec-icon" /> <span className="sec-num">H8</span> OPHTHALMOLOGY</h3>
-  {renderSectionRefillBox("ROP/Thermoregulation", ropThermoPrefill, fetchRopThermoPrefill, ropThermoStale)}
 
   <CollapsibleCard
     code="H8.1"
@@ -10377,28 +10254,13 @@ const peripheralStatus= getPeripheralStatus();
     onToggle={() => setOpenSection(openSection === "rop" ? null : "rop")}
   >
 
-{ropThermoPrefill?.has_data && (
-  <div className="field-hint field-hint-auto" style={{ marginBottom: "10px" }}>
-    Daily logs available ({ropThermoPrefill.log_days_count} day{ropThermoPrefill.log_days_count === 1 ? "" : "s"} recorded).
-    Empty fields below were filled from them automatically — verify before saving.
-    {" "}
-    <button type="button" className="link-button" onClick={() => fetchRopThermoPrefill()}>
-      Refill empty fields from daily logs
-    </button>
-    
-    <button type="button" className="link-button link-button-danger"
-      onClick={() => confirmForceRefill("ROP/Thermoregulation", fetchRopThermoPrefill)}>
-      Force refill (overwrite existing answers)
-    </button>
-  </div>
-)}
-{Object.keys(ropThermoStale).length > 0 && (
-  <div className="field-hint field-hint-warning">
-    ⚠ Form G / the daily logs now disagree with the saved answer for:{" "}
-    {Object.keys(ropThermoStale).map((f) => PREFILL_FIELD_LABELS[f] || f).join(", ")}.
-    This can happen if Form H was answered before Form G or the daily logs
-    had this data. Use "Force refill" above if they are correct.
-  </div>
+{renderSectionRefillBox(
+  "ROP",
+  ropThermoPrefill,
+  fetchRopThermoPrefill,
+  staleSlice(ropThermoStale, ["rop_screened", "rop", "rop_side", "rop_stage_right", "rop_zone_right", "rop_plus_right", "rop_arop_right", "rop_treatment_right", "rop_stage_left", "rop_zone_left", "rop_plus_left", "rop_arop_left", "rop_treatment_left"]),
+  null,
+  "Helper 4",
 )}
 
       {(ropConsistency.unreviewed_discrepancies || []).length > 0 && (
@@ -10432,7 +10294,6 @@ const peripheralStatus= getPeripheralStatus();
       <div className="form-group">
         <YesNoToggle label="179. Screened" name="rop_screened" value={formData.rop_screened} onChange={handleRopThermoChange} onBlur={handleBlur} required />
         {ropThermoAutoFilled.rop_screened && <span className="field-hint-auto-inline">{ropSourceLabel("rop_screened")}</span>}
-        {renderRopThermoFieldStaleBanner("rop_screened", "ROP was screened")}
         {touched.rop_screened && errors.rop_screened && <div className="error-text">{errors.rop_screened}</div>}
       </div>
 
@@ -10453,8 +10314,7 @@ const peripheralStatus= getPeripheralStatus();
 
           <div className="form-group">
             <label><span className="field-num">181.</span> Date of First Screening<span className="required">*</span></label>
-            <input
-              type="date"
+            <PortalDateInput
               name="rop_first_screen_date"
               value={formData.rop_first_screen_date || ""}
               onChange={handleRopThermoChange}
@@ -10470,7 +10330,6 @@ const peripheralStatus= getPeripheralStatus();
       <div className="form-group">
         <YesNoToggle label="182. ROP Diagnosed" name="rop" value={formData.rop} onChange={handleRopThermoChange} onBlur={handleBlur} required />
         {ropThermoAutoFilled.rop && <span className="field-hint-auto-inline">{ropSourceLabel("rop")}</span>}
-        {renderRopThermoFieldStaleBanner("rop", "ROP was diagnosed")}
         {touched.rop && errors.rop && <div className="error-text">{errors.rop}</div>}
       </div>
 
@@ -10479,8 +10338,7 @@ const peripheralStatus= getPeripheralStatus();
           <div className="fh-grid-row">
             <div className="form-group">
               <label><span className="field-num">183.</span> Date of Diagnosis<span className="required">*</span></label>
-              <input
-                type="date"
+              <PortalDateInput
                 name="rop_diagnosis_date"
                 value={formData.rop_diagnosis_date || ""}
                 onChange={handleRopThermoChange}
@@ -10699,7 +10557,6 @@ const peripheralStatus= getPeripheralStatus();
 <div id="cat-thermo" className={`form-section soft-blue${activeCategory === "thermo" ? "" : " cat-hidden"}`}>
 
 <h3><Thermometer size={17} className="sec-icon" /> <span className="sec-num">H9</span> THERMOREGULATION</h3>
-  {renderSectionRefillBox("ROP/Thermoregulation", ropThermoPrefill, fetchRopThermoPrefill, ropThermoStale)}
 
   <CollapsibleCard
     code="H9.1"
@@ -10715,28 +10572,13 @@ const peripheralStatus= getPeripheralStatus();
     onToggle={() => setOpenSection(openSection === "thermo" ? null : "thermo")}
   >
 
-{ropThermoPrefill?.has_data && (
-  <div className="field-hint field-hint-auto" style={{ marginBottom: "10px" }}>
-    Daily logs available ({ropThermoPrefill.log_days_count} day{ropThermoPrefill.log_days_count === 1 ? "" : "s"} recorded).
-    Empty fields below were filled from them automatically — verify before saving.
-    {" "}
-    <button type="button" className="link-button" onClick={() => fetchRopThermoPrefill()}>
-      Refill empty fields from daily logs
-    </button>
-    
-    <button type="button" className="link-button link-button-danger"
-      onClick={() => confirmForceRefill("ROP/Thermoregulation", fetchRopThermoPrefill)}>
-      Force refill (overwrite existing answers)
-    </button>
-  </div>
-)}
-{Object.keys(ropThermoStale).length > 0 && (
-  <div className="field-hint field-hint-warning">
-    ⚠ The daily logs now disagree with the saved answer for:{" "}
-    {Object.keys(ropThermoStale).map((f) => PREFILL_FIELD_LABELS[f] || f).join(", ")}.
-    This can happen if Form H was answered before the daily logs had this
-    data. Use "Force refill" above if the daily logs are correct.
-  </div>
+{renderSectionRefillBox(
+  "Temperature",
+  ropThermoPrefill,
+  fetchRopThermoPrefill,
+  staleSlice(ropThermoStale, ["hypothermia", "hyperthermia"]),
+  null,
+  "Helper 4",
 )}
 
       {/* ---------------- HYPOTHERMIA (197-201) ---------------- */}
@@ -10888,7 +10730,7 @@ const peripheralStatus= getPeripheralStatus();
 <div id="cat-vascular" className={`form-section soft-blue${activeCategory === "vascular" ? "" : " cat-hidden"}`}>
 
 <h3><Syringe size={17} className="sec-icon" /> <span className="sec-num">H10</span> VASCULAR ACCESS</h3>
-{renderSectionRefillBox("Vascular Access", vascularPrefill, fetchVascularAccessPrefill, vascularStale)}
+{renderSectionRefillBox("Vascular Access", vascularPrefill, fetchVascularAccessPrefill, vascularStale, null, "Helper 4")}
   <CollapsibleCard
     code="H10.1"
     title="Central Lines"
@@ -11672,8 +11514,7 @@ const peripheralStatus= getPeripheralStatus();
       {formData.outcome !== "Died" && (
       <div className="form-group">
         <label><span className="field-num">262.</span> Discharge Date</label>
-        <input
-          type="date"
+        <PortalDateInput
           name="discharge_date"
           value={formData.discharge_date || ""}
           onChange={handleChange}
@@ -11728,8 +11569,7 @@ const peripheralStatus= getPeripheralStatus();
       <div className="fh-grid-row">
         <div className="form-group">
           <label>Date of death <span className="required">*</span></label>
-          <input
-            type="date"
+          <PortalDateInput
             name="discharge_date"
             value={formData.discharge_date || ""}
             onChange={handleChange}

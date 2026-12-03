@@ -7,6 +7,7 @@ import { useRegisterActiveFormSession } from "./context/ActiveFormSessionContext
 import api from "./api/axios";
 import { ArrowLeft, ArrowRight, Save, RefreshCw } from "lucide-react";
 import { calendarDateForNicuDay, formatDateDisplay, nicuDayForCalendarYmd } from "./utils/datetime";
+import { firstSheetDate, sheetLabel } from "./utils/sheetDay";
 import { applyFio2StartTimesIfBlank } from "./utils/fio2StartTimes";
 import { normalizeHelperDob } from "./hooks/useHelperDobSyncDay1";
 import { buildFio2AucRowsFromMmlPayload } from "./utils/mmlRespASync";
@@ -197,22 +198,23 @@ export default function Fio2AUCForm() {
   // needed to convert a NICU day number into the calendar date DMS is keyed
   // by, same as RespCVNeuroLog's own day1Date usage.
   const [day1Date, setDay1Date] = useState("");
+  const [birthDate, setBirthDate] = useState("");
   const [birthTime, setBirthTime] = useState("");
   const [gaWeeks, setGaWeeks] = useState(null);
   const [gaDays, setGaDays] = useState(0);
   const todayNicuDay = useNicuWorkingDay(day1Date);
 
-  /*  Per-day state — built from Helper 2 Supplemental O₂=Yes days (not a fixed 1–7) */
+  /*  Per-day state — built from Helper 1 (DMS) FiO₂ > 21% days (not a fixed 1–7) */
   const [days, setDays] = useState([]);
-  // Helper 2 Supplemental O2 for every day it has logged ({ day: bool }),
-  // for the tick rule (room-air days aren't required).
+  // Helper 1 supplemental oxygen for every sheet with respiratory readings
+  // ({ day: bool }), for the tick rule (room-air days aren't required).
   const [helper2SuppO2, setHelper2SuppO2] = useState({});
   const [daysLoading, setDaysLoading] = useState(false);
   const [helper2Refreshing, setHelper2Refreshing] = useState(false);
   const [dmsPrefillingDay, setDmsPrefillingDay] = useState(null);
-  // Persistent (not auto-dismissed) — set whenever the Helper 2 sync fetch
+  // Persistent (not auto-dismissed) — set whenever the Helper 1 sync fetch
   // itself fails, so a real load failure is never visually identical to
-  // "Helper 2 legitimately has no Supplemental O₂ days yet".
+  // "Helper 1 legitimately has no Supplemental O₂ days yet".
   const [helper2SyncError, setHelper2SyncError] = useState(null);
 
   /*  UI state  */
@@ -280,41 +282,42 @@ export default function Fio2AUCForm() {
         mother_name:   `${b?.mother_name_first || ""} ${b?.mother_name_surname || ""}`.trim(),
         maternal_uid:  b?.baby_uid || b?.maternal_uid || "",
       }));
-      setDay1Date(normalizeHelperDob(b?.date_of_birth));
-      setBirthTime(b?.time_of_birth ? String(b.time_of_birth).slice(0, 5) : "");
+      const dob = normalizeHelperDob(b?.date_of_birth);
+      const tob = b?.time_of_birth ? String(b.time_of_birth).slice(0, 5) : "";
+      setBirthDate(dob);
+      setBirthTime(tob);
+      setDay1Date(firstSheetDate(dob, tob));
       setGaWeeks(gestWeeks ?? null);
       setGaDays(gestDays ?? 0);
     }).catch(() => {});
   }, [enrollmentId]);
 
   /**
-   * Build day-cards from Helper 2 Supplemental O₂=Yes days, unioned with any days
-   * that already have saved/local FiO2 data (so Helper 2 corrections never
-   * silently drop entered AUC values). No 7-day cap.
+   * Build day-cards from Helper 1 (DMS) days with FiO₂ above 21%, unioned
+   * with any days that already have saved/local FiO2 data (so a later
+   * correction never silently drops entered AUC values). No 7-day cap.
    */
   const syncDaysFromHelper2 = useCallback(async ({ preserveLocal = true, showToast = false } = {}) => {
     if (!enrollmentId) return;
     if (showToast) setHelper2Refreshing(true);
     else setDaysLoading(true);
     try {
-      const [sumRes, fio2Res] = await Promise.all([
-        api.get(`/resp-cv-neuro/${enrollmentId}/summary`),
+      const [oxRes, fio2Res] = await Promise.all([
+        api.get(`/minimal-monitoring/${enrollmentId}/helper1-oxygen-days`),
         api.get(`/fio2-auc/${enrollmentId}`).catch(err => {
           if (err?.response?.status === 404) return { data: [] };
           throw err;
         }),
       ]);
 
-      const isTruthy = (v) =>
-        v === true || v === "true" || v === 1 || v === "1" || v === "Yes" || v === "yes";
-
-      setHelper2SuppO2(Object.fromEntries((sumRes?.data || [])
+      const oxygenRows = Array.isArray(oxRes?.data?.days) ? oxRes.data.days : [];
+      setHelper2SuppO2(Object.fromEntries(oxygenRows
         .filter(s => Number.isFinite(Number(s.nicu_day)))
-        .map(s => [Number(s.nicu_day), s.supp_o2 == null || s.supp_o2 === "" ? null : isTruthy(s.supp_o2)])));
+        .map(s => [Number(s.nicu_day), s.supp_o2 === true])));
 
-      // FiO₂ AUC days = Helper Form 1 Supplemental O₂ = Yes (not Surfactant)
-      const oxygenDays = (sumRes?.data || [])
-        .filter(s => isTruthy(s.supp_o2))
+      // FiO₂ AUC days = Helper 1 sheets where FiO₂ is above 21%
+      const oxygenDays = oxygenRows
+        .filter(s => s.supp_o2 === true)
         .map(s => Number(s.nicu_day))
         .filter(n => Number.isFinite(n) && n >= 1);
 
@@ -324,7 +327,7 @@ export default function Fio2AUCForm() {
       // Keep server logs for merge-on-save so days not currently shown aren't wiped.
       lastServerLogsRef.current = logs.map(l => ({ ...l }));
 
-      // Union Helper 2 Supplemental O₂=Yes days with any day that already has FiO₂
+      // Union Helper 1 FiO₂>21% days with any day that already has FiO₂
       const dayNumsSet = new Set(oxygenDays);
       for (const l of logs) {
         const entries = Array.isArray(l?.entries) ? l.entries : [];
@@ -364,7 +367,9 @@ export default function Fio2AUCForm() {
 
       // A successful sync — however many days it found — means the fetch
       // itself is healthy, so clear any previously shown load-failure banner.
-      setHelper2SyncError(null);
+      setHelper2SyncError(oxRes?.data?.needs_birth
+        ? "Need the baby's date of birth (Form B) before days can be listed from Helper 1."
+        : null);
 
       // Any existing FiO₂ row → prefer PUT (backend POST also upserts now).
       if (record) {
@@ -374,22 +379,22 @@ export default function Fio2AUCForm() {
       if (showToast) {
         setMessage(
           oxygenDays.length
-            ? `Synced ${oxygenDays.length} Supplemental O₂ day${oxygenDays.length === 1 ? "" : "s"} from Helper 2`
-            : "No Helper 2 days with Supplemental O₂ = Yes yet"
+            ? `Synced ${oxygenDays.length} Supplemental O₂ day${oxygenDays.length === 1 ? "" : "s"} from Helper 1`
+            : "No Helper 1 days with FiO₂ above 21% yet"
         );
         setTimeout(() => setMessage(""), 3500);
       }
     } catch (err) {
-      console.log("Error syncing FiO2 days from Helper 2", err);
+      console.log("Error syncing FiO2 days from Helper 1", err);
       // Persistent banner — shown regardless of showToast, so a failed
       // background load on page mount doesn't masquerade as "no
       // Supplemental O₂ days yet". Stays up until a retry succeeds.
       setHelper2SyncError(
-        "Could not load Supplemental O₂ days from Helper 2 — the day list "
-        + "below may be incomplete or out of date. Try \"Refresh from Helper 2\" below."
+        "Could not load Supplemental O₂ days from Helper 1 — the day list "
+        + "below may be incomplete or out of date. Try \"Refresh from Helper 1\" below."
       );
       if (showToast) {
-        setMessage("Could not refresh from Helper 2 — try again");
+        setMessage("Could not refresh from Helper 1 — try again");
         setTimeout(() => setMessage(""), 3500);
       }
     } finally {
@@ -398,7 +403,7 @@ export default function Fio2AUCForm() {
     }
   }, [enrollmentId, birthTime]);
 
-  /*  Initial load: Helper 2 Supplemental O₂ days + saved FiO2 AUC  */
+  /*  Initial load: Helper 1 Supplemental O₂ days + saved FiO2 AUC  */
   useEffect(() => {
     syncDaysFromHelper2({ preserveLocal: false, showToast: false });
   }, [syncDaysFromHelper2]);
@@ -612,7 +617,7 @@ export default function Fio2AUCForm() {
   const hoursLoggedSoFar = totalHoursLogged(days);
 
   // Green tick (PI rule 2026-09-29): up to min(7, yesterday), every day
-  // Helper 2 marks Supplemental O₂ = Yes (or that already has FiO₂ values)
+  // Helper 1 records FiO₂ above 21% (or that already has FiO₂ values)
   // has both 12 h windows filled with real FiO₂ values; room-air days are
   // not required. Same rule on the server (form_completion.py).
   useEffect(() => {
@@ -871,7 +876,7 @@ export default function Fio2AUCForm() {
         <div className="form-header-title-area">
           <div className="form-breadcrumb"><span style={{fontSize:12}}></span> FORM J</div>
           <h2 className="form-main-title">Oxygen Related Outcomes</h2>
-          <p className="form-main-subtitle">Area under the FiO2 curve - first 7 days of life</p>
+          <p className="form-main-subtitle">Area under the FiO₂ curve — Supplemental O₂ sheets, 08:00 to 08:00</p>
         </div>
         <div className="form-header-meta-area">
           {patient.enrollment_id && (
@@ -914,7 +919,7 @@ export default function Fio2AUCForm() {
             <div>
               <h3 className="fio2-section-title">Daily oxygen log</h3>
               <p className="fio2-log-lead">
-                A day is listed when Helper 2 records Supplemental O₂ = Yes. Enter the FiO₂ that was actually delivered.
+                A day is listed when Helper 1 (Daily Monitoring Sheet) records FiO₂ above 21%. Enter the FiO₂ that was actually delivered.
               </p>
             </div>
             <div className="fio2-section-actions">
@@ -923,10 +928,10 @@ export default function Fio2AUCForm() {
                 className="btn-export"
                 onClick={() => syncDaysFromHelper2({ preserveLocal: true, showToast: true })}
                 disabled={helper2Refreshing || daysLoading}
-                title="Re-sync which days appear from Helper Form 2 (Supplemental O₂ = Yes)"
+                title="Re-sync which days appear from Helper 1 (Daily Monitoring Sheet, FiO₂ above 21%)"
               >
                 <RefreshCw size={14} className={helper2Refreshing ? "fio2-spin" : ""} />
-                {helper2Refreshing ? "Refreshing…" : "Refresh from Helper 2"}
+                {helper2Refreshing ? "Refreshing…" : "Refresh from Helper 1"}
               </button>
               <button type="button" className="btn-export" onClick={handleExportPdf}>
                 Export PDF
@@ -937,7 +942,7 @@ export default function Fio2AUCForm() {
           {days.length > 0 && (
             <div className="fio2-summary">
               <div>
-                <span>7-day total</span>
+                <span>Total</span>
                 <strong>{grandTotal.toFixed(1)} <em>FiO₂-hr</em></strong>
               </div>
               <div>
@@ -963,12 +968,12 @@ export default function Fio2AUCForm() {
         )}
         <div className="day-stack">
           {daysLoading && !days.length ? (
-            <div className="fio2-empty-state">Loading Supplemental O₂ days from Helper 2…</div>
+            <div className="fio2-empty-state">Loading Supplemental O₂ days from Helper 1…</div>
           ) : !days.length ? (
             <div className="fio2-empty-state">
               {helper2SyncError
-                ? "Couldn't load Helper 2 data — see the message above. This is not the same as \"no Supplemental O₂ days\"."
-                : "No Supplemental O₂ days in Helper 2 yet."}
+                ? "Couldn't load Helper 1 data — see the message above. This is not the same as \"no Supplemental O₂ days\"."
+                : "No Supplemental O₂ days in Helper 1 yet."}
             </div>
           ) : days.map((d, idx) => {
             const dAuc  = dayAUC(d.w1, d.w2);
@@ -984,10 +989,13 @@ export default function Fio2AUCForm() {
             const done  = Math.abs(h1 - 12) < 0.01 && Math.abs(h2 - 12) < 0.01
               && windowHasFio2(d.w1) && windowHasFio2(d.w2);
 
-            // Listed days are Helper 2 Supplemental O₂ = Yes (union saved FiO₂).
+            // Listed days are Helper 1 FiO₂ above 21% (union saved FiO₂).
             // Each is independently editable — do not lock Day N until Day N−1 is complete.
             const isLocked = false;
-            const dayDate = formatDateDisplay(calendarDateForNicuDay(day1Date, d.day));
+            const sheetYmd = calendarDateForNicuDay(day1Date, d.day);
+            const sheetText = sheetYmd ? `Sheet ${sheetLabel(sheetYmd)}` : `Day ${d.day}`;
+            const sheetWindow = d.day === 1 && birthTime ? `from ${birthTime}` : "08:00–08:00";
+            const sheetNum = sheetYmd ? String(Number(sheetYmd.slice(8, 10))) : String(d.day);
 
             return (
               <div key={d.day} className={`day-card${d.expanded ? " day-card--open" : ""}${isLocked ? " day-card--locked" : ""}`}>
@@ -997,10 +1005,11 @@ export default function Fio2AUCForm() {
                   style={{ cursor: isLocked ? "not-allowed" : "pointer" }}>
                   <div className="day-header-left">
                     <span className={`day-bubble${d.expanded ? " day-bubble--active" : ""}${isLocked ? " day-bubble--locked" : ""}`}>
-                      {isLocked ? "L" : d.day}
+                      {isLocked ? "L" : sheetNum}
                     </span>
                     <span className="day-title">
-                      Day {d.day}{dayDate ? <span className="day-date">{dayDate}</span> : null}
+                      <span>{sheetText}</span>
+                      <span className="day-date">{sheetWindow}</span>
                     </span>
                     {!d.expanded && !isLocked && (
                       <div className="day-preview-chips">
@@ -1026,7 +1035,8 @@ export default function Fio2AUCForm() {
                 {d.expanded && !isLocked && (
                   <div className="day-body">
                     <DayOfLifeNote
-                      dob={day1Date}
+                      dob={birthDate || day1Date}
+                      sheet1={day1Date}
                       tob={birthTime}
                       day={d.day}
                       gaWeeks={gaWeeks}

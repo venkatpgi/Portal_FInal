@@ -812,6 +812,7 @@ class NeonatalMorbidities(Base):
     age_full_feeds_summary = Column(Integer)
     bifidobacterium = Column(String)
     ebm_days = Column(Integer)
+    bm_days = Column(Integer)
     fi_abdominal_distension = Column(Boolean)
     fi_altered_aspirates = Column(Boolean)
     fi_prefeed_aspirates = Column(Boolean)

@@ -1,3 +1,4 @@
+import PortalDateInput from "./components/PortalDateInput";
 // EnrollmentForecast.jsx — Section 6: Enrollment Trend & Forecast
 import React, { useEffect, useState, useMemo } from "react";
 import api from "./api/axios";
@@ -164,12 +165,12 @@ export default function EnrollmentForecast() {
         </label>
         <label className="ef-control">
           <span>Trial Start</span>
-          <input type="date" value={startDate}
+          <PortalDateInput value={startDate}
             onChange={e => setStartDate(e.target.value)} />
         </label>
         <label className="ef-control">
           <span>Target End</span>
-          <input type="date" value={endDate}
+          <PortalDateInput value={endDate}
             onChange={e => setEndDate(e.target.value)} />
         </label>
       </div>

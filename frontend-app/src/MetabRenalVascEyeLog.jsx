@@ -32,6 +32,7 @@ import {
 import { parseRespBPhReadings, phReadingsHaveNumeric } from "./utils/mmlRespBPh";
 import {
   mmlHelperWindowCtx,
+  mmlPayloadKeepingFirstEntryId,
   mmlSheetDatesForHelperDay,
   shouldUseMmlPayloadForAutofill,
 } from "./utils/mmlHelperWindow";
@@ -55,6 +56,7 @@ import {
   Lock, Edit,
   AlertOctagon, Unlock, History, RefreshCw, Plus, Trash2, ListChecks, Calendar,
 } from "lucide-react";
+import PortalDateInput from "./components/PortalDateInput";
 
 /* ══════════════════════════════════════════════════════
    STATUS CONSTANTS — identical to Helper Forms 1 & 3
@@ -483,8 +485,7 @@ function ReadingsBlock({
           {list.length > 1 && <span className="rcn-reading-idx">#{idx + 1}</span>}
           <label className="mml-meta-field">
             <span>Date</span>
-            <input
-              type="date"
+            <PortalDateInput
               className="rcn-text-input mml-date-input"
               value={fixedDate || entry.date || ""}
               readOnly={!!fixedDate}
@@ -1286,10 +1287,11 @@ export default function MetabRenalVascEyeLog() {
     try {
       const mmlWinCtx = mmlHelperWindowCtx(birthDate, birthTime);
       const readings = [];
+      const seenEntryIds = new Set();
       for (const ymd of mmlSheetDatesForHelperDay(viewedDate)) {
         const res = await getMmlSheet(`/minimal-monitoring/${enrollmentId}/on/${ymd}`);
         if (activeDayDateRef.current !== viewedDate) return false;
-        const data = res?.data || {};
+        const data = mmlPayloadKeepingFirstEntryId(res?.data || {}, seenEntryIds);
         if (!shouldUseMmlPayloadForAutofill(data, "met_a")) continue;
         readings.push(...parseMetAGlucoseReadings(data, viewedDate, mmlWinCtx));
       }
@@ -1362,10 +1364,11 @@ export default function MetabRenalVascEyeLog() {
     try {
       const mmlWinCtx = mmlHelperWindowCtx(birthDate, birthTime);
       const fromMml = [];
+      const seenEntryIds = new Set();
       for (const ymd of mmlSheetDatesForHelperDay(viewedDate)) {
         const res = await getMmlSheet(`/minimal-monitoring/${enrollmentId}/on/${ymd}`);
         if (activeDayDateRef.current !== viewedDate) return false;
-        const data = res?.data || {};
+        const data = mmlPayloadKeepingFirstEntryId(res?.data || {}, seenEntryIds);
         if (!shouldUseMmlPayloadForAutofill(data, "resp_b")) continue;
         fromMml.push(...parseRespBPhReadings(data, viewedDate, mmlWinCtx));
       }

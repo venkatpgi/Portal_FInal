@@ -731,7 +731,8 @@
   color: var(--c-on-surface-variant);
 }
 .day-header { background: #fff; }
-.day-title { font-size: 16px; }
+.day-title { font-size: 16px; display: flex; flex-direction: column; line-height: 1.25; }
+.day-title .day-date { margin-left: 0; font-size: 12px; font-weight: 600; }
 .day-stack { gap: 8px; }
 
 @media (max-width: 768px) {

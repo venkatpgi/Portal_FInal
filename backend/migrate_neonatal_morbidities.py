@@ -58,7 +58,8 @@ SECTIONS = {
     "GASTROINTESTINAL (H3)": [
         ("age_first_feed", "INTEGER"), ("age_full_feeds", "INTEGER"),
         ("age_full_feeds_summary", "INTEGER"), ("bifidobacterium", "VARCHAR"),
-        ("ebm_days", "INTEGER"), ("fi_abdominal_distension", "BOOLEAN"),
+        ("ebm_days", "INTEGER"), ("bm_days", "INTEGER"),
+        ("fi_abdominal_distension", "BOOLEAN"),
         ("fi_altered_aspirates", "BOOLEAN"), ("fi_prefeed_aspirates", "BOOLEAN"),
         ("fi_sluggish_bowel", "BOOLEAN"), ("fm_days", "INTEGER"),
         ("lactobacillus", "VARCHAR"), ("nec_age_days", "INTEGER"),

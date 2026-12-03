@@ -1495,6 +1495,7 @@ class NeonatalMorbiditiesCreate(BaseModel):
     age_full_feeds_summary: Optional[int] = None
     bifidobacterium: Optional[str] = None
     ebm_days: Optional[int] = None
+    bm_days: Optional[int] = None
     fi_abdominal_distension: Optional[bool] = None
     fi_altered_aspirates: Optional[bool] = None
     fi_prefeed_aspirates: Optional[bool] = None

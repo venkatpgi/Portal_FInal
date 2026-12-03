@@ -1,7 +1,8 @@
-import React from "react";
+import React, { useState } from "react";
 import { Calendar, Lock } from "lucide-react";
-import { formatIsoDateMedium, openNativeDatePicker } from "../../utils/datetime";
+import { formatIsoDateMedium } from "../../utils/datetime";
 import { normalizeHelperDob } from "../../hooks/useHelperDobSyncDay1";
+import PortalDateInput from "../PortalDateInput";
 
 /**
  * Helper 2 / 4 / 5 — DOB is the only editable date; Day 1 = DOB (read-only);
@@ -17,6 +18,7 @@ export default function HelperDobDay1Panel({
   dobDisabled = false,
 }) {
   const dobNorm = normalizeHelperDob(patientDob) || normalizeHelperDob(day1Date);
+  const [open, setOpen] = useState(false);
 
   return (
     <div className="rcn-dob-day-panel">
@@ -24,15 +26,15 @@ export default function HelperDobDay1Panel({
         className={`rcn-day1-picker rcn-dob-picker${dobDisabled ? " rcn-day1-picker--locked" : ""}${!dobNorm ? " rcn-day1-picker--required" : ""}`}
         role={dobDisabled ? undefined : "button"}
         tabIndex={dobDisabled ? -1 : 0}
-        onClick={(e) => {
+        onClick={() => {
           if (dobDisabled) return;
-          openNativeDatePicker(e.currentTarget.querySelector("input[type='date']"));
+          setOpen(true);
         }}
         onKeyDown={(e) => {
           if (dobDisabled) return;
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
-            openNativeDatePicker(e.currentTarget.querySelector("input[type='date']"));
+            setOpen(true);
           }
         }}
       >
@@ -47,14 +49,16 @@ export default function HelperDobDay1Panel({
             {dobNorm ? formatIsoDateMedium(dobNorm) : "Select date"}
           </span>
         </div>
-        <input
-          type="date"
+        <PortalDateInput
+          clip
           className="rcn-day1-picker-input"
           tabIndex={-1}
           aria-hidden="true"
           value={dobNorm}
           disabled={dobDisabled}
           readOnly={dobDisabled}
+          open={open}
+          onCalendarClose={() => setOpen(false)}
           onChange={(e) => onPatientDobChange?.(e.target.value)}
         />
         {dobDisabled && (

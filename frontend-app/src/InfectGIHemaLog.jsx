@@ -7,6 +7,7 @@ import { clearMmlSheetCache, getMmlSheet } from "./utils/mmlSheetFetch";
 import { helperLastRequiredDay, isHelperLogComplete } from "./utils/formCompletion";
 import { toDateOnlyValue, formatIsoDateMedium, formatStampShort, formatAuditDateTime, formatDateToDDMMYYYY, nicuDayNumberFromDay1, nicuDayForCalendarYmd, calendarDateForNicuDay, NICU_DAY_GRACE_HOUR, helperDayStripLength } from "./utils/datetime";
 import DayOfLifeNote from "./components/helper/DayOfLifeNote";
+import PortalDateInput from "./components/PortalDateInput";
 // ✅ Reuses RespCVNeuro.css — same design system, same class names
 import "./styles/RespCVNeuro.css";
 // Repeatable-entry list styling (mml-*) — same component the Metabolic
@@ -26,7 +27,7 @@ import { useRegisterActiveFormSession } from "./context/ActiveFormSessionContext
 import { normalizeHelperDob } from "./hooks/useHelperDobSyncDay1";
 import { resolveEffectiveGestation } from "./utils/gestation";
 import { mmlSyncAggregateFieldFromMml } from "./utils/mmlHelperSync";
-import { mmlHelperWindowCtx, mmlRowInHelperWindow, mmlSheetDatesForHelperDay } from "./utils/mmlHelperWindow";
+import { mmlHelperWindowCtx, mmlPayloadKeepingFirstEntryId, mmlRowInHelperWindow, mmlSheetDatesForHelperDay } from "./utils/mmlHelperWindow";
 import { normalizeYmd } from "./utils/mmlRespASync";
 import { rememberActiveDay, HELPER_SESSION_KEY_INFECT_GI_HEMA } from "./utils/helperSession";
 import { apiDetailMessage, expectedUpdatedAtConfig, isStaleWrite, STALE_WRITE_MESSAGE } from "./utils/staleWrite";
@@ -83,12 +84,14 @@ function feedMl(v) {
   return Number.isFinite(n) ? n : null;
 }
 
-/** Per-reading 5.4.A volumes for a Helper NICU calendar day (ml). */
-function parseGiAFeedVolumeValues(payload, recordDate = null, ctx = {}) {
-  if (!payload) return [];
+/** EF volumes and whether any hour on this sheet was marked NPO. */
+function parseGiAFeedDay(payload, recordDate = null, ctx = {}) {
+  const empty = { values: [], hasNpo: false };
+  if (!payload) return empty;
   const sheetDate = normalizeYmd(payload?.record_date) || normalizeYmd(recordDate);
   const effectiveDate = normalizeYmd(recordDate) || sheetDate;
   const values = [];
+  let hasNpo = false;
   let entries = payload.entries_json;
   if (typeof entries === "string") {
     try { entries = JSON.parse(entries); } catch (_) { entries = null; }
@@ -104,18 +107,35 @@ function parseGiAFeedVolumeValues(payload, recordDate = null, ctx = {}) {
       // Legacy rows (saved before the redesign) have no "status" key at all
       // and still carry the old field directly.
       const isNewShape = e?.status !== undefined;
+      if (isNewShape && e.status === "NPO") {
+        hasNpo = true;
+        continue;
+      }
       if (isNewShape && e.status !== "EF") continue;
       const n = feedMl(isNewShape ? e.volume_ml : e?.cumulative_feed_volume);
       if (n == null) continue;
       values.push(n);
     }
-    return values;
+    return { values, hasNpo };
   }
   if (entries == null) {
     const n = feedMl(payload.cumulative_feed_volume);
     if (n != null) values.push(n);
   }
-  return values;
+  return { values, hasNpo };
+}
+
+/** Per-reading 5.4.A volumes for a Helper NICU calendar day (ml). */
+function parseGiAFeedVolumeValues(payload, recordDate = null, ctx = {}) {
+  return parseGiAFeedDay(payload, recordDate, ctx).values;
+}
+
+/** Whole-sheet NPO. A sheet with both a feed and NPO hours is left blank. */
+function helperNpoFromDms({ hasFeed, hasNpo }) {
+  if (hasNpo && hasFeed) return null;
+  if (hasNpo) return true;
+  if (hasFeed) return false;
+  return null;
 }
 
 function mergeGiAFeedValueLists(a, b) {
@@ -157,11 +177,13 @@ async function loadMmlGiAMilkTypesForHelperDay(
 ) {
   let merged = [];
   const helperYmd = recordDate ? String(recordDate).slice(0, 10) : null;
+  const seenEntryIds = new Set();
   const ingest = (payload) => {
     if (!payload) return;
+    const fresh = mmlPayloadKeepingFirstEntryId(payload, seenEntryIds);
     merged = mergeGiAMilkTypeLists(
       merged,
-      parseGiAMilkTypes(payload, helperYmd, mmlWinCtx),
+      parseGiAMilkTypes(fresh, helperYmd, mmlWinCtx),
     );
   };
   for (const ymd of mmlSheetDatesForHelperDay(helperYmd)) {
@@ -198,13 +220,15 @@ async function loadMmlGiAFeedValuesForHelperDay(
   { bustCache = false, mmlWinCtx = {} } = {},
 ) {
   let merged = [];
+  let hasNpo = false;
   const helperYmd = recordDate ? String(recordDate).slice(0, 10) : null;
+  const seenEntryIds = new Set();
   const ingest = (payload) => {
     if (!payload) return;
-    merged = mergeGiAFeedValueLists(
-      merged,
-      parseGiAFeedVolumeValues(payload, helperYmd, mmlWinCtx),
-    );
+    const fresh = mmlPayloadKeepingFirstEntryId(payload, seenEntryIds);
+    const day = parseGiAFeedDay(fresh, helperYmd, mmlWinCtx);
+    merged = mergeGiAFeedValueLists(merged, day.values);
+    hasNpo = hasNpo || day.hasNpo;
   };
   for (const ymd of mmlSheetDatesForHelperDay(helperYmd)) {
     try {
@@ -214,7 +238,7 @@ async function loadMmlGiAFeedValuesForHelperDay(
       ingest(res?.data);
     } catch (_) { /* optional */ }
   }
-  if (merged.length > 0 && !bustCache) return merged;
+  if ((merged.length > 0 || hasNpo) && !bustCache) return { values: merged, hasNpo };
   try {
     const res = await bustCache
       ? await api.get(
@@ -228,10 +252,12 @@ async function loadMmlGiAFeedValuesForHelperDay(
     const today = res?.data || {};
     if (today.record_date && today.record_date !== recordDate) ingest(today);
     else if (today.record_date && today.record_date === recordDate) {
-      merged = parseGiAFeedVolumeValues(today, helperYmd, mmlWinCtx);
+      const day = parseGiAFeedDay(today, helperYmd, mmlWinCtx);
+      merged = day.values;
+      hasNpo = day.hasNpo;
     }
   } catch (_) { /* optional */ }
-  return merged;
+  return { values: merged, hasNpo };
 }
 
 function sumGiAFeedVolumeValues(values) {
@@ -295,11 +321,13 @@ async function loadMmlHemeTransfusionFlagsForHelperDay(
 ) {
   let merged = { prbc: false, platelet: false, ffpCryo: false };
   const helperYmd = recordDate ? String(recordDate).slice(0, 10) : null;
+  const seenEntryIds = new Set();
   const ingest = (payload) => {
     if (!payload) return;
+    const fresh = mmlPayloadKeepingFirstEntryId(payload, seenEntryIds);
     merged = mergeHemeTransfusionFlags(
       merged,
-      parseHemeATransfusionFlags(payload, helperYmd, mmlWinCtx),
+      parseHemeATransfusionFlags(fresh, helperYmd, mmlWinCtx),
     );
   };
   for (const ymd of mmlSheetDatesForHelperDay(helperYmd)) {
@@ -1058,6 +1086,7 @@ export default function InfectGIHemaLog() {
   /** Fresh 5.4.A sum from the in-flight autofill tick (state may lag one frame). */
   const mmlCumulativeMlForCalcRef = useRef({ date: null, value: undefined });
   const [feedVolumeAutofilled, setFeedVolumeAutofilled] = useState(false);
+  const [dmsMixedFeedNpo, setDmsMixedFeedNpo] = useState(false);
   const feedVolumeAutofilledRef = useRef(false);
   feedVolumeAutofilledRef.current = feedVolumeAutofilled;
   const [feedTypeAutofilled, setFeedTypeAutofilled] = useState(false);
@@ -1123,22 +1152,25 @@ export default function InfectGIHemaLog() {
     if (isFutureActiveDay) return;
     if (isSubmitted && !isOverrideActiveDay) return;
     try {
-      const entryValues = await loadMmlGiAFeedValuesForHelperDay(
+      const feedDay = await loadMmlGiAFeedValuesForHelperDay(
         enrollmentId,
         recordDate,
         { bustCache, mmlWinCtx: mmlWindowCtx },
       );
+      const entryValues = feedDay.values || [];
       if (activeDayDateRef.current !== recordDate) return;
       const vol = sumGiAFeedVolumeValues(entryValues);
+      const npoAnswer = helperNpoFromDms({ hasFeed: vol != null, hasNpo: !!feedDay.hasNpo });
+      setDmsMixedFeedNpo(vol != null && !!feedDay.hasNpo);
       mmlCumulativeMlForCalcRef.current = { date: recordDate, value: vol };
       setGiData((p) => {
         if (p.npo === true) return p;
-        // DMS shows a real EF (enteral feed) reading for this day — #10/#12
-        // should reflect that instead of staying hidden behind an
-        // unanswered NPO toggle while the feed volume autofills silently
-        // underneath. Fill-if-blank only: never overrides an explicit
-        // nurse answer either way.
-        const npoPatch = (vol != null && p.npo == null) ? { npo: false } : {};
+        // Feeds with no NPO hour → NPO = No. NPO hours and no feed → NPO = Yes.
+        // A sheet with both (feed, then NPO, then feed) is left blank.
+        // Fill-if-blank only: never overrides an explicit nurse answer.
+        const npoPatch = (p.npo == null && npoAnswer === false) ? { npo: false }
+          : (p.npo == null && npoAnswer === true) ? { npo: true }
+          : {};
         const npoIsNo = npoPatch.npo === false || p.npo === false;
         const enteralPatch = (npoIsNo && p.enteral_feeds_received == null)
           ? { enteral_feeds_received: true } : {};
@@ -2506,7 +2538,7 @@ export default function InfectGIHemaLog() {
                                 {infData.sepsis_screens.length > 1 && <span className="mml-entry-badge">#{idx + 1}</span>}
                                 <label className="mml-meta-field">
                                   <span>Date</span>
-                                  <input type="date" className="rcn-text-input mml-date-input" value={entry.date || ""}
+                                  <PortalDateInput className="rcn-text-input mml-date-input" value={entry.date || ""}
                                     disabled={!isFieldEditable} onChange={e => setSepsisScreenField(idx, "date", e.target.value)} />
                                 </label>
                                 <label className="mml-meta-field">
@@ -2628,6 +2660,9 @@ export default function InfectGIHemaLog() {
                         ? { ...p, enteral_feeds_received: true } : p));
                     }
                   }} disabled={!isFieldEditable} />
+                {dmsMixedFeedNpo && giData.npo == null && (
+                  <p className="rcn-dol-note">This sheet has a feed and NPO hours, so NPO is left blank.</p>
+                )}
               </div>
 
               {npoNo && (

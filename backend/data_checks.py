@@ -550,6 +550,13 @@ def check_followup_booked_missed(ctx):
     return out
 
 
+def check_form_h_source_mismatch(ctx):
+    """A Form H answer the nurse saved still differs from the helper or Form F / G.
+    One query per field. Gone once the two answers match."""
+    from form_h_source_mismatch import findings
+    return findings(ctx["db"], ctx["now"], ctx["site_of_eid"])
+
+
 def check_followup_booking_outside(ctx):
     """A booked date no longer fits (discharge date, birth date or GA corrected)."""
     out = []
@@ -587,6 +594,8 @@ CHECKS = [
     Check("DISCHARGE_WEIGHT_LOW", "Plausible values", "Form H discharge weight below birth weight after 21 days", check_discharge_weight),
     Check("DMS_BP_ORDER", "Plausible values", "DMS diastolic not below systolic, or mean outside them", check_dms_bp_order),
     Check("DMS_WEIGHT_JUMP", "Plausible values", "DMS weight change over 10% from the previous weight", check_dms_weight_jump),
+    Check("FORM_H_SOURCE_MISMATCH", "Form H",
+          "Saved Form H answer differs from the helper or Form F / Form G", check_form_h_source_mismatch),
     Check("FORM_H_OUTCOME_NO_DATE", "Clinical consistency", "Form H outcome entered without a discharge date",
           check_form_h_outcome_no_date),
     Check("FOLLOWUP_NOT_BOOKED", "Follow-up", "Baby left alive with a Form I checkpoint not booked",
@@ -760,6 +769,7 @@ def _context(db, now: datetime, today: date) -> dict:
             FROM nicu_admission n JOIN birth_resuscitation b ON b.enrollment_id = n.enrollment_id
             WHERE n.day1_date IS NOT NULL AND b.date_of_birth IS NOT NULL
         """)).all() if r[1] != _first_sheet(r[2], r[3])],
+        "db": db,
     }
 
 

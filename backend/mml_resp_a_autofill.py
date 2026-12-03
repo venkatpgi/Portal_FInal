@@ -31,6 +31,70 @@ LOW_FLOW_MODES = frozenset({"NC", "HFNC"})
 INVASIVE_ETT_MODES = frozenset({"SIMV", "AC", "PSV", "HFOV"})
 
 
+def payload_keeping_first_entry_id(payload: Any, seen: set) -> Any:
+    """Copy of a DMS sheet with readings whose ids were already kept removed.
+
+    Pass the helper-day sheet first, then the next calendar record. A corrected
+    hour then wins for every section: blood gas, episodes, feeds, drugs,
+    glucose, transfusions. Does not mutate the stored row.
+    """
+    if payload is None:
+        return None
+    if isinstance(payload, dict):
+        raw = payload.get("entries_json")
+    else:
+        raw = getattr(payload, "entries_json", None)
+    entries = raw
+    if isinstance(raw, str):
+        try:
+            entries = json.loads(raw)
+        except (TypeError, ValueError):
+            return payload
+    if not isinstance(entries, dict):
+        return payload
+    changed = False
+    filtered: Dict[str, Any] = {}
+    for key, rows in entries.items():
+        if not isinstance(rows, list):
+            filtered[key] = rows
+            continue
+        kept = []
+        for row in rows:
+            if isinstance(row, dict):
+                eid = str(row.get("id") or "").strip()
+                if eid:
+                    if eid in seen:
+                        changed = True
+                        continue
+                    seen.add(eid)
+            kept.append(row)
+        if len(kept) != len(rows):
+            changed = True
+        filtered[key] = kept
+    if not changed:
+        return payload
+
+    class _SheetCopy:
+        pass
+
+    copy = _SheetCopy()
+    if isinstance(payload, dict):
+        for key, value in payload.items():
+            setattr(copy, key, value)
+    else:
+        for key in (
+            "id", "record_date", "ph", "pao2", "paco2",
+            "apnea_episodes", "desaturation_episodes", "severe_desaturation_episodes",
+            "glucose", "axillary_temp", "respiratory_modes", "max_map_cpap",
+            "max_map_cpap_secondary", "max_fio2", "cumulative_feed_volume",
+            "transfusion_products",
+        ):
+            if hasattr(payload, key):
+                setattr(copy, key, getattr(payload, key))
+    copy.entries_json = filtered
+    return copy
+
+
 def _normalize_ymd(raw: Any) -> Optional[str]:
     if raw is None or raw == "":
         return None
@@ -212,7 +276,25 @@ def _fmt_num(n: Optional[float]) -> Optional[str]:
     return str(int(r)) if r == int(r) else str(r)
 
 
+def _dedupe_rows_keep_first(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Helper-day sheet is passed first. A copy of the same reading left on the
+    next calendar record must not keep the old mode, MAP, or FiO₂."""
+    seen = set()
+    out: List[Dict[str, Any]] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        eid = str(row.get("id") or "").strip()
+        if eid:
+            if eid in seen:
+                continue
+            seen.add(eid)
+        out.append(row)
+    return out
+
+
 def compute_resp_a_autofill(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
+    rows = _dedupe_rows_keep_first(rows)
     cpap_vals: List[float] = []
     map_vals: List[float] = []
     fio2_vals: List[float] = []
@@ -361,6 +443,7 @@ def autofill_from_mml_rows(
     rows: List[Dict[str, Any]] = []
     hourly_fio2: List[float] = []
     seen_ids = set()
+    seen_entries = set()
     for mml in mml_rows:
         if mml is None:
             continue
@@ -369,9 +452,20 @@ def autofill_from_mml_rows(
             continue
         if mid is not None:
             seen_ids.add(mid)
-        rows.extend(parse_resp_a_entries(mml, helper_calendar_date, dob_ymd, tob_hm))
-        rows.extend(parse_resp_a_hourly_support_rows(mml, helper_calendar_date, dob_ymd, tob_hm))
-        hourly_fio2.extend(_fio2_vals_from_resp_a_hourly(mml, helper_calendar_date, dob_ymd, tob_hm))
+        fresh = []
+        for row in (
+            parse_resp_a_entries(mml, helper_calendar_date, dob_ymd, tob_hm)
+            + parse_resp_a_hourly_support_rows(mml, helper_calendar_date, dob_ymd, tob_hm)
+        ):
+            eid = str(row.get("id") or "").strip() if isinstance(row, dict) else ""
+            if eid and eid in seen_entries:
+                continue
+            if eid:
+                seen_entries.add(eid)
+            fresh.append(row)
+        rows.extend(fresh)
+        for row in fresh:
+            _push_num(hourly_fio2, row.get("max_fio2") if isinstance(row, dict) else None)
     out = compute_resp_a_autofill(rows)
     if out.get("supp_o2") is not True and any(v > 21 for v in hourly_fio2):
         out["supp_o2"] = True
@@ -574,6 +668,7 @@ def autofill_resp_c_from_mml_rows(
         "severe_desat": [],
     }
     seen_ids = set()
+    seen_entries: set = set()
     for mml in mml_rows:
         if mml is None:
             continue
@@ -582,7 +677,10 @@ def autofill_resp_c_from_mml_rows(
             continue
         if mid is not None:
             seen_ids.add(mid)
-        parsed = parse_resp_c_entries(mml, helper_calendar_date, dob_ymd, tob_hm)
+        parsed = parse_resp_c_entries(
+            payload_keeping_first_entry_id(mml, seen_entries),
+            helper_calendar_date, dob_ymd, tob_hm,
+        )
         for k in merged:
             merged[k].extend(parsed.get(k) or [])
     return compute_resp_c_autofill(merged)
@@ -778,6 +876,7 @@ def autofill_resp_b_from_mml_rows(
 ) -> Dict[str, Any]:
     merged: Dict[str, List[float]] = {"ph": [], "pao2": [], "paco2": []}
     seen_ids = set()
+    seen_entries: set = set()
     for mml in mml_rows:
         if mml is None:
             continue
@@ -786,7 +885,10 @@ def autofill_resp_b_from_mml_rows(
             continue
         if mid is not None:
             seen_ids.add(mid)
-        parsed = parse_resp_b_entries(mml, helper_calendar_date, dob_ymd, tob_hm)
+        parsed = parse_resp_b_entries(
+            payload_keeping_first_entry_id(mml, seen_entries),
+            helper_calendar_date, dob_ymd, tob_hm,
+        )
         for k in merged:
             merged[k].extend(parsed.get(k) or [])
     return compute_resp_b_autofill(merged)
@@ -912,6 +1014,7 @@ def autofill_list_field_from_mml_rows(
     and Form H's inotrope_adr/inotrope_nadr detection)."""
     merged: List[str] = []
     seen_ids = set()
+    seen_entries: set = set()
     for mml in mml_rows:
         if mml is None:
             continue
@@ -922,7 +1025,8 @@ def autofill_list_field_from_mml_rows(
             seen_ids.add(mid)
         merged.extend(
             _list_field_values(
-                mml, helper_calendar_date, block_key, list_key, dob_ymd, tob_hm
+                payload_keeping_first_entry_id(mml, seen_entries),
+                helper_calendar_date, block_key, list_key, dob_ymd, tob_hm,
             )
         )
     if value_map:

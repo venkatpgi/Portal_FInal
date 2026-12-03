@@ -113,7 +113,7 @@ database row may show blank while the page shows a value.
 ### (b) Page-side autofill — the page fills its own fields, then saves
 - **Helper 4** (`InfectGIHemaLog.jsx`):
   - `applyFeedVolumeFromMml`: cumulative volume = sum of EF-row volumes;
-    any EF volume sets **NPO = No** and **Enteral feeds = Yes** (fill-if-blank).
+    feeds with no NPO hour set **NPO = No** and **Enteral feeds = Yes**; NPO hours and no feed set **NPO = Yes**; a sheet with both is left blank (fill-if-blank).
   - `applyFeedTypeFromMml`: feed types = distinct EF milk types (FM/EBM/PDHM).
   - `applyFeedVolumeCalcFromWeight`: **feed volume (ml/kg/day) =
     cumulative volume ÷ weight**, where weight = the latest DMS weight on or

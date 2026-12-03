@@ -1,3 +1,4 @@
+import PortalDateInput from "./components/PortalDateInput";
 // src/LogOfAllBirths.jsx — digitized "Log of All Births" (paper CRF v1.5,
 // 2025-12-15): completed for EVERY birth at the study hospital, not just
 // enrolled ones, so a GA-eligible (25w0d-31w6d) delivery with no matching
@@ -611,7 +612,7 @@ export default function LogOfAllBirths() {
           </label>
           <label className="lob-field">
             <span>Date of Birth *</span>
-            <input type="date" value={form.date_of_birth} onChange={(e) => setField("date_of_birth", e.target.value)} required />
+            <PortalDateInput value={form.date_of_birth} onChange={(e) => setField("date_of_birth", e.target.value)} required />
           </label>
           <label className="lob-field">
             <span>Time of Birth</span>

@@ -84,7 +84,7 @@ const SECTIONS = [
       { id: 'fio2_auc',   label: 'Form J', sub: 'Oxygen Related Outcomes',    path: '/fio2-auc', Icon: FileHeart  },
       { id: 'form_j',     label: 'Form K', sub: 'External Hospital Outcomes', path: '/form-j',   Icon: Building2  },
       { id: 'form_k',     label: 'Form L', sub: 'MRI Brain Assessment',       path: '/form-k',   Icon: Cpu        },
-      { id: 'form_l',     label: 'Form M', sub: 'Blender Data & Summary',     path: '/form-l',   Icon: BarChart3  },
+      { id: 'form_l',     label: 'Form M', sub: 'Blender Data',     path: '/form-l',   Icon: BarChart3  },
     ],
   },
   {
@@ -669,7 +669,7 @@ export default function Sidebar({ currentForm }) {
                       onClick={e => {
                         if (frozen) {
                           e.preventDefault();
-                          alert('Form M is frozen. No site is filling Blender Data & Summary.');
+                          alert('Form M is frozen. No site is filling Blender Data.');
                           return;
                         }
                         if (missingScreening) {

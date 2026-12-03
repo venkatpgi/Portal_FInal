@@ -183,6 +183,7 @@ OVERRIDES = {
     "H.pn": "Parenteral nutrition",
     "H.pn_days": "Parenteral nutrition (days)",
     "H.fm_days": "Formula milk (days)",
+    "H.bm_days": "Breast milk (days)",
     "H.age_full_feeds": "Age at full feeds",
     "H.age_first_feed": "Age at first feed",
     "H.back_referred_hospital": "Back-referred to hospital",

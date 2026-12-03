@@ -36,6 +36,45 @@ export function mmlRowInHelperWindow(row, helperYmd, sheetRecordDate, ctx = {}) 
   return entryInDmsWindow(anchor, row, sheet, dobYmd, tobHm);
 }
 
+/**
+ * The helper-day sheet is read first. A later copy of the same reading
+ * (left on the next calendar record) is dropped, so a corrected hour cannot
+ * be summed twice or keep an old MAP, gas, feed, drug, or Yes.
+ * `seen` is filled with the ids that were kept.
+ */
+export function mmlPayloadKeepingFirstEntryId(payload, seen) {
+  if (!payload || !seen) return payload;
+  let entries = payload.entries_json;
+  if (typeof entries === "string") {
+    try { entries = JSON.parse(entries); } catch (_) { return payload; }
+  }
+  if (!entries || typeof entries !== "object" || Array.isArray(entries)) return payload;
+  let changed = false;
+  const next = {};
+  Object.entries(entries).forEach(([block, rows]) => {
+    if (!Array.isArray(rows)) {
+      next[block] = rows;
+      return;
+    }
+    const kept = [];
+    rows.forEach((row) => {
+      const id = row?.id != null ? String(row.id).trim() : "";
+      if (id) {
+        if (seen.has(id)) {
+          changed = true;
+          return;
+        }
+        seen.add(id);
+      }
+      kept.push(row);
+    });
+    if (kept.length !== rows.length) changed = true;
+    next[block] = kept;
+  });
+  if (!changed) return payload;
+  return { ...payload, entries_json: next };
+}
+
 /** Calendar dates whose DMS rows may contribute to this helper day. */
 export function mmlSheetDatesForHelperDay(helperYmd) {
   const anchor = normalizeYmd(helperYmd);

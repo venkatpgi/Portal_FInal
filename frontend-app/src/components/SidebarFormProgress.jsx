@@ -17,7 +17,7 @@ const FORMS = [
   { key: "fio2_auc", label: "Form J – Oxygen Related Outcomes" },
   { key: "form_j", label: "Form K – External Hospital Outcomes" },
   { key: "form_k", label: "Form L – MRI Brain Assessment" },
-  { key: "form_l", label: "Form M – Blender Data & Summary" },
+  { key: "form_l", label: "Form M – Blender Data" },
 
   /* Helper forms */
   { key: "minimal_monitoring", label: "Helper 1 — Daily Monitoring Sheet (DMS)" },

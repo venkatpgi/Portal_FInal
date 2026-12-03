@@ -7,7 +7,12 @@ import {
   formatTimeAmPm,
 } from "./datetime";
 import { isDateTimeBeforeBirth } from "./clinicalDateBounds";
-import { addDaysYmd, entryInDmsWindow } from "./dmsDayWindow";
+import {
+  addDaysYmd,
+  alignEntryDateToSheet,
+  dmsCalendarDateForStamp,
+  entryInDmsWindow,
+} from "./dmsDayWindow";
 
 function hmFromTime(value) {
   const t = String(value || "").trim();
@@ -34,13 +39,6 @@ function hasClinicalData(entry) {
   });
 }
 
-function stampTimeTooEarly(stampDate, timeHm, dobYmd, tobHm) {
-  const hm = hmFromTime(timeHm);
-  if (!hm) return false;
-  const minHm = mmlMinAllowedTimeForSheetDate(stampDate, dobYmd, tobHm);
-  return hm < minHm;
-}
-
 /** Nurse-facing copy for manual stamp time (form + history table). */
 export function mmlStampTimeErrorMessage(
   timeHm,
@@ -50,6 +48,31 @@ export function mmlStampTimeErrorMessage(
   const hm = hmFromTime(timeHm);
   if (!hm || !stampDate) return "";
   const anchor = sheetAnchor || stampDate;
+  // Every DMS section: a clock time on this sheet is the sheet's own day
+  // (after midnight, the next morning). A leftover "today" stamp must not
+  // mark 3:29 PM as outside the 8:00 AM–7:00 AM window.
+  if (sheetAnchor) {
+    const nextMorning = addDaysYmd(sheetAnchor, 1);
+    const storedOnSheet = stampDate === sheetAnchor || stampDate === nextMorning;
+    const storedBeforeBirth = storedOnSheet && birth && isDateTimeBeforeBirth(stampDate, hm, birth);
+    if (!storedBeforeBirth) {
+      const shown = dmsCalendarDateForStamp(sheetAnchor, hm) || stampDate;
+      const shownIn = entryInDmsWindow(
+        sheetAnchor,
+        { date: shown, time: hm },
+        shown,
+        dobYmd,
+        tobHm,
+      );
+      if (
+        shownIn
+        && !(birth && isDateTimeBeforeBirth(shown, hm, birth))
+        && !isDateTimeInFuture(shown, hm, now)
+      ) {
+        return "";
+      }
+    }
+  }
   const nextYmd = addDaysYmd(anchor, 1);
   const onNextMorning = nextYmd && stampDate === nextYmd;
   const minHm = onNextMorning
@@ -112,20 +135,32 @@ export function buildMmlStampTimeWarnings(entries, {
 
       if (blockKey === "resp_a") {
         const { from, to } = parseTimeRange(e.time_range || "");
-        if (from && isDateTimeInFuture(stampDate, from, now)) {
-          next[`${blockKey}.${i}.time_range`] = "Time cannot be in the future";
-        } else if (to && isDateTimeInFuture(stampDate, to, now)) {
-          next[`${blockKey}.${i}.time_range`] = "Time cannot be in the future";
-        } else if (birth && from && isDateTimeBeforeBirth(stampDate, from, birth)) {
-          next[`${blockKey}.${i}.time_range`] = "Time cannot be before birth";
-        } else if (from && stampTimeTooEarly(stampDate, from, dobYmd, tobHm)) {
-          next[`${blockKey}.${i}.time_range`] = "Time cannot be before birth";
-        }
+        const msg = [from, to]
+          .map(part => (part
+            ? mmlStampTimeErrorMessage(part, stampDate, {
+              birth, dobYmd, tobHm, now, sheetAnchor: sheetDate,
+            })
+            : ""))
+          .find(Boolean);
+        if (msg) next[`${blockKey}.${i}.time_range`] = msg;
         return;
       }
 
       if (e.time) {
-        const msg = mmlStampTimeErrorMessage(e.time, stampDate, {
+        // Date box shows this sheet's day for the clock time. A new row is
+        // still stamped "today", which looks outside the window. Judge the
+        // time against the sheet day when that clock time belongs there.
+        // A time before birth keeps the stored date, so that warning stays.
+        const aligned = sheetDate
+          ? alignEntryDateToSheet(
+            { date: stampDate, time: e.time },
+            sheetDate,
+            dobYmd,
+            tobHm,
+          )
+          : null;
+        const checkDate = aligned?.date || stampDate;
+        const msg = mmlStampTimeErrorMessage(e.time, checkDate, {
           birth, dobYmd, tobHm, now, sheetAnchor: sheetDate,
         });
         if (msg) next[`${blockKey}.${i}.time`] = msg;

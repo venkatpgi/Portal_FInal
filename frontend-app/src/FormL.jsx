@@ -279,7 +279,7 @@ export default function FormL() {
   }, [siteName, patientData?.site_name, patientData?.site]);
 
   const saveForm = async () => {
-    setSaveMessage("Form M is frozen. No site is filling Blender Data & Summary.");
+    setSaveMessage("Form M is frozen. No site is filling Blender Data.");
     return false;
   };
 
@@ -289,16 +289,13 @@ export default function FormL() {
       onSubmit={(e) => e.preventDefault()}
     >
       <div className="form-message form-message--error" role="status" style={{ marginBottom: 16 }}>
-        Form M is frozen. No site is filling Blender Data & Summary, so this page cannot be saved.
+        Form M is frozen. No site is filling Blender Data, so this page cannot be saved.
       </div>
       <fieldset disabled style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
       <div className="form-header-action-row">
         <div className="form-header-title-area">
           <div className="form-breadcrumb"><Home size={12} /> FORM M</div>
-          <h2 className="form-main-title">Blender Data and Study Summary</h2>
-          <p className="form-main-subtitle">
-            Trial blender FiO₂ data and final composite outcome summary
-          </p>
+          <h2 className="form-main-title">Blender Data</h2>
         </div>
         <div className="form-header-meta-area">
           <div className="screening-id-badge">

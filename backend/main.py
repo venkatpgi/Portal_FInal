@@ -2859,6 +2859,33 @@ def get_neonatal_morbidities(
 
 
 @app.get("/neonatal-morbidities/vascular-access-prefill/{enrollment_id}")
+def _evidence_yes(logs, helper, checks):
+    """First helper day that makes a Form H answer Yes.
+
+    checks is a list of (field, predicate). Used by the live Form H note
+    so a nurse can see which helper and which day disagree with her answer.
+    """
+    out = {}
+    for field, pred in checks:
+        days = []
+        for row in logs or []:
+            day = getattr(row, "nicu_day", None)
+            try:
+                hit = bool(pred(row))
+            except Exception:
+                hit = False
+            if hit and day is not None:
+                try:
+                    n = int(day)
+                except (TypeError, ValueError):
+                    continue
+                if n >= 1:
+                    days.append(n)
+        if days:
+            out[field] = {"helper": helper, "day": min(days), "value": "Yes"}
+    return out
+
+
 def get_vascular_access_prefill(
     enrollment_id: str,
     db: Session = Depends(get_db),
@@ -2905,6 +2932,14 @@ def get_vascular_access_prefill(
         # clinician's judgment, so this is surfaced as an advisory note in
         # the UI rather than auto-checking a specific complication type.
         "line_complication_any": any_day("line_complication"),
+        "evidence": _evidence_yes(logs, "Helper 4", [
+            ("picc", lambda l: l.picc_in_situ is True),
+            ("uvc", lambda l: l.uvc_in_situ is True),
+            ("uac", lambda l: l.uac_in_situ is True),
+            ("peripheral_venous", lambda l: l.peripheral_iv is True),
+            ("peripheral_arterial", lambda l: l.peripheral_arterial is True),
+            ("extravasation", lambda l: l.extravasation_injury is True),
+        ]),
     }
 
 
@@ -3003,11 +3038,14 @@ def get_metabolic_prefill(
         flat column, the same row_had_entries pattern used everywhere
         else Minimal Monitoring is aggregated."""
         values = []
-        for row in mml_logs:
+        seen_entries = set()
+        for row in _mml_rows_earliest_first(mml_logs):
             entries = _mml_load_entries(row.entries_json).get(block_key)
             row_had_entries = False
             if isinstance(entries, list) and entries:
                 for entry in entries:
+                    if not _mml_keep_first_entry(entry, seen_entries):
+                        continue
                     raw = (entry or {}).get(entry_key)
                     if raw is None or raw == "":
                         continue
@@ -3070,6 +3108,12 @@ def get_metabolic_prefill(
         "alp_peak": max(alp_values) if alp_values else None,
         "lowest_calcium": min(calcium_lab_values) if calcium_lab_values else None,
         "lowest_phosphorus": min(phosphorus_values) if phosphorus_values else None,
+        "evidence": _evidence_yes(logs, "Helper 4", [
+            ("hypoglycemia_rx", lambda l: l.hypoglycemia_rx is True),
+            ("hyperglycemia_rx", lambda l: l.insulin is True),
+            ("metabolic_acidosis", lambda l: l.metabolic_acidosis is True),
+            ("osteopenia", lambda l: l.osteopenia_suspected is True),
+        ]),
     }
 
 
@@ -3149,6 +3193,9 @@ def get_renal_prefill(
         "has_data": True,
         "log_days_count": len(logs),
         "aki": "Yes" if any_day("aki_suspected") else "No",
+        "evidence": _evidence_yes(logs, "Helper 4", [
+            ("aki", lambda l: l.aki_suspected is True),
+        ]),
         "aki_date": aki_date,
         "aki_stage1": stage_match(1),
         "aki_stage2": stage_match(2),
@@ -3174,6 +3221,24 @@ def _mml_parse_leading_number(raw):
         return None
     m = re.match(r"^\s*(\d+(?:\.\d+)?)", str(raw))
     return float(m.group(1)) if m else None
+
+
+def _mml_rows_earliest_first(rows):
+    """Sheet date before the next calendar day, so a corrected reading wins
+    over the leftover copy of the same id."""
+    return sorted(rows or [], key=lambda r: str(getattr(r, "record_date", "") or ""))
+
+
+def _mml_keep_first_entry(entry, seen):
+    if not isinstance(entry, dict):
+        return True
+    eid = str(entry.get("id") or "").strip()
+    if not eid:
+        return True
+    if eid in seen:
+        return False
+    seen.add(eid)
+    return True
 
 
 def _mml_load_entries(entries_json):
@@ -3232,11 +3297,14 @@ def _sum_minimal_monitoring_transfusions(db, enrollment_id):
         .filter(MinimalMonitoringDayLog.enrollment_id == enrollment_id)
         .all()
     )
-    for row in rows:
+    seen_entries = set()
+    for row in _mml_rows_earliest_first(rows):
         if not row.entries_json:
             continue
         for entry in _mml_heme_a_entries(row.entries_json):
             if not isinstance(entry, dict):
+                continue
+            if not _mml_keep_first_entry(entry, seen_entries):
                 continue
             count = _mml_parse_leading_number(entry.get("transfusion_count"))
             if count is None:
@@ -3266,11 +3334,14 @@ def _sum_prbc_volume_mlkg(rows):
     """
     total = 0.0
     found = False
-    for row in rows:
+    seen_entries = set()
+    for row in _mml_rows_earliest_first(rows):
         entries = _mml_heme_a_entries(getattr(row, "entries_json", None))
         row_found = False
         for entry in entries:
             if not isinstance(entry, dict):
+                continue
+            if not _mml_keep_first_entry(entry, seen_entries):
                 continue
             products = _mml_product_list(entry.get("transfusion_products"))
             if products and "PRBC" not in products:
@@ -3494,6 +3565,14 @@ def get_heme_prefill(
         "platelet_number": platelet_number,
         "ffp_cryo": "Yes" if any_day("ffp_cryo") else "No",
         "ffp_number": ffp_number,
+        "evidence": _evidence_yes(logs, "Helper 3", [
+            ("jaundice_intervention", lambda l: l.jaundice is True),
+            ("phototherapy", lambda l: l.phototherapy is True),
+            ("dvet", lambda l: l.exchange_transfusion is True),
+            ("prbc", lambda l: l.prbc_transfusion is True),
+            ("platelets", lambda l: l.platelet_transfusion is True),
+            ("ffp_cryo", lambda l: l.ffp_cryo is True),
+        ]),
     }
 
 
@@ -3570,7 +3649,54 @@ def get_neuro_prefill(
         "ventriculomegaly_present": "Yes" if any_day("ventriculomegaly") else "No",
         "seizures": "Yes" if any_day("clinical_seizures") else "No",
         "seizure_date": seizure_date,
+        "evidence": _evidence_yes(logs, "Helper 2", [
+            ("ventriculomegaly_present", lambda l: l.ventriculomegaly is True),
+            ("seizures", lambda l: l.clinical_seizures is True),
+        ]),
     }
+
+
+def _max_direct_bilirubin_from_mml(logs):
+    """Highest 5.4.B direct bilirubin across DMS days, or None."""
+    def to_float(v):
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return None
+
+    def parse_entries_json(row):
+        if not row.entries_json:
+            return None
+        try:
+            parsed = (
+                json.loads(row.entries_json)
+                if isinstance(row.entries_json, str)
+                else row.entries_json
+            )
+            return parsed if isinstance(parsed, dict) else None
+        except (TypeError, ValueError):
+            return None
+
+    def block_entries(parsed, key):
+        if parsed is None:
+            return None
+        entries = parsed.get(key) or []
+        if not isinstance(entries, list) or not entries:
+            return None
+        return entries
+
+    max_bili = None
+    for row in logs or []:
+        parsed = parse_entries_json(row)
+        gi_b = block_entries(parsed, "gi_b")
+        if gi_b is None:
+            gi_b = [{"direct_bilirubin": row.direct_bilirubin}]
+        for entry in gi_b:
+            entry = entry or {}
+            val = to_float(entry.get("direct_bilirubin"))
+            if val is not None and (max_bili is None or val > max_bili):
+                max_bili = val
+    return max_bili
 
 
 @app.get("/neonatal-morbidities/gi-prefill/{enrollment_id}")
@@ -3582,8 +3708,9 @@ def get_gi_prefill(
     """Aggregates the Infect/GI/Hema helper daily logs into Form H's
     Gastrointestinal section (H3, CRF #68-94).
 
-    - feed_intolerance / pn / probiotic / cholestasis: direct any-day
-      booleans from the day log's identically-scoped fields.
+    - feed_intolerance / pn / probiotic: direct any-day booleans from the
+      day log. cholestasis is Yes when any helper day says Yes, or when
+      DMS 5.4.B has a direct bilirubin (so Form H can show that maximum).
     - nec: any-day `nec_suspected` — same "suspected flag drives the
       top-level Yes/No, clinician reviews/can uncheck" convention already
       used for Renal's AKI (`aki_suspected`).
@@ -3604,8 +3731,8 @@ def get_gi_prefill(
       what was done about it).
     - age_first_feed: earliest day `enteral_feeds_received` was true,
       same earliest-day-minus-1 pattern as nec_age_days.
-    - pdhm_days / ebm_days / fm_days: day log's `feed_type` is a
-      comma-separated string per day (e.g. "PDHM,EBM") — same format as
+    - pdhm_days / ebm_days / bm_days / fm_days: day log's `feed_type` is a
+      comma-separated string per day (e.g. "PDHM,EBM,BM") — same format as
       `support_modes` elsewhere in this file — so each is a day-count of
       how many rows list that feed type, not a simple any-day boolean.
     - pn_days: day-count of `parenteral_nutrition` being true, same
@@ -3668,6 +3795,7 @@ def get_gi_prefill(
     merged_feed = dms_gi_feed.merge_feed_ml_kg_by_nicu_day(
         day1, birth_g, logs, mml_logs,
     )
+    max_bili = _max_direct_bilirubin_from_mml(mml_logs)
     age_full_feeds_val = dms_gi_feed.age_at_full_feeds_ml_kg(merged_feed)
     age_shift = _sheet_age_shift(db, enrollment_id)   # Helper day -> age (PI 2026-11-30)
     if age_full_feeds_val is not None:
@@ -3703,11 +3831,25 @@ def get_gi_prefill(
         "age_full_feeds": age_full_feeds_val,
         "pdhm_days": (count_days_with_feed_type("PDHM") or None) if logs else None,
         "ebm_days": (count_days_with_feed_type("EBM") or None) if logs else None,
+        "bm_days": (count_days_with_feed_type("BM") or None) if logs else None,
         "fm_days": (count_days_with_feed_type("FM") or None) if logs else None,
         "pn": _yn_or_none("parenteral_nutrition"),
         "pn_days": (count_days("parenteral_nutrition") or None) if logs else None,
         "probiotic": _yn_or_none("probiotic"),
-        "cholestasis": _yn_or_none("cholestasis"),
+        "cholestasis": (
+            "Yes" if any_day("cholestasis") or max_bili is not None
+            else _yn_or_none("cholestasis")
+        ),
+        "evidence": _evidence_yes(logs, "Helper 3", [
+            ("feed_intolerance", lambda l: l.feed_intolerance is True),
+            ("nec", lambda l: l.nec_suspected is True),
+            ("pn", lambda l: l.parenteral_nutrition is True),
+            ("probiotic", lambda l: l.probiotic is True),
+            ("cholestasis", lambda l: l.cholestasis is True),
+        ]) | (
+            {} if any_day("cholestasis") or max_bili is None
+            else {"cholestasis": {"helper": "Helper 1", "day": None, "value": "Yes"}}
+        ),
     }
 
 
@@ -3838,6 +3980,12 @@ def get_rop_thermoreg_prefill(
         **day_log_rop,
         **form_g,
         "sources": sources,
+        "evidence": _evidence_yes(logs, "Helper 4", [
+            ("rop_screened", lambda l: l.rop_screened is True),
+            ("rop", lambda l: l.rop_detected is True),
+            ("hypothermia", lambda l: l.hypothermia is True),
+            ("hyperthermia", lambda l: l.hyperthermia is True),
+        ]),
     }
 
 
@@ -3991,7 +4139,8 @@ def get_cv_prefill(
         the row's own legacy flat `fluid_bolus_given` column."""
         total = 0.0
         any_found = False
-        for row in mml_logs:
+        seen_entries = set()
+        for row in _mml_rows_earliest_first(mml_logs):
             row_had_entries = False
             if row.entries_json:
                 try:
@@ -4001,6 +4150,8 @@ def get_cv_prefill(
                         else row.entries_json
                     )
                     for entry in (parsed or {}).get("cv_b", []) or []:
+                        if not _mml_keep_first_entry(entry, seen_entries):
+                            continue
                         val = _parse_leading_number(entry.get("fluid_bolus_given"))
                         if val is None:
                             continue
@@ -4122,6 +4273,13 @@ def get_cv_prefill(
         "pda_pcm": ("PCM" in pda_agents) if cv_has_signal else None,
         "pda_cumulative_dose": mml_pda.get("cumulative_dose") if mml_pda_any else None,
         "pda_courses": mml_pda.get("courses") if mml_pda_any else None,
+        "evidence": _evidence_yes(logs, "Helper 2", [
+            ("hs_pda", lambda l: l.hs_pda is True),
+            ("shock", lambda l: l.shock is True),
+            ("fluid_bolus", lambda l: l.fluid_bolus_given is True),
+            ("inotropes", lambda l: l.vasoactive_support is True),
+            ("pda_medical_rx", lambda l: l.pda_medical_rx is True),
+        ]),
     }
 
 
@@ -4311,46 +4469,7 @@ def get_bilirubin_prefill(
     if not logs:
         return {"has_data": False, "max_direct_bilirubin": None}
 
-    def to_float(v):
-        try:
-            return float(v)
-        except (TypeError, ValueError):
-            return None
-
-    def parse_entries_json(row):
-        if not row.entries_json:
-            return None
-        try:
-            parsed = (
-                json.loads(row.entries_json)
-                if isinstance(row.entries_json, str)
-                else row.entries_json
-            )
-            return parsed if isinstance(parsed, dict) else None
-        except (TypeError, ValueError):
-            return None
-
-    def block_entries(parsed, key):
-        """Non-empty list from entries_json, or None to signal fallback."""
-        if parsed is None:
-            return None
-        entries = parsed.get(key) or []
-        if not isinstance(entries, list) or not entries:
-            return None
-        return entries
-
-    max_bili = None
-    for row in logs:
-        parsed = parse_entries_json(row)
-        gi_b = block_entries(parsed, "gi_b")
-        row_had_entries = gi_b is not None
-        if not row_had_entries:
-            gi_b = [{"direct_bilirubin": row.direct_bilirubin}]
-        for entry in gi_b:
-            entry = entry or {}
-            val = to_float(entry.get("direct_bilirubin"))
-            if val is not None and (max_bili is None or val > max_bili):
-                max_bili = val
+    max_bili = _max_direct_bilirubin_from_mml(logs)
 
     return {
         "has_data": True,
@@ -4799,6 +4918,21 @@ def get_resp_prefill(
         "caffeine_duration": count_days("caffeine") or None,
         **steroid_cum_prefill,
         **steroid_age_prefill,
+        "evidence": _evidence_yes(logs, "Helper 2", [
+            ("nasal_cannula", lambda l: "NC" in [t.strip() for t in (l.support_modes or "").split(",") if t.strip()]),
+            ("cpap", lambda l: "CPAP" in [t.strip() for t in (l.support_modes or "").split(",") if t.strip()]),
+            ("nippv", lambda l: "NIPPV" in [t.strip() for t in (l.support_modes or "").split(",") if t.strip()]),
+            ("hfnc", lambda l: "HFNC" in [t.strip() for t in (l.support_modes or "").split(",") if t.strip()]),
+            ("invasive_ventilation", lambda l: l.endotracheal_intubation is True),
+            ("postnatal_steroids", lambda l: l.postnatal_steroids is True),
+            ("pulmonary_hemorrhage", lambda l: l.pulm_hemorrhage is True),
+            ("pneumothorax", lambda l: l.pneumothorax is True),
+            ("chest_drain", lambda l: l.chest_drain is True),
+            ("pulmonary_hypertension", lambda l: l.pphn is True),
+            ("extubation_failure", lambda l: l.extub_failure is True),
+            ("apnea", lambda l: l.apnea is True),
+            ("caffeine_used", lambda l: l.caffeine is True),
+        ]),
     }
 
 
@@ -7787,24 +7921,21 @@ def _downstream_completion(db, enrollment_id, birth, nicu):
     }
     try:
         with db.no_autoflush:
-            h2_rows, h2_pct = scorer(RespCVNeuroDayLog, _compute_completion_pct, _overlay_resp_cv_from_mml)
+            _, h2_pct = scorer(RespCVNeuroDayLog, _compute_completion_pct, _overlay_resp_cv_from_mml)
             out["vs6_1_complete"] = fc.helper_log_complete(h2_pct, last)
             _, h4_pct = scorer(InfectGIHemaDayLog, _infect_completion_pct)
             out["infect_gi_hema_complete"] = fc.helper_log_complete(h4_pct, last)
             _, h5_pct = scorer(MetabRenalVascEyeDayLog, _metab_completion_pct, _overlay_helper5_from_mml)
             out["metab_renal_vasc_eye_complete"] = fc.helper_log_complete(h5_pct, last)
 
-            # FiO2 AUC: Helper 2's Supplemental O2 per day, as the FiO2 page sees it.
+            # FiO2 AUC: Helper 1 (DMS) supplemental oxygen per sheet day.
             # No discharge cut-off here, same as the FiO2 page (left as is, PI 2026-09-29).
             fio2_last = fc.helper_last_required_day(today, None, max_day=7)
-            supp_o2 = {}
-            for d, r in h2_rows.items():
-                if fio2_last and d <= fio2_last:
-                    if r.supp_o2 not in (True, False) and dob:
-                        cal = calendar_date_for_nicu_day_from_birth(dob, d, birth.time_of_birth if birth else None)
-                        if cal:
-                            _overlay_resp_cv_from_mml(db, enrollment_id, r, cal)
-                    supp_o2[d] = r.supp_o2  # True / False / None (unanswered)
+            supp_o2 = {
+                item["nicu_day"]: item["supp_o2"]
+                for item in _helper1_oxygen_days(db, enrollment_id)["days"]
+                if fio2_last and item["nicu_day"] <= fio2_last
+            }
             fio2 = one(FiO2AUC, FiO2AUC.created_at.desc())
             out["fio2_auc_complete"] = fc.fio2_auc_complete(fio2.fio2_logs if fio2 else [], supp_o2, fio2_last)
     finally:
@@ -8494,6 +8625,76 @@ def _mml_helper1_resp_autofill(db: Session, enrollment_id: str, calendar_ymd: st
         dob_ymd=dob_ymd,
         tob_hm=tob_hm,
     )
+
+
+def _helper1_oxygen_days(db: Session, enrollment_id: str) -> dict:
+    """Sheet days from Helper 1 (DMS) that have respiratory readings.
+
+    supp_o2 is True when any FiO₂ in that 08:00–08:00 window is above 21.
+    A sheet with readings at 21% or below is False (room air). Sheets with
+    no 5.2.A readings are omitted.
+    """
+    from datetime import date as date_type, timedelta
+    from sheet_day import first_sheet_date
+
+    owned_cache = not isinstance(getattr(db, "info", {}).get("portal_mml_cache"), dict)
+    if owned_cache:
+        rows = (
+            db.query(MinimalMonitoringDayLog)
+            .filter(MinimalMonitoringDayLog.enrollment_id == enrollment_id)
+            .all()
+        )
+        db.info["portal_mml_cache"] = {
+            str(r.record_date)[:10]: r for r in rows if r.record_date
+        }
+    cache = db.info.get("portal_mml_cache") or {}
+    dates = set(cache.keys())
+    for ymd in list(dates):
+        try:
+            dates.add((date_type.fromisoformat(ymd) - timedelta(days=1)).isoformat())
+        except ValueError:
+            continue
+
+    birth = (
+        db.query(BirthResuscitation)
+        .filter(BirthResuscitation.enrollment_id == enrollment_id)
+        .first()
+    )
+    dob = birth.date_of_birth if birth else None
+    first = first_sheet_date(dob, birth.time_of_birth if birth else None) if dob else None
+    dob_ymd, tob_hm = _mml_birth_window_ctx(db, enrollment_id)
+    out = []
+    try:
+        with db.no_autoflush:
+            for ymd in sorted(dates):
+                on_row, next_row, today_row = _mml_on_and_today(db, enrollment_id, ymd)
+                af = autofill_from_mml_rows(
+                    on_row,
+                    next_row,
+                    today_row,
+                    helper_calendar_date=ymd,
+                    dob_ymd=dob_ymd,
+                    tob_hm=tob_hm,
+                )
+                if not af.get("has_rows") and af.get("supp_o2") is not True:
+                    continue
+                if first is None:
+                    continue
+                try:
+                    nicu = (date_type.fromisoformat(ymd) - first).days + 1
+                except ValueError:
+                    continue
+                if nicu < 1:
+                    continue
+                out.append({
+                    "nicu_day": nicu,
+                    "date": ymd,
+                    "supp_o2": af.get("supp_o2") is True,
+                })
+    finally:
+        if owned_cache:
+            db.info.pop("portal_mml_cache", None)
+    return {"days": out, "needs_birth": first is None}
 
 
 def _mml_helper1_list_field_autofill(
@@ -9691,6 +9892,20 @@ def get_minimal_monitoring_latest_weight_kg(
     return {"weight_kg": best_value, "date": best_key[0] if best_key else None}
 
 
+@app.get("/minimal-monitoring/{enrollment_id}/helper1-oxygen-days")
+def get_minimal_monitoring_helper1_oxygen_days(
+    enrollment_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Form J day list: Helper 1 (DMS) sheets with respiratory readings.
+
+    supp_o2 is true when FiO₂ in that sheet window is above 21%.
+    """
+    require_enrollment_access(enrollment_id, db, current_user)
+    return _helper1_oxygen_days(db, enrollment_id)
+
+
 @app.get("/minimal-monitoring/{enrollment_id}/sheet-dates")
 def get_minimal_monitoring_sheet_dates(
     enrollment_id: str,
@@ -10104,7 +10319,7 @@ def submit_form_k(
 # FORM L  -  Blender Data & Study Summary Endpoints
 # ============================================================================
 
-_FORM_M_FROZEN = "Form M is frozen. Blender Data & Summary is not filled by any site."
+_FORM_M_FROZEN = "Form M is frozen. Blender Data is not filled by any site."
 
 
 def _reject_frozen_form_m():
