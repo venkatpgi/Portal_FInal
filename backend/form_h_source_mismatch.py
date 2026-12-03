@@ -217,6 +217,26 @@ def _prefill_calls():
     ]
 
 
+def _read_only_session():
+    """A separate session whose transactions are READ ONLY in Postgres.
+
+    The prefill endpoints overlay DMS values onto Helper day-log rows in
+    memory (read-time overlay, docs ch03). Run inside the data-check session,
+    which commits, those overlays were written into Helper 2 (2026-12-03,
+    training: 43 rows changed by "system"). Here they can never be saved:
+    every change is rolled back and Postgres refuses any write."""
+    from sqlalchemy import event, text
+    from db import SessionLocal
+
+    session = SessionLocal()
+
+    @event.listens_for(session, "after_begin")
+    def _read_only(sess, transaction, connection):  # noqa: ARG001
+        connection.execute(text("SET TRANSACTION READ ONLY"))
+
+    return session
+
+
 def findings(db, now, site_of):
     from data_checks import finding
     from models import NeonatalMorbidities
@@ -229,20 +249,26 @@ def findings(db, now, site_of):
         return []
     reader, calls = _prefill_calls()
     out = []
-    for eid, row in latest.items():
-        payloads = []
-        for fn, fields, fallback in calls:
-            try:
-                with db.begin_nested():
-                    data = fn(eid, db=db, current_user=reader)
-            except Exception:
-                logger.exception("Form H source check failed for %s", eid)
-                continue
-            if isinstance(data, dict):
-                payloads.append((data, fields, fallback))
-        for item in compare(eid, row, payloads):
-            out.append(finding(
-                site_of.get(eid), "enrollment", item["record_key"],
-                item["title"], item["detail"], item["facts"], now,
-            ))
+    scratch = _read_only_session()
+    try:
+        for eid, row in latest.items():
+            payloads = []
+            for fn, fields, fallback in calls:
+                try:
+                    data = fn(eid, db=scratch, current_user=reader)
+                except Exception:
+                    logger.exception("Form H source check failed for %s", eid)
+                    continue
+                finally:
+                    scratch.rollback()   # drop the in-memory overlay
+                if isinstance(data, dict):
+                    payloads.append((data, fields, fallback))
+            for item in compare(eid, row, payloads):
+                out.append(finding(
+                    site_of.get(eid), "enrollment", item["record_key"],
+                    item["title"], item["detail"], item["facts"], now,
+                ))
+    finally:
+        scratch.rollback()
+        scratch.close()
     return out
