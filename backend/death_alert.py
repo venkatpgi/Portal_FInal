@@ -24,7 +24,7 @@ import os
 from datetime import date, datetime, timedelta
 from html import escape
 
-from sae_rules import event_title, is_fatal, on_list
+from sae_rules import event_title, is_fatal, on_list, report_events
 from stay_end import stay_end
 
 logger = logging.getLogger(__name__)
@@ -89,7 +89,9 @@ def status(db, enrollment_id: str) -> dict:
                                          SAEReport.withdrawn_at.is_(None)).all()
     listing = db.query(SAEList).filter(SAEList.enrollment_id == enrollment_id).first()
     fatal = [r for r in reports if (r.diagnosis or "").strip() and is_fatal(r)]
-    term = event_title(fatal[-1].diagnosis, True) if fatal else "Death"
+    # the SAE that led to the death (a report may list several SAEs, PI 2026-12-04)
+    led = [e for e in report_events(fatal[-1]) if e.get("led_to_death")] if fatal else []
+    term = event_title((led[0] if led else {}).get("term") or fatal[-1].diagnosis, True) if fatal else "Death"
     due = report_due(when, at)
     return {"died": True, "date": when.isoformat() if when else None, "time": at,
             "due": due.isoformat(timespec="minutes") if due else None,

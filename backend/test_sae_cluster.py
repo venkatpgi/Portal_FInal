@@ -1,0 +1,114 @@
+"""Several SAEs in one Form Y report, and "ongoing at death" (PI 2026-12-04)."""
+from datetime import date
+from types import SimpleNamespace as NS
+
+from safety_dates import ae_problems, form_y_problems, sae_list_problems
+from sae_rules import (AT_DEATH, ONGOING, apply_rules, list_rows, mark_14_day, report_events, report_title,
+                       unreported_sae)
+
+LIM = {"dob": date(2026, 11, 20), "end": date(2026, 12, 3), "died": True, "today": date(2026, 12, 4)}
+
+
+def cluster(**kw):
+    ev = [
+        {"row_id": "a", "term": "NEC", "definition_no": "35 (C154922 | 10052818)",
+         "onset_datetime": "2026-12-01T10:00", "ongoing": ONGOING, "grade": "4"},
+        {"row_id": "b", "term": "Culture-positive sepsis", "onset_datetime": "2026-12-02T06:00",
+         "end_datetime": "2026-12-03T09:00", "grade": "3"},
+        {"row_id": "c", "term": "Shock", "onset_datetime": "2026-12-03T02:00", "grade": "5", "led_to_death": True},
+    ]
+    return {"report_type": "Initial", "report_date": "2026-12-03", "seriousness": ["Death"], "outcome": "Fatal",
+            "date_of_death": "2026-12-03", "events": ev, **kw}
+
+
+def test_cluster_fills_the_single_fields():
+    p = cluster()
+    assert apply_rules(p) is None
+    assert p["diagnosis"] == "NEC; Culture-positive sepsis; Shock"
+    assert p["onset_datetime"] == "2026-12-01T10:00" and p["end_datetime"] is None and p["ongoing"] is True
+    assert p["severity"] == "Grade 5 — Death" and p["death_from_event"] is True
+    shock = p["events"][2]
+    assert shock["ongoing"] == AT_DEATH and shock["end_datetime"] is None and shock["outcome"] == "Fatal"
+    assert report_title(NS(**p)) == "NEC; Culture-positive sepsis; Shock, Death"
+
+
+def test_fatal_report_needs_the_sae_that_led_to_death():
+    p = cluster()
+    p["events"][2]["led_to_death"] = False
+    assert 'tick "Led to death"' in apply_rules(p)
+    q = cluster(seriousness=[], outcome="Resolving")
+    assert "not marked Death / Fatal" in apply_rules(q)
+
+
+def test_sae_that_led_to_death_takes_no_end_date():
+    p = cluster()
+    p["events"][2]["end_datetime"] = "2026-12-03T17:00"
+    assert "led to the death: leave its end date empty" in apply_rules(p)
+    q = cluster()
+    q["events"][0]["end_datetime"] = "2026-12-02T10:00"
+    assert "ticked ongoing: remove its end date" in apply_rules(q)
+
+
+def test_final_needs_causality_for_every_sae_and_allows_ongoing():
+    p = cluster(report_type="Final")
+    for e in p["events"]:
+        e.update(causality="Unlikely (Doubtfully related)", sponsor_causality="Unrelated")
+    p["events"][1]["sponsor_causality"] = None
+    assert "SAE 2 (Culture-positive sepsis)" in apply_rules(p)
+    p["events"][1]["sponsor_causality"] = "Related"
+    p["events"][0]["causality"] = "Possible (May be related)"
+    assert apply_rules(p) is None                          # NEC still ongoing: allowed on a Final
+    assert p["causality"] == "Possible (May be related)" and p["sponsor_causality"] == "Related"
+
+
+def test_initial_report_keeps_causality_out():
+    p = cluster()
+    p["events"][0]["causality"] = "Definite (Clearly related)"
+    assert apply_rules(p) is None and p["events"][0]["causality"] is None and p["causality"] is None
+
+
+def test_one_list_row_per_sae_death_first():
+    p = cluster()
+    apply_rules(p)
+    rows = list_rows(NS(id=7, **p))
+    assert [r["sae"] for r in rows] == ["Shock, Death", "NEC", "Culture-positive sepsis"]
+    assert rows[0]["ongoing"] == "Ongoing at death" and rows[0]["end_date"] is None and rows[0]["report_id"] == 7
+    assert rows[1]["definition_no"] == "35 (C154922 | 10052818)" and rows[1]["ongoing"] == "Ongoing"
+    assert rows[2]["end_date"] == "2026-12-03"
+
+
+def test_follow_up_marks_every_sae_and_old_reports_read_as_one():
+    p = cluster(report_type="Follow-up", report_date="2026-12-10")
+    apply_rules(p)
+    rows = [{"sae": "Shock, Death"}, {"sae": "NEC"}, {"sae": "Culture-positive sepsis"}, {"sae": "Anemia"}]
+    done = mark_14_day(rows, NS(**p))
+    assert [bool(r.get("notify_10d")) for r in done] == [True, True, True, False]
+    old = NS(diagnosis="Shock", seriousness=["Death"], outcome="Fatal", death_from_event=True, linked_ae=None,
+             onset_datetime="2026-11-30T10:00", end_datetime="2026-12-01T10:00", ongoing=False,
+             severity="Grade 5 — Death", causality=None, sponsor_causality=None, events=None)
+    ev = report_events(old)
+    assert len(ev) == 1 and ev[0]["ongoing"] == AT_DEATH and ev[0]["end_datetime"] is None
+
+
+def test_every_sae_of_a_report_counts_as_reported():
+    p = cluster()
+    apply_rules(p)
+    ae = [{"description": "Culture-positive sepsis", "converted_to_sae": "Yes"},
+          {"description": "NEC", "converted_to_sae": "Yes"}]
+    assert unreported_sae(ae, [NS(**p)]) == []
+
+
+def test_each_sae_dates_checked():
+    p = cluster()
+    apply_rules(p)
+    p["events"][1]["onset_datetime"] = "2026-11-18T10:00"      # before birth
+    out = form_y_problems(p, None, LIM)
+    assert any(m.startswith("Form Y SAE 2 (Culture-positive sepsis): Onset date") for m in out)
+
+
+def test_ae_and_sae_list_ongoing_rules():
+    assert ae_problems([{"start_date": "2026-11-25", "end_date": "2026-12-01", "grade": "5"}], [], LIM) == [
+        "Adverse event row 1: grade 5 (death): leave the end date empty, the event is ongoing at death."]
+    assert ae_problems([{"start_date": "2026-11-25", "end_date": "2026-12-01", "ongoing": "Ongoing"}], [], LIM)
+    assert ae_problems([{"start_date": "2026-11-25", "grade": "5", "ongoing": "Ongoing at death"}], [], LIM) == []
+    assert sae_list_problems([{"start_date": "2026-11-25", "end_date": "2026-12-01", "ongoing": "Ongoing"}], [], LIM)
