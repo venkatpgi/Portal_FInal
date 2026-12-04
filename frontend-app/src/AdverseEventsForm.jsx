@@ -800,7 +800,7 @@ export default function AdverseEventsForm() {
                           placeholder="Name of the AE (INC scale)"
                           title={`Event #${idx + 1} — Name`}
                         />
-                        {row.scan_note && <div className="ae-grade-mismatch">{row.scan_note}</div>}
+                        {row.scan_note && <div className="ae-scan-note">{row.scan_note}</div>}
                       </td>
                       <td style={{ minWidth: 90 }}>
                         <input

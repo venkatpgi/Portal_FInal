@@ -518,6 +518,9 @@
   color: #1d4ed8; font-weight: 700; font-size: 11.5px; cursor: pointer; text-decoration: underline;
 }
 .ae-grade-mismatch { margin-top: 4px; font-size: 11.5px; color: #b45309; font-weight: 600; white-space: nowrap; }
+/* Scan note under the AE name: long, so it wraps inside the column (PI 2026-12-04) */
+.ae-scan-note { margin-top: 4px; font-size: 11.5px; line-height: 1.35; color: #b45309; font-weight: 600;
+  white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
 
 /* Suggested AEs not yet in the table (components/AeSuggestions.jsx) */
 .ae-sugg { margin-top: 12px; border: 1px solid #fde68a; background: #fffbeb; border-radius: 8px; padding: 10px 12px; }
