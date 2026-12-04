@@ -485,3 +485,6 @@ p.fy-hint { margin-bottom: 10px; }
 .fy-withdraw { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0 10px; }
 .fy-withdraw .fy-input { flex: 1 1 260px; max-width: 480px; }
 .fy-link { background: none; border: 0; color: #b91c1c; text-decoration: underline; cursor: pointer; font-size: 13px; margin-left: 6px; }
+
+/* Date rule note under a Form Y date (utils/safetyDates.js, PI 2026-12-04) */
+.fy-date-problem { margin-top: 4px; font-size: 11.5px; line-height: 1.35; color: #b45309; font-weight: 600; white-space: normal; }

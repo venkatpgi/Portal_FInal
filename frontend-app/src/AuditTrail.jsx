@@ -13,6 +13,8 @@ import {
   groupAuditRowsByIstDate,
   summarizeAuditChanges,
   tidyAuditRows,
+  criticalAuditChanges,
+  formatAuditValue,
 } from "./utils/auditDiff";
 import { siteShortCode } from "./utils/siteNames";
 import { formatAuditClock, formatAuditDateTime } from "./utils/datetime";
@@ -119,7 +121,20 @@ function DiffModal({ row, onClose }) {
 
 function changeSummary(row) {
   const { changes } = diffAuditValues(row.old_values, row.new_values);
-  return summarizeAuditChanges(changes, { action: row.action });
+  const summary = summarizeAuditChanges(changes, { action: row.action });
+  // A death / end-of-stay answer is shown in red on its own line (PI 2026-12-04)
+  const critical = criticalAuditChanges(changes);
+  if (!critical.length) return summary;
+  return (
+    <>
+      {critical.map((c) => (
+        <span key={c.key} className="audit-critical">
+          ⚠ {c.label}: {formatAuditValue(c.from)} → {formatAuditValue(c.to)}
+        </span>
+      ))}
+      {summary}
+    </>
+  );
 }
 
 const BABY_PAGE_SIZE = 200;

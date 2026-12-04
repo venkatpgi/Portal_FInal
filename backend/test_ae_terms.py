@@ -36,3 +36,20 @@ def test_new_or_later_episode_is_not_a_duplicate():
     running = [dict(TYPED[1], end_date="2026-11-01")]
     assert duplicate_of({"definition_no": "sepsis_culture_negative", "start_date": "2026-11-02"}, running) == 1
     assert duplicate_of({"definition_no": "nec", "start_date": "2026-10-18"}, []) is None
+
+
+def test_definition_number_is_scale_sno_and_code():
+    """PI 2026-12-04: AE form Definition number = S.No (code) from the INC scale."""
+    from ae_terms import SCALE, definition_text
+    from ae_reference import AE_DEFINITIONS
+    assert set(SCALE) == set(AE_DEFINITIONS)
+    assert definition_text("nec") == "35 (C154922 | 10052818)"
+    assert definition_text("hyponatremia") == "62"
+    assert definition_text("not_a_term") == ""
+
+
+def test_term_of_reads_sno_and_scale_codes():
+    from ae_terms import term_of
+    assert term_of({"definition_no": "62"}) == "hyponatremia"
+    assert term_of({"definition_no": "35 (C154922 | 10052818)"}) == "nec"
+    assert term_of({"definition_no": "C154952 | 10028932"}) == "seizure_clinical"

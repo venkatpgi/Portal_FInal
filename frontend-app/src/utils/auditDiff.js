@@ -670,6 +670,29 @@ export function sortAuditRowsNewestFirst(rows) {
   });
 }
 
+/**
+ * Answers that record a death or the end of a stay. The audit summary names
+ * them first and never folds them into "+N more" (PI 2026-12-04: a Helper 5
+ * "Survived the day: No" on 01-A-005 sent a death alert and sat in "+9 more").
+ */
+export const CRITICAL_AUDIT_KEYS = new Set([
+  "survived_the_day", "outcome", "discharge_date", "death_time", "date_of_death", "death_from_event",
+  "mortality_7_days", "mortality_28_days", "mortality_in_hospital", "mortality_after_discharge",
+  "death36", "death40", "death44",
+]);
+
+export function criticalAuditChanges(changes) {
+  return (changes || []).filter((c) => CRITICAL_AUDIT_KEYS.has(String(c?.key || "").split(".").pop()));
+}
+
+function orderedNames(changes, limit) {
+  const critical = criticalAuditChanges(changes);
+  const rest = changes.filter((c) => !critical.includes(c));
+  const names = [...critical, ...rest].map((c) => c.label);
+  const shown = Math.max(limit, critical.length);
+  return names.length <= shown ? names.join(", ") : `${names.slice(0, shown).join(", ")} +${names.length - shown} more`;
+}
+
 export function summarizeAuditChanges(changes, { action, limit = 3 } = {}) {
   const act = String(action || "").toUpperCase();
   if (act === "SOFT_DELETE") return "Record deleted";
@@ -681,15 +704,9 @@ export function summarizeAuditChanges(changes, { action, limit = 3 } = {}) {
     if (act === "SAVE") return "Saved — no answers changed";
     return "No answers changed";
   }
-  if (act === "SAVE") {
-    const names = changes.map((c) => c.label);
-    if (names.length <= limit) return names.join(", ");
-    return `${names.slice(0, limit).join(", ")} +${names.length - limit} more`;
-  }
+  if (act === "SAVE") return orderedNames(changes, limit);
   if (act === "INSERT") {
     return `Created · ${changes.length} field${changes.length === 1 ? "" : "s"} set`;
   }
-  const names = changes.map((c) => c.label);
-  if (names.length <= limit) return names.join(", ");
-  return `${names.slice(0, limit).join(", ")} +${names.length - limit} more`;
+  return orderedNames(changes, limit);
 }

@@ -392,3 +392,6 @@
   cursor: pointer;
 }
 .sl-modal-done:hover { background: #991b1b; }
+
+/* Date rule note under an SAE list date (utils/safetyDates.js, PI 2026-12-04) */
+.sl-date-problem { margin-top: 4px; font-size: 11.5px; line-height: 1.35; color: #b45309; font-weight: 600; white-space: normal; }

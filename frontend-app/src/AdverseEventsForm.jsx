@@ -14,6 +14,8 @@ import AeSuggestions from "./components/AeSuggestions";
 import { usePatient } from "./context/PatientContext";
 import { useFormProgress } from "./context/FormProgressContext";
 import { stripDigits } from "./utils/personName";
+import { dateProblem, dateBounds } from "./utils/safetyDates";
+import useDateLimits from "./utils/useDateLimits";
 import { sanitizeMaternalUid } from "./utils/maternalUid";
 import {
   Home,
@@ -149,16 +151,26 @@ function buildPayload(data, base = null) {
   };
 }
 
-// PI 2026-11-07: an event cannot end before it started (dates are YYYY-MM-DD).
-// "2-10-30" was saved when a year was typed short; flag it as not valid.
-const badAeDate = (v) => !!v && !/^20\d\d-\d\d-\d\d/.test(v);
-const aeDateProblem = (row) => {
-  if (badAeDate(row?.start_date) || badAeDate(row?.end_date)) return "Date not valid";
-  if (row?.start_date && row?.end_date && row.end_date < row.start_date) return "Before the start date";
-  return "";
+// AE dates (PI 2026-11-07, 2026-12-04; utils/safetyDates.js = server
+// safety_dates.py): a real date, not before birth, end not before start,
+// neither after the end of stay (death / discharge / back-referral / LAMA)
+// nor in the future; an end date needs a start date.
+const aeStartProblem = (row, lim) => dateProblem(row?.start_date, lim);
+const aeEndProblem = (row, lim) => {
+  if (row?.end_date && !row?.start_date) return "Start date missing";
+  return dateProblem(row?.end_date, lim, { kind: "end", start: row?.start_date });
 };
+const aeDateProblem = (row, lim) => aeStartProblem(row, lim) || aeEndProblem(row, lim);
+// Grade 5 = death: only for a baby whose death is recorded (Form H / Helper 5).
+const aeGradeProblem = (row, lim) =>
+  (String(row?.grade || "") === "5" && lim && !lim.died ? "Grade 5 = death; no death recorded" : "");
 
-function DateField({ value, onChange, disabled = false, className = "ae-input", minDate = "" }) {
+// A row with nothing in it (the empty first row YES adds): the scan fills it
+// instead of adding its rows after it (PI 2026-12-04).
+const rowIsEmpty = (e) => !["description", "definition_no", "start_date", "end_date",
+  "severity_desc", "grade", "converted_to_sae", "row_id"].some((k) => String(e?.[k] ?? "").trim());
+
+function DateField({ value, onChange, disabled = false, className = "ae-input", minDate = "", maxDate = "" }) {
   return (
     <div className="ae-date-wrap">
       <DatePicker
@@ -173,6 +185,7 @@ function DateField({ value, onChange, disabled = false, className = "ae-input", 
         className={className}
         disabled={disabled}
         minDate={minDate ? parseDateOnly(minDate) : null}
+        maxDate={maxDate ? parseDateOnly(maxDate) : null}
         portalId="root"
         popperPlacement="bottom-start"
         popperClassName="ae-datepicker-popper"
@@ -290,6 +303,8 @@ export default function AdverseEventsForm() {
   };
 
   const [formData, setFormData] = useState(() => BLANK());
+  // {dob, end, died, today}: limits for every date on this form
+  const lim = useDateLimits(formData.enrollment_id);
   const baseEventsRef = useRef(null);   // rows as last loaded / saved (null = not loaded yet)
   // SAE reports that are linked to one of these AEs (v1.1, PI 2026-09-30):
   // shown next to the event with an Apply for "Converted to SAE" = Yes.
@@ -372,6 +387,7 @@ export default function AdverseEventsForm() {
       // The Grade box follows the text while it is blank or was filled from
       // the text; a grade picked by hand is kept.
       if (field === "grade") events[index].grade_auto = false;
+      if (field === "grade" || field === "severity_desc") events[index].scan_note = "";
       if (field === "severity_desc" && (!row.grade || row.grade_auto)) {
         events[index].grade = gradeFromText(value);
         events[index].grade_auto = !!gradeFromText(value);
@@ -437,33 +453,37 @@ export default function AdverseEventsForm() {
         return;
       }
       setFormData((p) => {
-        const existing = p.events || [];
+        // Empty rows (the one YES adds) are filled, not skipped (PI 2026-12-04)
+        const existing = (p.events || []).filter((e) => !rowIsEmpty(e));
         const already = new Set(
           existing.map((e) => `${e.definition_no}|${e.start_date}`),
         );
+        // PI 2026-12-04: Definition number = scale S.No (code); start date
+        // from the source form; end date left for the nurse; severity text
+        // and grade only when the scan can grade the event.
         const toAdd = candidates
-          .filter((c) => !already.has(`${c.definition_no}|${c.start_date || ""}`))
+          .filter((c) => !already.has(`${c.definition_code || ""}|${c.start_date || ""}`))
           .map((c) => ({
             description: c.description || "",
-            definition_no: c.definition_no || "",
+            definition_no: c.definition_code || "",
             start_date: c.start_date || "",
-            end_date: c.end_date || "",
-            severity_desc: c.evidence
-              ? `${c.severity_desc}\n\nEvidence (auto-detected from daily logs): ${c.evidence}`
-              : c.severity_desc || "",
+            end_date: "",
+            severity_desc: c.grade
+              ? (c.evidence
+                ? `${c.severity_desc}\n\nEvidence (auto-detected from daily logs): ${c.evidence}`
+                : c.severity_desc || "")
+              : "",
             grade: c.grade || "",
             converted_to_sae: "",
+            // page only (not saved): why the grade boxes are empty
+            scan_note: c.grade ? "" : `Grade not set by the scan: choose it from the INC scale.${c.evidence ? ` Found: ${c.evidence}` : ""}`,
           }));
         if (!toAdd.length) {
           setScanMessage(`All detected candidates are already in the list below.${dupeNote}`);
           return p;
         }
         const startIdx = existing.length;
-        setJustAddedRows((s) => {
-          const next = new Set(s);
-          toAdd.forEach((_, i) => next.add(startIdx + i));
-          return next;
-        });
+        setJustAddedRows(() => new Set(toAdd.map((_, i) => startIdx + i)));
         setScanMessage(
           `Added ${toAdd.length} candidate event${toAdd.length > 1 ? "s" : ""} — review and edit before saving.${dupeNote}`,
         );
@@ -546,7 +566,13 @@ export default function AdverseEventsForm() {
       .then((res) => {
         setAeLoaded(true);
         // Backend returns null when no AE form has been saved yet
-        if (!res.data || !res.data.enrollment_id) { baseEventsRef.current = []; return; }
+        // Never saved: the question starts at NO (PI 2026-12-04); a saved
+        // form keeps its answer, even a blank one.
+        if (!res.data || !res.data.enrollment_id) {
+          baseEventsRef.current = [];
+          setFormData((p) => (p.has_adverse_event ? p : { ...p, has_adverse_event: "No" }));
+          return;
+        }
         baseEventsRef.current = res.data.events || [];
         const mapped = mapApiToForm(res.data);
         syncTick(mapped);
@@ -561,7 +587,11 @@ export default function AdverseEventsForm() {
       })
       .catch((err) => {
         // 404 = never saved (older servers); treat as empty form
-        if (err?.response?.status === 404) { setAeLoaded(true); return; }
+        if (err?.response?.status === 404) {
+          setAeLoaded(true);
+          setFormData((p) => (p.has_adverse_event ? p : { ...p, has_adverse_event: "No" }));
+          return;
+        }
         console.error("Failed to load AE form", err);
       });
   }, [routeId, patientData, location.state]);
@@ -584,9 +614,14 @@ export default function AdverseEventsForm() {
       return false;
     }
     const badDates = (formData.has_adverse_event === "Yes" ? formData.events || [] : [])
-      .map((r, i) => (aeDateProblem(r) ? `${i + 1} (${aeDateProblem(r).toLowerCase()})` : "")).filter(Boolean);
+      .map((r, i) => {
+        const why = aeDateProblem(r, lim) || aeGradeProblem(r, lim);
+        return why ? `${i + 1} (${why.toLowerCase()})` : "";
+      }).filter(Boolean);
+    const signedWhy = dateProblem(formData.completion_date, lim, { kind: "paper" });
+    if (signedWhy) badDates.push(`"Form completed" date (${signedWhy.toLowerCase()})`);
     if (badDates.length) {
-      setSaveMessage(`❌ Check the dates of event ${badDates.join(", ")}`);
+      setSaveMessage(`❌ Check event ${badDates.join(", ")}`);
       setTimeout(() => setSaveMessage(""), 5000);
       return false;
     }
@@ -737,8 +772,8 @@ export default function AdverseEventsForm() {
               <thead>
                 <tr>
                   <th>#</th>
-                  <th>Description of adverse event</th>
-                  <th>Definition number</th>
+                  <th>Name of adverse event</th>
+                  <th>Definition number (S.No / code)</th>
                   <th>Start date</th>
                   <th>End date</th>
                   <th>Severity grade (full description)</th>
@@ -767,31 +802,38 @@ export default function AdverseEventsForm() {
                         <ExpandableText
                           value={row.description}
                           onChange={(v) => updateRow(idx, "description", v)}
-                          placeholder="Event description"
-                          title={`Event #${idx + 1} — Description`}
+                          placeholder="Name of the AE (INC scale)"
+                          title={`Event #${idx + 1} — Name`}
                         />
+                        {row.scan_note && <div className="ae-scan-note">{row.scan_note}</div>}
                       </td>
                       <td style={{ minWidth: 90 }}>
                         <input
                           value={row.definition_no}
                           onChange={(e) => updateRow(idx, "definition_no", e.target.value)}
-                          placeholder="No."
+                          placeholder="S.No (code)"
                         />
                       </td>
                       <td style={{ minWidth: 130 }}>
                         <DateField
                           value={row.start_date}
                           onChange={(v) => updateRow(idx, "start_date", v)}
+                          minDate={dateBounds(lim).minDate}
+                          maxDate={dateBounds(lim).maxDate}
                         />
+                        {aeStartProblem(row, lim) && (
+                          <div className="ae-grade-mismatch">{aeStartProblem(row, lim)}</div>
+                        )}
                       </td>
                       <td style={{ minWidth: 130 }}>
                         <DateField
                           value={row.end_date}
                           onChange={(v) => updateRow(idx, "end_date", v)}
-                          minDate={row.start_date}
+                          minDate={dateBounds(lim, { start: row.start_date }).minDate}
+                          maxDate={dateBounds(lim, { kind: "end" }).maxDate}
                         />
-                        {aeDateProblem(row) && (
-                          <div className="ae-grade-mismatch">{aeDateProblem(row)}</div>
+                        {aeEndProblem(row, lim) && (
+                          <div className="ae-grade-mismatch">{aeEndProblem(row, lim)}</div>
                         )}
                       </td>
                       <td className="ae-desc-col">
@@ -814,6 +856,9 @@ export default function AdverseEventsForm() {
                             </option>
                           ))}
                         </select>
+                        {aeGradeProblem(row, lim) && (
+                          <div className="ae-scan-note">{aeGradeProblem(row, lim)}</div>
+                        )}
                         {gradeFromText(row.severity_desc) && row.grade
                           && row.grade !== gradeFromText(row.severity_desc) && (
                           <div className="ae-grade-mismatch">
@@ -904,6 +949,8 @@ export default function AdverseEventsForm() {
             <DateField
               value={formData.completion_date}
               onChange={(v) => set("completion_date", v)}
+              minDate={dateBounds(lim, { kind: "paper" }).minDate}
+              maxDate={dateBounds(lim, { kind: "paper" }).maxDate}
             />
           </div>
         </div>

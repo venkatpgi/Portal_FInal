@@ -16,7 +16,14 @@ by key, CDISC / MedDRA code or name (case, spacing, a bracketed abbreviation
 and a leading "Neonatal" / "Infantile" ignored), and its start within 3 days
 of the row's start..end, or a start date missing. The scan message names the
 skipped ones and their row numbers. A later episode of the same term is
-still offered. Grade 5 (death) is never
+still offered. **What a scanned row holds (PI 2026-12-04):** name; Definition
+number = the INC scale's S.No with its code, "35 (C154922 | 10052818)", or
+the S.No alone, "62" (`ae_terms.SCALE`, `definition_text`, read from
+`PORTAL_Trial_v2_AdvEvents.pdf`; candidates carry it as `definition_code`);
+start date from the source form; **end date always blank** (the nurse enters
+it); severity text + grade only when the detector grades the event, else both
+blank with a page note "Grade not set by the scan". Empty rows on the form
+(the one YES adds) are filled, not skipped. Grade 5 (death) is never
 auto-assigned; a grade the scale leaves undefined steps down to the highest
 defined grade below it (`_resolve_grade`).
 
@@ -50,10 +57,13 @@ Known gap: hyperglycaemia from Helper 5 only sees readings > 180 mg/dL
 (the day-log field only stores abnormal values); DMS readings use > 125.
 
 ## 2. AE form (`adverse_events`)
-- One record per baby; `events` list: description, definition, start/end,
-  severity description, grade (1–5), converted to SAE.
+- One record per baby; `events` list: description (column "Name of adverse
+  event"), definition (S.No / code), start/end, severity description, grade
+  (1–5), converted to SAE.
+- "Any adverse event reported?" starts at **No** on a form never saved (PI
+  2026-12-04); a saved form keeps its answer. YES opens the table.
 - An event that an SAE report is linked to shows "Linked to SAE report" with
-  **Apply: Yes** for "Converted to SAE" (never automatic).
+  **Apply: Yes** for "Converted to SAE" (never automatic; staff answer it).
 - **Save rules (PI 2026-10-26, `main._clean_ae_events`, web + mobile + API):**
   rows with nothing in them are dropped; a row with a grade, date or SAE
   answer but no event (description, or a definition other than "NA") is
@@ -72,6 +82,31 @@ Known gap: hyperglycaemia from Helper 5 only sees readings > 180 mg/dL
   changed, so older rows do not block a save; the web form flags every row
   ("Before the start date" / "Date not valid" under End date), won't save until
   they are fixed, and its calendar offers no end date before the start.
+  **PI 2026-12-04 — date rules for all three safety forms (`backend/safety_dates.py`
+  = `frontend-app/src/utils/safetyDates.js`; limits from
+  `GET /enrollment/{id}/date-limits` = date of birth, end of stay from
+  `stay_end.py`, today in India):**
+  | Form | Date | Not before | Not after |
+  |---|---|---|---|
+  | AE list | start | date of birth | end of stay, today |
+  | AE list | end (needs a start) | start | death in hospital, today (may be after discharge) |
+  | SAE list | start | date of birth | end of stay, today |
+  | SAE list | end | start | death in hospital, today |
+  | SAE list | 24-h, initial, 14-day, resolution notification | start | today |
+  | Form Y | onset (6a) | date of birth | end of stay, today |
+  | Form Y | end (7a) | onset | death in hospital, today |
+  | Form Y | report (3), death (13b), reporter (23), investigator (24a) | onset | today |
+  | all | "Form completed" date | date of birth | today (page only) |
+  PI 2026-12-04: an AE / SAE can outlast the stay, so end dates may fall
+  after discharge, but never after a death in hospital; start / onset dates
+  stay within the stay. Paperwork dates may fall after discharge or death.
+  The day of birth / death itself is allowed. AE grade 5 needs a recorded
+  death (Form H or Helper 5). Server: refused (422, row and date named) for
+  new rows and changed dates / grades only, so rows saved earlier never block
+  a save. Page: the calendars offer only allowed days, a typed date outside
+  them is not taken, each box shows its problem, and Save lists them. Form Y
+  also notes a date of death that differs from the one Form H / Helper 5
+  record (a warning, not a block: the report may be urgent).
 
 - **Two people saving the same AE form (PI 2026-10-29, `list_merge.py`):**
   every row has a hidden `row_id`; the page sends the rows as it loaded them

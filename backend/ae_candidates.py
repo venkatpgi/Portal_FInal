@@ -13,7 +13,7 @@ from ae_reference import (
     detect_resp_misc_candidates,
     detect_domain8_candidates,
 )
-from ae_terms import term_of
+from ae_terms import definition_text, term_of
 from infection_windows import _compute_infection_windows
 from models import (CranialUSGRecord, InfectGIHemaDayLog, MetabRenalVascEyeDayLog, NeonatalMorbidities,
                     NICUAdmission, PostnatalDay1, RespCVNeuroDayLog, StudyOutcomes)
@@ -90,6 +90,9 @@ def collect_ae_candidates(db, enrollment_id):
                                             day1_date=day1_date, sheet1_date=sheet1_date)
     pending_cranial_usg_findings = detect_pending_cranial_usg_findings(cranial_usg_record, nm)
     # "Not an AE" (PI 2026-11-25): a dismissed term is left out everywhere
+    # Definition number on the form = the scale's S.No (code), not the term key
+    for c in candidates:
+        c["definition_code"] = definition_text(c.get("definition_no"))
     gone = dismissed_terms(db, enrollment_id)
     dismissed = [c for c in candidates if term_of(c) in gone]
     candidates = [c for c in candidates if term_of(c) not in gone]
