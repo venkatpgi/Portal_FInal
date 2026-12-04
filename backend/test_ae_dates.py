@@ -12,10 +12,21 @@ DIED = {"dob": date(2026, 11, 20), "end": date(2026, 11, 28), "died": True, "tod
 ADMITTED = {"dob": date(2026, 11, 20), "end": None, "died": False, "today": date(2026, 12, 4)}
 
 
-def test_dates_after_end_of_stay_are_refused():
+DISCHARGED = {"dob": date(2026, 11, 20), "end": date(2026, 11, 28), "died": False, "today": date(2026, 12, 4)}
+
+
+def test_end_after_death_in_hospital_is_refused():
     with pytest.raises(HTTPException) as e:
         _check_ae_dates([{"start_date": "2026-11-27", "end_date": "2026-11-30"}], [], DIED)
     assert "after 28/11/2026, when the baby died" in e.value.detail
+
+
+def test_end_after_discharge_is_fine_start_is_not():
+    """PI 2026-12-04: an AE can outlast the stay; it cannot start after it."""
+    _check_ae_dates([{"start_date": "2026-11-27", "end_date": "2026-12-02"}], [], DISCHARGED)
+    with pytest.raises(HTTPException) as e:
+        _check_ae_dates([{"start_date": "2026-11-30"}], [], DISCHARGED)
+    assert "when the baby left the hospital" in e.value.detail
 
 
 def test_start_before_birth_is_refused():

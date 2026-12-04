@@ -110,7 +110,7 @@ function buildPayload(data, base = null) {
 // end and notification dates not before the start date; none in the future.
 const SL_RULES = [
   ["start_date", "Start date", "event", null],
-  ["end_date", "End date", "paper", "start_date"],
+  ["end_date", "End date", "end", "start_date"],
   ["notification_24h", "24-h notification", "paper", "start_date"],
   ["notify_initial", "Initial notification", "paper", "start_date"],
   ["notify_10d", "14-day notification", "paper", "start_date"],
@@ -477,7 +477,7 @@ export default function SeriousAdverseEventsList() {
                         value={row.end_date}
                         onChange={(v) => updateRow(i, "end_date", v)}
                         lim={lim}
-                        kind="paper"
+                        kind="end"
                         start={row.start_date}
                         problem={slProblem(row, "end_date", lim)}
                       />

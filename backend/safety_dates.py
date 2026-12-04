@@ -1,9 +1,11 @@
 """Date rules for the safety forms: AE list, SAE list, Form Y (PI 2026-12-04).
 
 Every date must be a real date and lie between the baby's date of birth and
-today (India). Event dates also cannot be after the end of stay (death,
-discharge, back-referral or LAMA: stay_end.py); notification and signature
-dates can (they are paperwork done later). An end date cannot be before its
+today (India). Start / onset dates also cannot be after the end of stay
+(death, discharge, back-referral or LAMA: stay_end.py). End dates may be
+after discharge (an AE can outlast the stay) but not after a death in
+hospital (PI 2026-12-04). Notification and signature dates may be later
+(paperwork). An end date cannot be before its
 start date, and a notification, report or death date cannot be before the
 event started. Grade 5 (death) needs a baby who died.
 
@@ -55,7 +57,8 @@ def limits(db, enrollment_id: str) -> dict:
 
 def problems(values: dict, rules: list, lim: dict, changed: Optional[set] = None) -> list[str]:
     """values: {field: raw}; rules: [(field, label, kind, start_field)] where
-    kind is "event" (DOB..end of stay..today) or "paper" (DOB..today) and
+    kind is "event" (DOB..end of stay..today), "end" (DOB..death in
+    hospital..today) or "paper" (DOB..today) and
     start_field names the date it cannot be before (or None). changed: fields
     to check (None = all). Returns plain-English problems."""
     out = []
@@ -76,7 +79,7 @@ def problems(values: dict, rules: list, lim: dict, changed: Optional[set] = None
             out.append(f"{label} {fmt(d)} is before the date of birth {fmt(dob)}")
         elif start_field and isinstance(days.get(start_field), date) and d < days[start_field]:
             out.append(f"{label} {fmt(d)} is before the {labels[start_field].lower()} {fmt(days[start_field])}")
-        elif kind == "event" and end and d > end:
+        elif (kind == "event" or (kind == "end" and lim.get("died"))) and end and d > end:
             out.append(f"{label} {fmt(d)} is after {fmt(end)}, when the baby {gone}")
         elif today and d > today:
             out.append(f"{label} {fmt(d)} is in the future")
@@ -97,7 +100,7 @@ def refuse(msgs: list[str]) -> None:
 
 # ---- AE list ---------------------------------------------------------------
 AE_RULES = [("start_date", "Start date", "event", None),
-            ("end_date", "End date", "event", "start_date")]
+            ("end_date", "End date", "end", "start_date")]
 
 
 def ae_problems(rows, before, lim) -> list[str]:
@@ -121,7 +124,7 @@ def ae_problems(rows, before, lim) -> list[str]:
 # ---- SAE list --------------------------------------------------------------
 SAE_LIST_RULES = [
     ("start_date", "Start date", "event", None),
-    ("end_date", "End date", "paper", "start_date"),
+    ("end_date", "End date", "end", "start_date"),
     ("notification_24h", "24-h notification date", "paper", "start_date"),
     ("notify_initial", "Initial notification date", "paper", "start_date"),
     ("notify_10d", "14-day notification date", "paper", "start_date"),
@@ -144,7 +147,7 @@ def sae_list_problems(rows, before, lim) -> list[str]:
 # ---- Form Y ----------------------------------------------------------------
 FORM_Y_RULES = [
     ("onset_datetime", "Onset date", "event", None),
-    ("end_datetime", "End date", "paper", "onset_datetime"),
+    ("end_datetime", "End date", "end", "onset_datetime"),
     ("report_date", "Report date", "paper", "onset_datetime"),
     ("date_of_death", "Date of death", "paper", "onset_datetime"),
     ("reporter_date", "Reporter's date", "paper", "onset_datetime"),

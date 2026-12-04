@@ -158,7 +158,7 @@ function buildPayload(data, base = null) {
 const aeStartProblem = (row, lim) => dateProblem(row?.start_date, lim);
 const aeEndProblem = (row, lim) => {
   if (row?.end_date && !row?.start_date) return "Start date missing";
-  return dateProblem(row?.end_date, lim, { start: row?.start_date });
+  return dateProblem(row?.end_date, lim, { kind: "end", start: row?.start_date });
 };
 const aeDateProblem = (row, lim) => aeStartProblem(row, lim) || aeEndProblem(row, lim);
 // Grade 5 = death: only for a baby whose death is recorded (Form H / Helper 5).
@@ -830,7 +830,7 @@ export default function AdverseEventsForm() {
                           value={row.end_date}
                           onChange={(v) => updateRow(idx, "end_date", v)}
                           minDate={dateBounds(lim, { start: row.start_date }).minDate}
-                          maxDate={dateBounds(lim).maxDate}
+                          maxDate={dateBounds(lim, { kind: "end" }).maxDate}
                         />
                         {aeEndProblem(row, lim) && (
                           <div className="ae-grade-mismatch">{aeEndProblem(row, lim)}</div>

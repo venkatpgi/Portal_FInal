@@ -89,13 +89,17 @@ Known gap: hyperglycaemia from Helper 5 only sees readings > 180 mg/dL
   | Form | Date | Not before | Not after |
   |---|---|---|---|
   | AE list | start | date of birth | end of stay, today |
-  | AE list | end (needs a start) | start | end of stay, today |
+  | AE list | end (needs a start) | start | death in hospital, today (may be after discharge) |
   | SAE list | start | date of birth | end of stay, today |
-  | SAE list | end, 24-h, initial, 14-day, resolution notification | start | today |
+  | SAE list | end | start | death in hospital, today |
+  | SAE list | 24-h, initial, 14-day, resolution notification | start | today |
   | Form Y | onset (6a) | date of birth | end of stay, today |
-  | Form Y | end (7a), report (3), death (13b), reporter (23), investigator (24a) | onset | today |
+  | Form Y | end (7a) | onset | death in hospital, today |
+  | Form Y | report (3), death (13b), reporter (23), investigator (24a) | onset | today |
   | all | "Form completed" date | date of birth | today (page only) |
-  Paperwork dates may fall after discharge or death; event dates may not.
+  PI 2026-12-04: an AE / SAE can outlast the stay, so end dates may fall
+  after discharge, but never after a death in hospital; start / onset dates
+  stay within the stay. Paperwork dates may fall after discharge or death.
   The day of birth / death itself is allowed. AE grade 5 needs a recorded
   death (Form H or Helper 5). Server: refused (422, row and date named) for
   new rows and changed dates / grades only, so rows saved earlier never block

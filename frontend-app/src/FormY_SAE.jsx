@@ -325,7 +325,7 @@ function buildPayload(data) {
 // report, death and signature dates not before the onset; none in the future.
 const FY_RULES = [
   ["onset_date", "Onset date (6a)", "event", null],
-  ["end_date", "End date (7a)", "paper", "onset_date"],
+  ["end_date", "End date (7a)", "end", "onset_date"],
   ["report_date", "Date of report (3)", "paper", "onset_date"],
   ["date_of_death", "Date of death (13b)", "paper", "onset_date"],
   ["reporter_date", "Reporter's date (23)", "paper", "onset_date"],
@@ -1088,6 +1088,7 @@ export default function FormY_SAE() {
                   value={formData.end_date}
                   onChange={(v) => set("end_date", v)}
                   lim={lim}
+                  kind="end"
                   start={formData.onset_date}
                   problem={fyProblem(formData, "end_date", lim)}
                   disabled={endDisabled}
