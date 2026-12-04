@@ -510,3 +510,14 @@ p.fy-hint { margin-bottom: 10px; }
 @media (max-width: 720px) { .fy-cause-row { grid-template-columns: 1fr; } }
 /* the ticks inside an SAE card sit in a .form-group, whose global style hides native inputs */
 .fy-sae-card .fy-ongoing input[type="checkbox"] { -webkit-appearance: checkbox !important; appearance: auto !important; border: 0 !important; background: none !important; }
+/* "One SAE" / "Several SAEs" choice and the several-SAE items (PI 2026-12-04) */
+.fy-format { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.fy-format-opt { text-align: left; display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border-radius: 12px;
+  border: 2px solid #e2e8f0; background: #fff; cursor: pointer; font: inherit; color: #334155; }
+.fy-format-opt strong { font-size: 15px; color: #0f172a; }
+.fy-format-opt span { font-size: 12.5px; line-height: 1.4; }
+.fy-format-opt.on { border-color: #0f766e; background: #f0fdfa; }
+.fy-sae-item { margin: 6px 0 10px; }
+.fy-sae-item > label { display: block; font-weight: 600; font-size: 13px; margin-bottom: 6px; }
+.fy-covers { display: flex; flex-direction: column; gap: 4px; font-weight: 500; }
+@media (max-width: 720px) { .fy-format { grid-template-columns: 1fr; } }

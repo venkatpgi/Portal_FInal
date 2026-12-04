@@ -15,10 +15,13 @@ def cluster(**kw):
          "onset_datetime": "2026-12-01T10:00", "ongoing": ONGOING, "grade": "4"},
         {"row_id": "b", "term": "Culture-positive sepsis", "onset_datetime": "2026-12-02T06:00",
          "end_datetime": "2026-12-03T09:00", "grade": "3"},
-        {"row_id": "c", "term": "Shock", "onset_datetime": "2026-12-03T02:00", "grade": "5", "led_to_death": True},
+        {"row_id": "c", "term": "Shock", "onset_datetime": "2026-12-03T02:00", "grade": "5",
+         "seriousness": ["Death", "Life-threatening"]},
     ]
-    return {"report_type": "Initial", "report_date": "2026-12-03", "seriousness": ["Death"], "outcome": "Fatal",
-            "date_of_death": "2026-12-03", "events": ev, **kw}
+    ev[0]["seriousness"] = ["Life-threatening"]
+    ev[1]["seriousness"] = ["Inpatient hospitalization/prolongation"]
+    return {"report_type": "Initial", "report_date": "2026-12-03", "seriousness": [], "outcome": None,
+            "date_of_death": "2026-12-03", "events": ev, "multi_sae": True, **kw}
 
 
 def test_cluster_fills_the_single_fields():
@@ -32,12 +35,22 @@ def test_cluster_fills_the_single_fields():
     assert report_title(NS(**p)) == "NEC; Culture-positive sepsis; Shock, Death"
 
 
-def test_fatal_report_needs_the_sae_that_led_to_death():
+def test_death_under_an_sae_makes_the_report_fatal():
     p = cluster()
-    p["events"][2]["led_to_death"] = False
-    assert 'tick "Led to death"' in apply_rules(p)
-    q = cluster(seriousness=[], outcome="Resolving")
-    assert "not marked Death / Fatal" in apply_rules(q)
+    assert apply_rules(p) is None
+    assert p["seriousness"] == ["Life-threatening", "Inpatient hospitalization/prolongation", "Death"]
+    assert p["outcome"] == "Fatal" and p["events"][2]["led_to_death"] is True
+    q = cluster()
+    q["events"][2]["seriousness"] = ["Life-threatening"]
+    assert apply_rules(q) is None and q["outcome"] is None and q["death_from_event"] is None
+
+
+def test_one_sae_format_ignores_events_and_keeps_end_off_a_fatal_sae():
+    one = {"report_type": "Initial", "multi_sae": False, "events": [{"term": "x"}], "diagnosis": "Shock",
+           "seriousness": ["Death"], "outcome": "Fatal", "death_from_event": True, "end_datetime": "2026-12-03T17:00"}
+    assert "leave its end date empty" in apply_rules(one)
+    one["end_datetime"] = None
+    assert apply_rules(one) is None and one["events"] is None and one["ongoing"] is True
 
 
 def test_sae_that_led_to_death_takes_no_end_date():

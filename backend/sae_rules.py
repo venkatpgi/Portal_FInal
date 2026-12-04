@@ -12,9 +12,10 @@ separate report, so a report marked fatal must be about the death.
 
 Several SAEs in one report (PI 2026-12-04): a cluster of SAEs that happen
 together or back to back, often ending in death, is one report listing every
-SAE (`events`). Each event has its own term, onset, end or "ongoing", grade,
-outcome and causality; a fatal report marks the event(s) that led to the
-death. Such an event did not end: it is "ongoing at death" and takes no end
+SAE (`events`). The reporter chooses the format (`multi_sae`): "One SAE" is
+the single-SAE form; "Several SAEs" gives each SAE its own term, onset, end or
+"ongoing", seriousness, grade, action taken, outcome and causality. "Death"
+ticked under an SAE's seriousness means that SAE led to the death. Such an event did not end: it is "ongoing at death" and takes no end
 date. A report saved before is read as one event (report_events). The single
 fields (diagnosis, onset, end, severity, causality ...) are filled from the
 events on save (summarize), so everything that reads them keeps working; the
@@ -81,7 +82,15 @@ def report_events(sae) -> list[dict]:
         "grade": grade_of(_get(sae, "severity")), "outcome": _get(sae, "outcome"),
         "led_to_death": led, "causality": _get(sae, "causality"),
         "sponsor_causality": _get(sae, "sponsor_causality"),
+        "seriousness": list(_get(sae, "seriousness") or []) if isinstance(_get(sae, "seriousness"), list) else [],
+        "action_taken": _get(sae, "action_taken"),
     }]
+
+
+def led_to_death(e) -> bool:
+    """An SAE led to the death: "Death" ticked under its seriousness (or the flag)."""
+    ser = e.get("seriousness") if isinstance(e.get("seriousness"), list) else []
+    return bool(e.get("led_to_death")) or "Death" in ser
 
 
 def check_events(events, fatal: bool) -> str | None:
@@ -92,17 +101,17 @@ def check_events(events, fatal: bool) -> str | None:
     for i, e in enumerate(events, start=1):
         if not _txt(e.get("term")) and any(_txt(v) for k, v in e.items() if k not in ("row_id", "ongoing")):
             return f"SAE {i}: enter the term (what the SAE is) or remove the row."
-        if e.get("led_to_death") and _txt(e.get("end_datetime")):
+        if led_to_death(e) and _txt(e.get("end_datetime")):
             return (f"SAE {i} ({_txt(e.get('term'))}) led to the death: leave its end date empty. "
                     "It did not end; it is recorded as ongoing at death.")
         if e.get("ongoing") == ONGOING and _txt(e.get("end_datetime")):
             return f"SAE {i} ({_txt(e.get('term'))}) is ticked ongoing: remove its end date, or untick ongoing."
-    led = [e for e in named if e.get("led_to_death")]
+    led = [e for e in named if led_to_death(e)]
     if fatal and not led:
-        return ("This report is marked as a death: tick \"Led to death\" on the SAE(s) that caused it. "
+        return ("This report is marked as a death: tick \"Death\" under the seriousness of the SAE(s) that caused it. "
                 "If none of these SAEs caused the death, remove Death and Fatal here and report the death separately.")
     if not fatal and led:
-        return "An SAE is ticked \"Led to death\", but the report is not marked Death / Fatal."
+        return "An SAE has \"Death\" ticked, but the report is not marked Death / Fatal."
     return None
 
 
@@ -113,7 +122,12 @@ def summarize(payload: dict) -> None:
         payload["events"] = None
         return
     for e in events:
-        if e.get("led_to_death"):
+        ser = [x for x in (e.get("seriousness") or []) if x] if isinstance(e.get("seriousness"), list) else []
+        if led_to_death(e) and "Death" not in ser:
+            ser = ["Death", *ser]
+        e["seriousness"] = ser
+        e["led_to_death"] = "Death" in ser
+        if e["led_to_death"]:
             e.update(ongoing=AT_DEATH, end_datetime=None, outcome="Fatal")
         elif e.get("ongoing") == AT_DEATH:
             e["ongoing"] = ONGOING
@@ -136,6 +150,18 @@ def summarize(payload: dict) -> None:
     payload["sponsor_causality"] = _strongest([e.get("sponsor_causality") for e in events], SPONSOR_ORDER)
     payload["linked_ae"] = next((e["linked_ae"] for e in events if isinstance(e.get("linked_ae"), dict)), None)
     payload["death_from_event"] = True if any(e.get("led_to_death") for e in events) else None
+    # report-level seriousness / outcome / action: what the SAEs say together
+    union = []
+    for e in events:
+        union += [x for x in e["seriousness"] if x not in union]
+    payload["seriousness"] = union
+    outcomes = {_txt(e.get("outcome")) for e in events if _txt(e.get("outcome"))}
+    payload["outcome"] = "Fatal" if payload["death_from_event"] else (outcomes.pop() if len(outcomes) == 1 else None)
+    actions = []
+    for e in events:
+        if _txt(e.get("action_taken")) and e["action_taken"] not in actions:
+            actions.append(e["action_taken"])
+    payload["action_taken"] = "; ".join(actions) or None
 
 
 def is_fatal(sae) -> bool:
@@ -289,9 +315,13 @@ def apply_rules(payload: dict, old=None) -> str | None:
     """Fix up a Form Y payload before saving; returns a refusal message or None.
     old: the saved report on an update."""
     fatal = is_fatal(SimpleNamespace(seriousness=payload.get("seriousness"), outcome=payload.get("outcome")))
-    events = payload.get("events")
+    events = payload.get("events") if payload.get("multi_sae") else None
+    if not payload.get("multi_sae"):
+        payload["events"] = None             # "One SAE" format: the single fields are the SAE
     if isinstance(events, list) and events:
-        refusal = check_events([e for e in events if isinstance(e, dict)], fatal)
+        evs = [e for e in events if isinstance(e, dict)]
+        fatal = any(led_to_death(e) for e in evs)   # Death under an SAE's seriousness
+        refusal = check_events(evs, fatal)
         if refusal:
             return refusal
         summarize(payload)
@@ -312,6 +342,11 @@ def apply_rules(payload: dict, old=None) -> str | None:
     if fatal and payload.get("death_from_event") is False:
         return ("This report is marked as a death, but the death did not come from this SAE. Remove Death and "
                 "Fatal here, and file a separate SAE report for the death.")
+    if fatal and payload.get("death_from_event") is True:
+        if _txt(payload.get("end_datetime")):
+            return ("This SAE led to the death: leave its end date empty. It did not end; it is recorded as "
+                    "ongoing at death.")
+        payload["ongoing"] = True            # PI 2026-12-04: ongoing at death
     if not fatal:
         payload["death_from_event"] = None
 

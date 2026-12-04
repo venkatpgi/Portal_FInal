@@ -172,12 +172,15 @@ FORM_Y_EVENT_RULES = [("onset_datetime", "Onset date", "event", None),
 
 
 def form_y_problems(payload: dict, record, lim) -> list[str]:
-    fields = [f for f, *_ in FORM_Y_RULES]
+    events = payload.get("events") if payload.get("multi_sae") and isinstance(payload.get("events"), list) else []
+    # "Several SAEs": onset / end are each SAE's own (checked below); the
+    # report's are only the summary of them
+    rules = [r for r in FORM_Y_RULES if not (events and r[0] in ("onset_datetime", "end_datetime"))]
+    fields = [f for f, *_ in rules]
     old = {f: getattr(record, f, None) for f in fields} if record is not None else None
-    out = [f"Form Y: {m}." for m in problems(payload, FORM_Y_RULES, lim, changed_fields(payload, old, fields))]
+    out = [f"Form Y: {m}." for m in problems(payload, rules, lim, changed_fields(payload, old, fields))]
     # several SAEs in one report (PI 2026-12-04): each SAE's own onset / end
-    events = payload.get("events") if isinstance(payload.get("events"), list) else []
-    if len(events) > 1:
+    if events:
         old_ev = {e.get("row_id"): e for e in (getattr(record, "events", None) or []) if isinstance(e, dict)}
         efields = [f for f, *_ in FORM_Y_EVENT_RULES]
         for i, e in enumerate(events, start=1):

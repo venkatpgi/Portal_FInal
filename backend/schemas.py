@@ -2385,6 +2385,7 @@ class SAEReportCreate(BaseModel):
     # v1.1 (2026-09-30)
     linked_ae: Optional[dict] = None
     events: Optional[list] = None   # several SAEs in one report (PI 2026-12-04)
+    multi_sae: Optional[bool] = None   # True = "Several SAEs" format
     dechallenge: Optional[str] = None
     reporting_delay_reason: Optional[str] = None
     death_details: Optional[str] = None
