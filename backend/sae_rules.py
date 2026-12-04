@@ -230,14 +230,50 @@ def add_all_to_list(rows, new_rows) -> list:
     return out
 
 
+NOTIFY_FIELDS = ("notification_24h", "notify_initial", "notify_10d", "notify_resolution")
+
+
+def is_draft_death(r) -> bool:
+    """The "Death" row the portal adds to the SAE list after a death."""
+    return _base(r.get("sae")) == "death" and not str(r.get("sae") or "").lower().endswith(", death") \
+        and str(r.get("sae") or "").strip().lower() == "death"
+
+
+def draft_death_typed(r) -> bool:
+    """Something typed into a draft "Death" row beyond its start date."""
+    return any(str(r.get(f) or "").strip() for f in (*NOTIFY_FIELDS, "end_date", "definition_no"))
+
+
 def add_to_list(rows, row: dict) -> list:
-    """rows with this report's event: a draft "Death" row takes the event's name."""
+    """rows with this report's SAE (PI 2026-10-31, 2026-12-04).
+
+    Not listed yet: a draft "Death" row takes the SAE's name, else a new row.
+    Listed under its plain name and this report says it led to the death
+    (row "<SAE>, Death"): that row is renamed "<SAE>, Death", marked "Ongoing at
+    death" and loses its end date (keeping its start and notification dates),
+    and the draft "Death" row goes, unless something was typed into it (then
+    it stays and the SAE list page asks the site to merge it by hand)."""
     out = filled_rows(rows)
+    fatal = str(row.get("sae") or "").lower().endswith(", death")
     if on_list(out, row):
-        return out
+        if not fatal or _base(row["sae"]) == "death":
+            return out
+        hit = next((r for r in out if _base(r.get("sae")) == _base(row["sae"])), None)
+        if hit is None or str(hit.get("sae") or "").lower().endswith(", death"):
+            return out
+        renamed = {**hit, "sae": row["sae"], "ongoing": "Ongoing at death", "end_date": None,
+                   "report_id": hit.get("report_id") or row.get("report_id")}
+        if not renamed.get("definition_no") and row.get("definition_no"):
+            renamed["definition_no"] = row["definition_no"]
+        return [renamed if x is hit else x for x in out
+                if not (is_draft_death(x) and not draft_death_typed(x))]
     for r in out:
-        if _base(r.get("sae")) == "death":
-            return [{**x, "sae": row["sae"]} if x is r else x for x in out]
+        if is_draft_death(r):
+            named = {**r, "sae": row["sae"], "definition_no": r.get("definition_no") or row.get("definition_no"),
+                     "report_id": r.get("report_id") or row.get("report_id")}
+            if fatal:
+                named.update(ongoing="Ongoing at death", end_date=None)
+            return [named if x is r else x for x in out]
     return [*out, row]
 
 

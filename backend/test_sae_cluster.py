@@ -125,3 +125,20 @@ def test_ae_and_sae_list_ongoing_rules():
     assert ae_problems([{"start_date": "2026-11-25", "end_date": "2026-12-01", "ongoing": "Ongoing"}], [], LIM)
     assert ae_problems([{"start_date": "2026-11-25", "grade": "5", "ongoing": "Ongoing at death"}], [], LIM) == []
     assert sae_list_problems([{"start_date": "2026-11-25", "end_date": "2026-12-01", "ongoing": "Ongoing"}], [], LIM)
+
+
+def test_listed_sae_that_led_to_death_is_renamed_and_draft_death_goes():
+    """PI 2026-12-04: the SAE was on the list before the death; the fatal report
+    renames it "<SAE>, Death", ongoing at death, and the empty draft goes."""
+    from sae_rules import add_to_list
+    rows = [{"sae": "Neonatal Pulmonary Hemorrhage", "start_date": "2026-11-07", "end_date": "2026-11-07",
+             "notification_24h": "2026-11-08", "row_id": "a"},
+            {"sae": "Death", "start_date": "2026-11-07", "row_id": "b"}, {"sae": "Shock", "row_id": "c"}]
+    out = add_to_list(rows, {"sae": "Neonatal Pulmonary Hemorrhage, Death", "report_id": 13})
+    assert [r["sae"] for r in out] == ["Neonatal Pulmonary Hemorrhage, Death", "Shock"]
+    assert out[0]["ongoing"] == "Ongoing at death" and out[0]["end_date"] is None
+    assert out[0]["notification_24h"] == "2026-11-08" and out[0]["row_id"] == "a" and out[0]["report_id"] == 13
+    rows[1]["notify_initial"] = "2026-11-08"            # typed into the draft: it stays for the site to merge
+    assert [r["sae"] for r in add_to_list(rows, {"sae": "Neonatal Pulmonary Hemorrhage, Death"})] == [
+        "Neonatal Pulmonary Hemorrhage, Death", "Death", "Shock"]
+    assert add_to_list(rows, {"sae": "Shock"}) == [r for r in rows]          # not fatal: unchanged
