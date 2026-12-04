@@ -20,7 +20,7 @@ from docx.shared import Pt, Inches
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 
 import sae_config as cfg
-from sae_rules import CAUSALITY_PENDING, event_title
+from sae_rules import CAUSALITY_PENDING, STATUS_LABEL, event_title, report_events, report_title
 from sae_rules import is_fatal as _is_fatal
 
 _NA = "Not applicable"
@@ -104,6 +104,31 @@ def _kv_table(d, rows):
         rp.bold = True
         rp.font.size = Pt(10)
         cells[1].paragraphs[0].add_run(_v(value)).font.size = Pt(10)
+    return t
+
+
+def _events_table(d, sae):
+    """The SAEs listed in this report (PI 2026-12-04: one report for a cluster
+    of SAEs). An SAE that led to the death has no end: "Ongoing at death"."""
+    events = report_events(sae)
+    t = d.add_table(rows=1, cols=9)
+    t.style = "Table Grid"
+    for c, h in zip(t.rows[0].cells, ("#", "SAE (term) / definition no.", "Onset", "End", "Seriousness",
+                                       "Grade", "Action taken", "Outcome", "Causality / sponsor")):
+        r = c.paragraphs[0].add_run(h)
+        r.bold = True
+        r.font.size = Pt(9)
+    for i, e in enumerate(events, start=1):
+        end = STATUS_LABEL.get(e.get("ongoing")) or _fmt_dt(e.get("end_datetime"))
+        term = event_title(e.get("term"), bool(e.get("led_to_death")))
+        if e.get("definition_no"):
+            term += f" ({e['definition_no']})"
+        cause = " / ".join(x for x in (_v(e.get("causality")), _v(e.get("sponsor_causality"))) if x)
+        ser = ", ".join(e.get("seriousness") or []) if isinstance(e.get("seriousness"), list) else ""
+        for c, v in zip(t.add_row().cells, (str(i), term, _fmt_dt(e.get("onset_datetime")), end, ser,
+                                            _v(e.get("grade")), _v(e.get("action_taken")), _v(e.get("outcome")),
+                                            cause)):
+            c.paragraphs[0].add_run(_v(v)).font.size = Pt(9)
     return t
 
 
@@ -202,8 +227,8 @@ def build_sae_report_docx(sae, ctx) -> bytes:
     _h(d, "1–10. Report and trial identification")
     _kv_table(d, [
         ("1. Country where the SAE occurred", cfg.TRIAL["country"]),
-        ("2. SAE report of", event_title(sae.diagnosis, True) if death else "Other than death"),
-        ("   If other than death, specify", _NA if death else _v(sae.diagnosis)),
+        ("2. SAE report of", report_title(sae) if death else "Other than death"),
+        ("   If other than death, specify", _NA if death else _v(report_title(sae))),
         ("3. Protocol title", cfg.TRIAL["protocol_title"]),
         ("4. Protocol Study No / ID / Code", cfg.TRIAL["protocol_no"]),
         ("5. CDSCO clinical trial permission", cfg.TRIAL["cdsco_permission"]),
@@ -239,16 +264,25 @@ def build_sae_report_docx(sae, ctx) -> bytes:
         "criterion/criteria for regarding the report as serious, a specific diagnosis, "
         "and the chronology of events:",
         desc)
+    multi = bool(getattr(sae, "multi_sae", None)) or len(report_events(sae)) > 1
+    if multi:
+        _para(d, "SAEs in this report:", bold=True, size=10)
+        _events_table(d, sae)
     _kv_table(d, [
-        ("15.2  Start date/time of onset", _fmt_dt(sae.onset_datetime)),
+        ("15.2  Start date/time of onset",
+         f"{_fmt_dt(sae.onset_datetime)} (first SAE; each SAE above)" if multi else _fmt_dt(sae.onset_datetime)),
         ("15.3  Stop date/time or duration",
-         "Ongoing" if getattr(sae, "ongoing", False) else _fmt_dt(sae.end_datetime)),
+         "See each SAE above" if multi else
+         ("Ongoing at death" if death and getattr(sae, "death_from_event", None)
+          else "Ongoing" if getattr(sae, "ongoing", False) else _fmt_dt(sae.end_datetime))),
         ("15.4  Dechallenge / rechallenge",
          (getattr(sae, "dechallenge", None) or "").strip() or DEFAULT_DECHALLENGE),
         ("15.5  Setting", "Neonatal Intensive Care Unit / delivery room"),
-        ("15.6  Seriousness criteria met", _yesno_list(sae.seriousness)),
-        ("15.7  Severity (INC NAESS)", cfg.severity_label(sae.severity)),
-        ("15.8  Action taken", _v(sae.action_taken)),
+        ("15.6  Seriousness criteria met",
+         "Each SAE above" if multi else _yesno_list(sae.seriousness)),
+        ("15.7  Severity (INC NAESS)",
+         f"Each SAE above (highest: {cfg.severity_label(sae.severity)})" if multi else cfg.severity_label(sae.severity)),
+        ("15.8  Action taken", "Each SAE above" if multi else _v(sae.action_taken)),
         ("15.9  If there was a delay in reporting, the reason",
          _v(getattr(sae, "reporting_delay_reason", None))),
     ])
@@ -388,7 +422,7 @@ def build_covering_letter_docx(sae, ctx) -> bytes:
     _kv_table(d, [
         ("Site", f'{site["display"]} (CT site no. {site["ct_site_number"]})'),
         ("Study enrolment ID", _v(sae.enrollment_id)),
-        ("Event term / diagnosis", _v(event_title(sae.diagnosis, death))),
+        ("Event term / diagnosis", _v(report_title(sae))),
         ("Category", "Death" if death else "Serious — other than death"),
         ("Seriousness criteria met", _yesno_list(sae.seriousness)),
         ("Date/time of onset", _fmt_dt(sae.onset_datetime)),

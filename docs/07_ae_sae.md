@@ -143,12 +143,64 @@ Known gap: hyperglycaemia from Helper 5 only sees readings > 180 mg/dL
   information, 20 sponsor causality.
 - **Fatal** = "Death" ticked under seriousness **or** outcome "Fatal"
   (`sae_rules.is_fatal`).
-- **One report per SAE, death included** (PI 2026-10-31, `sae_rules.py`). A fatal
+- **One report per SAE, death included** (PI 2026-10-31; **since 2026-12-04 a report
+  may list several SAEs, see the next point**). A fatal
   SAE is one report: forms, letter and email show "<SAE>, Death", worked out on
   display (the diagnosis stays as typed). A fatal report asks "Did this SAE lead
   to the death?" (`death_from_event`). No is refused: the death goes on a
   separate report. A death from an SAE already reported is a Follow-up or Final
   of that SAE, still due within 24 hours of the death.
+- **Several SAEs in one report (PI 2026-12-04, `sae_rules.py`, columns
+  `sae_reports.events`, `multi_sae`).** Form Y opens with a choice: **"One
+  SAE"** (the single-SAE form as before) or **"Several SAEs"** (a cluster that
+  happened together or back to back, often ending in death). One SAE: the
+  sections III–VII are as before; an SAE that led to the death ("Did this SAE
+  lead to the death?" Yes) has no end date: "Ongoing at death" (server refuses
+  an end date, sets `ongoing`). Several SAEs: section II lists the SAEs (tick
+  AE rows, rows within 3 days of a listed SAE are marked, or add by hand); every
+  item that describes an SAE is in its card: term, definition number, onset,
+  end or "Ongoing", **seriousness**, grade, **action taken**, outcome,
+  causality and sponsor causality ("Causality: same as SAE 1 for all").
+  **"Death" ticked under an SAE's seriousness = that SAE led to the death**: no
+  end date ("Ongoing at death", refused otherwise), outcome Fatal, and the
+  report is fatal (section IV Death: date of death, 16.2). Section III is a
+  read-only summary (count, first onset, highest grade, which SAE met which
+  criterion). Report level: report type and dates, narrative, IEC items,
+  reporter, investigator. Switching format keeps what is typed (one SAE ↔ SAE
+  1; "One SAE" only with at most one SAE listed). An Initial report asks no causality; a
+  Final needs both causalities for every SAE and may close with a non-fatal SAE
+  still ongoing (PI default 4 Dec). The single fields are filled from the SAEs
+  on save (`summarize`: all terms joined by ";", earliest onset, end only when
+  every SAE ended, highest grade as severity, strongest causality,
+  `death_from_event` = any SAE led to death), so older readers keep working. A
+  report saved before is read as one SAE (`report_events`). The SAE list gets
+  **one row per SAE** (the one that led to the death first, as "<SAE>, Death",
+  with the report number; also when an Initial report is edited to add an
+  SAE); a Follow-up / Final fills the 14-day date of every SAE in it. The AE /
+  SAE summary lists one row per SAE and counts SAEs and reports separately.
+  The Word report has a table of the SAEs.
+- **"Death" itself (PI 2026-12-04, `sae_rules.is_death_term`).** An SAE written
+  as "Death" (the portal's draft row, or a death of unknown cause) is the
+  outcome, not an event: Form Y shows no onset or end for it (date of death
+  only, 13 b / section IV), the server stores onset = date of death, no end and
+  no "ongoing", and an end date is refused. The AE list and SAE list "Death"
+  rows show "Not applicable (death)" in the end column. "Ongoing at death" is
+  only for a real SAE that caused the death ("Shock, Death"). The Form Y AE
+  picker does not offer the draft "Death" row; a death of unknown cause is added
+  with the button "+ Death, cause not known" (one per report). In "Several SAEs", each SAE has
+  **one** seriousness criterion (single choice).
+- **A listed SAE that led to the death (PI 2026-12-04, `sae_rules.add_to_list`).**
+  When a fatal report names an SAE already on the SAE list under its plain
+  name, that row is renamed "<SAE>, Death", marked "Ongoing at death" and its
+  end date cleared (start and notification dates kept), and the draft "Death"
+  row is removed if nothing was typed into it; if something was, it stays and
+  the SAE list page asks the site to copy its dates and delete it. Runs when an
+  Initial report is saved or edited.
+- **Ongoing (PI 2026-12-04).** AE list and SAE list rows have an "Ongoing"
+  tick instead of a blank end date; a blank end date with no tick shows "End
+  date, or tick Ongoing". A grade 5 AE row and an SAE list row named
+  "<SAE>, Death" are "Ongoing at death" (server sets it on the AE list) and an
+  end date there is refused for new / changed rows and flagged on older ones.
 - **After a death** (PI 2026-10-31, `death_alert.py`; every randomised baby's death is an SAE): the portal prepares, staff file. A death on Form H, Helper 5, Form I or the DMS button brings a banner on every form with the 24-hour deadline until a fatal Form Y with a diagnosis is saved; Form Y opens as a pre-filled Initial report (Death, Fatal, Grade 5, date of death); the AE form adds a draft "Death" grade 5 row unless a grade 5 or Death row exists (if an illness caused the death, raise that row and delete the draft); the SAE list adds a draft row with the death date, named from the fatal report once there is one. An email goes to the Site PI, Site Scientists, Project Scientist and Global PI about a minute after the save (`data_checks.run_checks`), with one reminder after 12 hours (hourly run). Training sends none. Saving an Initial report adds its row to the SAE list unless that event is listed, and renames a draft "Death" row. Blank SAE list rows are not saved.
 - **Causality** (items V / 19 and 20, PI 2026-10-31): dull on Initial (server
   drops new values, a report saved earlier keeps its own, the Word report

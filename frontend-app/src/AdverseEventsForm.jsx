@@ -62,6 +62,7 @@ function blankEvent() {
     severity_desc: "",
     grade: "",
     converted_to_sae: "",
+    ongoing: "",
   };
 }
 
@@ -99,6 +100,7 @@ function mapApiToForm(row) {
         // 2026-11-03); editing the text fills it.
         grade_auto: e?.grade != null && e?.grade !== "" && String(e.grade) === gradeFromText(e?.severity_desc),
         converted_to_sae: e?.converted_to_sae || "",
+        ongoing: e?.ongoing || "",
         row_id: e?.row_id || "",
       }))
     : [];
@@ -129,6 +131,11 @@ function buildPayload(data, base = null) {
         severity_desc: emptyToNull(e.severity_desc),
         grade: emptyToNull(e.grade),
         converted_to_sae: emptyToNull(e.converted_to_sae),
+        // PI 2026-12-04: no end date for an AE still going on; a grade 5
+        // (death) AE did not end: "Ongoing at death" (server sets it too)
+        ongoing: /^\s*death\b/i.test(String(e.description || "")) ? null
+          : String(e.grade || "") === "5" && !e.end_date ? "Ongoing at death"
+          : e.ongoing === "Ongoing" && !e.end_date ? "Ongoing" : null,
         row_id: emptyToNull(e.row_id),
       }))
     : [];
@@ -156,7 +163,13 @@ function buildPayload(data, base = null) {
 // neither after the end of stay (death / discharge / back-referral / LAMA)
 // nor in the future; an end date needs a start date.
 const aeStartProblem = (row, lim) => dateProblem(row?.start_date, lim);
+// "Death" itself (the portal's draft row): no end date at all (PI 2026-12-04)
+const isDeathRow = (row) => /^\s*death\b/i.test(String(row?.description || ""));
+const atDeath = (row) => String(row?.grade || "") === "5" && !isDeathRow(row);
 const aeEndProblem = (row, lim) => {
+  if (row?.end_date && isDeathRow(row)) return "Death has no end date: leave it empty";
+  if (row?.end_date && atDeath(row)) return "Grade 5 (death): leave it empty, the event is ongoing at death";
+  if (row?.end_date && row?.ongoing === "Ongoing") return "Ticked ongoing: remove the end date";
   if (row?.end_date && !row?.start_date) return "Start date missing";
   return dateProblem(row?.end_date, lim, { kind: "end", start: row?.start_date });
 };
@@ -388,6 +401,9 @@ export default function AdverseEventsForm() {
       // the text; a grade picked by hand is kept.
       if (field === "grade") events[index].grade_auto = false;
       if (field === "grade" || field === "severity_desc") events[index].scan_note = "";
+      if (field === "ongoing" && value) events[index].end_date = "";
+      if (field === "grade" && String(value) === "5") Object.assign(events[index], { end_date: "", ongoing: "Ongoing at death" });
+      if (field === "grade" && String(value) !== "5" && events[index].ongoing === "Ongoing at death") events[index].ongoing = "Ongoing";
       if (field === "severity_desc" && (!row.grade || row.grade_auto)) {
         events[index].grade = gradeFromText(value);
         events[index].grade_auto = !!gradeFromText(value);
@@ -475,6 +491,7 @@ export default function AdverseEventsForm() {
               : "",
             grade: c.grade || "",
             converted_to_sae: "",
+            ongoing: "",
             // page only (not saved): why the grade boxes are empty
             scan_note: c.grade ? "" : `Grade not set by the scan: choose it from the INC scale.${c.evidence ? ` Found: ${c.evidence}` : ""}`,
           }));
@@ -826,14 +843,33 @@ export default function AdverseEventsForm() {
                         )}
                       </td>
                       <td style={{ minWidth: 130 }}>
-                        <DateField
-                          value={row.end_date}
-                          onChange={(v) => updateRow(idx, "end_date", v)}
-                          minDate={dateBounds(lim, { start: row.start_date }).minDate}
-                          maxDate={dateBounds(lim, { kind: "end" }).maxDate}
-                        />
+                        {isDeathRow(row) && !row.end_date ? (
+                          <div className="ae-end-na">Not applicable (death)</div>
+                        ) : atDeath(row) && !row.end_date ? (
+                          <div className="ae-at-death">Ongoing at death</div>
+                        ) : (
+                          <>
+                            <DateField
+                              value={row.end_date}
+                              onChange={(v) => updateRow(idx, "end_date", v)}
+                              minDate={dateBounds(lim, { start: row.start_date }).minDate}
+                              maxDate={dateBounds(lim, { kind: "end" }).maxDate}
+                              disabled={row.ongoing === "Ongoing"}
+                            />
+                            {!atDeath(row) && !isDeathRow(row) && (
+                              <label className="ae-ongoing">
+                                <input type="checkbox" checked={row.ongoing === "Ongoing"}
+                                  onChange={(e) => updateRow(idx, "ongoing", e.target.checked ? "Ongoing" : "")} />
+                                Ongoing
+                              </label>
+                            )}
+                          </>
+                        )}
                         {aeEndProblem(row, lim) && (
-                          <div className="ae-grade-mismatch">{aeEndProblem(row, lim)}</div>
+                          <div className="ae-scan-note">{aeEndProblem(row, lim)}</div>
+                        )}
+                        {row.start_date && !row.end_date && !row.ongoing && !atDeath(row) && !isDeathRow(row) && (
+                          <div className="ae-end-hint">End date, or tick Ongoing</div>
                         )}
                       </td>
                       <td className="ae-desc-col">

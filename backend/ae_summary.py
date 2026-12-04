@@ -25,6 +25,11 @@ _DROP = {"neonatal", "infantile", "of", "the", "newborn", "acute"}
 _FIXES = (("billi", "bili"), ("brachy", "brady"), ("haem", "hem"), ("anaem", "anem"))
 
 
+def _report_events(sae):
+    from sae_rules import report_events
+    return report_events(sae)
+
+
 def _norm(text) -> str:
     t = str(text or "").lower()
     for a, b in _FIXES:
@@ -134,6 +139,9 @@ def sections(babies, events_by_baby, saes, deaths, date_from, date_to, site_labe
         ("AE rows grade 3 or more, cumulative", lambda s: len([r for r in at(s, rows) if r[6] in ("3", "4", "5")])),
         ("AE rows converted to SAE, cumulative", lambda s: len([r for r in at(s, rows) if r[7]])),
         ("SAE reports (Form Y), cumulative", lambda s: len(at(s, saes, key=lambda x: site_of[x.enrollment_id]))),
+        ("SAEs in Initial reports, cumulative", lambda s: sum(
+            len(_report_events(x)) for x in at(s, saes, key=lambda x: site_of[x.enrollment_id])
+            if x.report_type == "Initial")),
         ("Deaths, cumulative", lambda s: _pct(len([e for e in died if s == "ALL" or site_of[e] == s]), n_babies[s])),
     ):
         summary.append([label] + [fn(s) for s in cols])
@@ -158,12 +166,23 @@ def sections(babies, events_by_baby, saes, deaths, date_from, date_to, site_labe
     site_rows.append([death_label[1]] + [_pct(len([e for e in died if s == "ALL" or site_of[e] == s]), n_babies[s])
                                           for s in cols])
 
-    sae_rows = [[s.enrollment_id, site_label(site_of[s.enrollment_id]), s.report_type or "—",
-                 " ".join(str(s.diagnosis or "—").split()), _fmt(_day(s.onset_datetime)),
-                 ", ".join(s.seriousness) if isinstance(s.seriousness, list) else str(s.seriousness or "—"),
-                 s.severity or "—", s.causality or "—", s.outcome or "—"]
-                for s in sorted(saes, key=lambda s: (_day(s.onset_datetime) or date.min, s.enrollment_id))
-                if _in(_day(s.onset_datetime), date_from, date_to) or not (date_from or date_to)]
+    # One row per SAE (PI 2026-12-04: a report may list several SAEs), with
+    # the report it was filed in; an SAE that led to the death is "ongoing at death".
+    from sae_rules import GRADE_LABELS, STATUS_LABEL, event_title, report_events
+    sae_rows = []
+    for s in sorted(saes, key=lambda s: (_day(s.onset_datetime) or date.min, s.enrollment_id)):
+        for e in report_events(s):
+            onset = _day(e.get("onset_datetime")) or _day(s.onset_datetime)
+            if (date_from or date_to) and not _in(onset, date_from, date_to):
+                continue
+            sae_rows.append([
+                s.enrollment_id, site_label(site_of[s.enrollment_id]), " ".join(x for x in (f"#{s.id}" if getattr(s, "id", None) else "", s.report_type or "") if x) or "—",
+                " ".join(str(event_title(e.get("term"), bool(e.get("led_to_death"))) or "—").split()),
+                _fmt(onset), STATUS_LABEL.get(e.get("ongoing")) or _fmt(_day(e.get("end_datetime"))),
+                ", ".join(e.get("seriousness") or (s.seriousness if isinstance(s.seriousness, list) else []))
+                or str(s.seriousness or "—"),
+                GRADE_LABELS.get(str(e.get("grade") or ""), s.severity or "—"),
+                e.get("causality") or "—", e.get("outcome") or s.outcome or "—"])
     listing = [[r[0], site_label(r[1]), r[3], _fmt(r[4]), _fmt(r[5]), r[6] or "—", "Yes" if r[7] else "No"]
                for r in sorted(period, key=lambda r: (r[1], r[0], r[4] or date.min))]
     names = ["All sites" if s == "ALL" else site_label(s) for s in cols]
@@ -190,9 +209,11 @@ def sections(babies, events_by_baby, saes, deaths, date_from, date_to, site_labe
         "note": "Percent of that site's randomised babies.",
         "columns": ["AE term"] + names, "rows": site_rows,
     }, {
-        "title": "SAE reports (Form Y)" + (" with onset in the period" if date_from or date_to else ""),
-        "note": "One line per report (Initial / Follow-up / Final).",
-        "columns": ["Enrolment ID", "Site", "Report", "SAE", "Onset", "Seriousness", "Severity", "Causality", "Outcome"],
+        "title": "SAEs reported (Form Y), one row per SAE" + (" with onset in the period" if date_from or date_to else ""),
+        "note": "One line per SAE: a report may list several SAEs (PI 2026-12-04). Report = Form Y report number "
+                "and type (Initial / Follow-up / Final); an SAE that led to the death is 'Ongoing at death'.",
+        "columns": ["Enrolment ID", "Site", "Report", "SAE", "Onset", "End", "Seriousness", "Grade", "Causality",
+                    "Outcome"],
         "rows": sae_rows,
     }, {
         "title": "AE line listing, rows started in the period",

@@ -117,6 +117,15 @@ def ae_problems(rows, before, lim) -> list[str]:
         grade_new = prev is None or str(prev.get("grade") or "") != str(e.get("grade") or "")
         if grade_new and str(e.get("grade") or "").strip() == "5" and not lim.get("died"):
             msgs.append("grade 5 means death, but this baby has no death recorded (Form H or Helper 5)")
+        # PI 2026-12-04: an AE that led to the death did not end, and an
+        # ongoing AE has no end date
+        if ch or grade_new or (prev or {}).get("ongoing") != e.get("ongoing"):
+            if to_day(e.get("end_date")) and str(e.get("description") or "").strip().lower().startswith("death"):
+                msgs.append("death has no end date: leave it empty")
+            elif to_day(e.get("end_date")) and str(e.get("grade") or "").strip() == "5":
+                msgs.append("grade 5 (death): leave the end date empty, the event is ongoing at death")
+            elif to_day(e.get("end_date")) and str(e.get("ongoing") or "").strip():
+                msgs.append("it is ticked ongoing: remove the end date or untick ongoing")
         out += [f"Adverse event row {i}: {m}." for m in msgs]
     return out
 
@@ -139,8 +148,13 @@ def sae_list_problems(rows, before, lim) -> list[str]:
     for i, r in enumerate(rows or [], start=1):
         if not isinstance(r, dict):
             continue
-        ch = changed_fields(r, old.get(r.get("row_id")), fields)
-        out += [f"SAE row {i}: {m}." for m in problems(r, SAE_LIST_RULES, lim, ch)]
+        prev = old.get(r.get("row_id"))
+        ch = changed_fields(r, prev, fields)
+        msgs = problems(r, SAE_LIST_RULES, lim, ch)
+        if (ch or (prev or {}).get("ongoing") != r.get("ongoing")) and to_day(r.get("end_date")) \
+                and str(r.get("ongoing") or "").strip():
+            msgs.append("it is ongoing: remove the end date or untick ongoing")
+        out += [f"SAE row {i}: {m}." for m in msgs]
     return out
 
 
@@ -155,7 +169,26 @@ FORM_Y_RULES = [
 ]
 
 
+FORM_Y_EVENT_RULES = [("onset_datetime", "Onset date", "event", None),
+                      ("end_datetime", "End date", "end", "onset_datetime")]
+
+
 def form_y_problems(payload: dict, record, lim) -> list[str]:
-    fields = [f for f, *_ in FORM_Y_RULES]
+    events = payload.get("events") if payload.get("multi_sae") and isinstance(payload.get("events"), list) else []
+    # "Several SAEs": onset / end are each SAE's own (checked below); the
+    # report's are only the summary of them
+    rules = [r for r in FORM_Y_RULES if not (events and r[0] in ("onset_datetime", "end_datetime"))]
+    fields = [f for f, *_ in rules]
     old = {f: getattr(record, f, None) for f in fields} if record is not None else None
-    return [f"Form Y: {m}." for m in problems(payload, FORM_Y_RULES, lim, changed_fields(payload, old, fields))]
+    out = [f"Form Y: {m}." for m in problems(payload, rules, lim, changed_fields(payload, old, fields))]
+    # several SAEs in one report (PI 2026-12-04): each SAE's own onset / end
+    if events:
+        old_ev = {e.get("row_id"): e for e in (getattr(record, "events", None) or []) if isinstance(e, dict)}
+        efields = [f for f, *_ in FORM_Y_EVENT_RULES]
+        for i, e in enumerate(events, start=1):
+            if not isinstance(e, dict):
+                continue
+            ch = changed_fields(e, old_ev.get(e.get("row_id")), efields)
+            out += [f"Form Y SAE {i} ({e.get('term') or 'SAE'}): {m}."
+                    for m in problems(e, FORM_Y_EVENT_RULES, lim, ch)]
+    return out

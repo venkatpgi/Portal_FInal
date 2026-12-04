@@ -45,6 +45,8 @@ function blankRow() {
     notify_initial: "",
     notify_10d: "",
     notify_resolution: "",
+    ongoing: "",
+    report_id: null,
   };
 }
 
@@ -69,6 +71,8 @@ function mapApiToForm(row) {
         notify_initial: dateOnly(r?.notify_initial),
         notify_10d: dateOnly(r?.notify_10d),
         notify_resolution: dateOnly(r?.notify_resolution),
+        ongoing: r?.ongoing || "",
+        report_id: r?.report_id ?? null,
         row_id: r?.row_id || "",
       }))
     : [];
@@ -97,6 +101,11 @@ function buildPayload(data, base = null) {
       notify_initial: emptyToNull(r.notify_initial),
       notify_10d: emptyToNull(r.notify_10d),
       notify_resolution: emptyToNull(r.notify_resolution),
+      // PI 2026-12-04: no end date while ongoing; the SAE that led to a
+      // death did not end ("Ongoing at death")
+      ongoing: slDeathRow(r) ? null : slAtDeath(r) && !r.end_date ? "Ongoing at death"
+        : r.ongoing === "Ongoing" && !r.end_date ? "Ongoing" : null,
+      report_id: r.report_id ?? null,
       row_id: emptyToNull(r.row_id),
     })),
     completed_by: emptyToNull(data.completed_by),
@@ -116,7 +125,12 @@ const SL_RULES = [
   ["notify_10d", "14-day notification", "paper", "start_date"],
   ["notify_resolution", "Resolution notification", "paper", "start_date"],
 ];
+const slDeathRow = (row) => String(row?.sae || "").trim().toLowerCase() === "death";
+const slAtDeath = (row) => !slDeathRow(row) && (/, death$/i.test(String(row?.sae || "").trim()) || row?.ongoing === "Ongoing at death");
 const slProblem = (row, field, lim) => {
+  if (field === "end_date" && row?.end_date && slDeathRow(row)) return "Death has no end date: leave it empty";
+  if (field === "end_date" && row?.end_date && slAtDeath(row)) return "Led to the death: leave it empty (ongoing at death)";
+  if (field === "end_date" && row?.end_date && row?.ongoing === "Ongoing") return "Ticked ongoing: remove the end date";
   const rule = SL_RULES.find(([f]) => f === field);
   if (!rule) return "";
   const [, , kind, startField] = rule;
@@ -243,6 +257,7 @@ export default function SeriousAdverseEventsList() {
     setFormData((p) => {
       const rows = [...(p.rows || [])];
       rows[index] = { ...rows[index], [field]: value };
+      if (field === "ongoing" && value) rows[index].end_date = "";
       return { ...p, rows };
     });
   };
@@ -434,6 +449,17 @@ export default function SeriousAdverseEventsList() {
                       placeholder="SAE description / term"
                       title={`SAE #${i + 1}`}
                     />
+                    {row.report_id && <div className="sl-report-ref">Filed in Form Y report #{row.report_id}</div>}
+                    {String(row.sae || "").trim().toLowerCase() === "death" && (() => {
+                      // PI 2026-12-04: the draft "Death" row duplicates the SAE that led to the death
+                      const fatal = (formData.rows || []).find((r) => /, death$/i.test(String(r.sae || "").trim()));
+                      return fatal ? (
+                        <div className="sl-date-problem">
+                          This draft “Death” row is the same death as “{fatal.sae}”. Copy any dates you need into
+                          that row, then delete this one.
+                        </div>
+                      ) : null;
+                    })()}
                   </div>
                   <div className="form-group">
                     <label>2. Definition number</label>
@@ -473,14 +499,30 @@ export default function SeriousAdverseEventsList() {
                     </div>
                     <div className="form-group">
                       <label>5. End date</label>
-                      <DateField
-                        value={row.end_date}
-                        onChange={(v) => updateRow(i, "end_date", v)}
-                        lim={lim}
-                        kind="end"
-                        start={row.start_date}
-                        problem={slProblem(row, "end_date", lim)}
-                      />
+                      {slDeathRow(row) && !row.end_date ? (
+                        <div className="sl-end-na">Not applicable (death)</div>
+                      ) : slAtDeath(row) && !row.end_date ? (
+                        <div className="sl-at-death">Ongoing at death</div>
+                      ) : (
+                        <>
+                          <DateField
+                            value={row.end_date}
+                            onChange={(v) => updateRow(i, "end_date", v)}
+                            lim={lim}
+                            kind="end"
+                            start={row.start_date}
+                            disabled={row.ongoing === "Ongoing"}
+                            problem={slProblem(row, "end_date", lim)}
+                          />
+                          {!slAtDeath(row) && !slDeathRow(row) && (
+                            <label className="sl-ongoing">
+                              <input type="checkbox" checked={row.ongoing === "Ongoing"}
+                                onChange={(e) => updateRow(i, "ongoing", e.target.checked ? "Ongoing" : "")} />
+                              Ongoing
+                            </label>
+                          )}
+                        </>
+                      )}
                     </div>
                   </div>
                 </div>

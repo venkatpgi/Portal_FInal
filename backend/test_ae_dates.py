@@ -42,7 +42,9 @@ def test_future_date_is_refused_while_admitted():
 
 
 def test_dates_on_the_limits_are_fine():
-    _check_ae_dates([{"start_date": "2026-11-20", "end_date": "2026-11-28", "grade": "5"}], [], DIED)
+    _check_ae_dates([{"start_date": "2026-11-20", "end_date": "2026-11-28", "grade": "4"}], [], DIED)
+    # grade 5 (death) has no end date: ongoing at death (PI 2026-12-04)
+    _check_ae_dates([{"start_date": "2026-11-20", "grade": "5", "ongoing": "Ongoing at death"}], [], DIED)
     _check_ae_dates([{"start_date": "2026-11-20", "end_date": "2026-12-04"}], [], ADMITTED)
 
 
