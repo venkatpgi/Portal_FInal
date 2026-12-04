@@ -17,3 +17,11 @@ test("calendar limits", () => {
   expect(dateBounds(LIM, { kind: "paper", start: "2026-11-25" })).toEqual({ minDate: "2026-11-25", maxDate: "2026-12-04" });
   expect(dateBounds(null)).toEqual({ minDate: "", maxDate: "" });
 });
+
+test("end dates: after discharge allowed, after a death in hospital not", () => {
+  const discharged = { dob: "2026-11-20", end: "2026-11-28", died: false, today: "2026-12-04" };
+  expect(dateProblem("2026-12-01", discharged, { kind: "end", start: "2026-11-25" })).toBe("");
+  expect(dateProblem("2026-11-29", LIM, { kind: "end", start: "2026-11-25" })).toBe("After 28/11/2026 (death)");
+  expect(dateBounds(discharged, { kind: "end" }).maxDate).toBe("2026-12-04");
+  expect(dateBounds(LIM, { kind: "end" }).maxDate).toBe("2026-11-28");
+});

@@ -37,3 +37,11 @@ def test_form_y():
     ok = {"onset_datetime": "2026-11-25T10:00", "end_datetime": "2026-11-28T17:00", "report_date": "2026-11-26",
           "date_of_death": "2026-11-28", "reporter_date": "2026-12-01", "investigator_date": "2026-12-02"}
     assert form_y_problems(ok, None, LIM) == []
+
+
+def test_sae_and_form_y_end_dates():
+    """End dates may pass discharge, not a death in hospital (PI 2026-12-04)."""
+    discharged = dict(LIM, died=False)
+    assert sae_list_problems([{"start_date": "2026-11-25", "end_date": "2026-12-01"}], [], discharged) == []
+    assert sae_list_problems([{"start_date": "2026-11-25", "end_date": "2026-12-01"}], [], LIM)[0].endswith("when the baby died.")
+    assert form_y_problems({"onset_datetime": "2026-11-25T10:00", "end_datetime": "2026-12-01T10:00"}, None, discharged) == []
