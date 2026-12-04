@@ -103,7 +103,7 @@ function buildPayload(data, base = null) {
       notify_resolution: emptyToNull(r.notify_resolution),
       // PI 2026-12-04: no end date while ongoing; the SAE that led to a
       // death did not end ("Ongoing at death")
-      ongoing: slAtDeath(r) && !r.end_date ? "Ongoing at death"
+      ongoing: slDeathRow(r) ? null : slAtDeath(r) && !r.end_date ? "Ongoing at death"
         : r.ongoing === "Ongoing" && !r.end_date ? "Ongoing" : null,
       report_id: r.report_id ?? null,
       row_id: emptyToNull(r.row_id),
@@ -125,8 +125,10 @@ const SL_RULES = [
   ["notify_10d", "14-day notification", "paper", "start_date"],
   ["notify_resolution", "Resolution notification", "paper", "start_date"],
 ];
-const slAtDeath = (row) => /, death$/i.test(String(row?.sae || "").trim()) || row?.ongoing === "Ongoing at death";
+const slDeathRow = (row) => String(row?.sae || "").trim().toLowerCase() === "death";
+const slAtDeath = (row) => !slDeathRow(row) && /, death$/i.test(String(row?.sae || "").trim()) || row?.ongoing === "Ongoing at death";
 const slProblem = (row, field, lim) => {
+  if (field === "end_date" && row?.end_date && slDeathRow(row)) return "Death has no end date: leave it empty";
   if (field === "end_date" && row?.end_date && slAtDeath(row)) return "Led to the death: leave it empty (ongoing at death)";
   if (field === "end_date" && row?.end_date && row?.ongoing === "Ongoing") return "Ticked ongoing: remove the end date";
   const rule = SL_RULES.find(([f]) => f === field);
@@ -497,7 +499,9 @@ export default function SeriousAdverseEventsList() {
                     </div>
                     <div className="form-group">
                       <label>5. End date</label>
-                      {slAtDeath(row) && !row.end_date ? (
+                      {slDeathRow(row) && !row.end_date ? (
+                        <div className="sl-end-na">Not applicable (death)</div>
+                      ) : slAtDeath(row) && !row.end_date ? (
                         <div className="sl-at-death">Ongoing at death</div>
                       ) : (
                         <>
@@ -510,7 +514,7 @@ export default function SeriousAdverseEventsList() {
                             disabled={row.ongoing === "Ongoing"}
                             problem={slProblem(row, "end_date", lim)}
                           />
-                          {!slAtDeath(row) && (
+                          {!slAtDeath(row) && !slDeathRow(row) && (
                             <label className="sl-ongoing">
                               <input type="checkbox" checked={row.ongoing === "Ongoing"}
                                 onChange={(e) => updateRow(i, "ongoing", e.target.checked ? "Ongoing" : "")} />

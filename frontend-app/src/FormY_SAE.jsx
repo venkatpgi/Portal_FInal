@@ -225,6 +225,9 @@ function blankEvent(extra = {}) {
     seriousness: [], action_taken: "", ...extra,
   };
 }
+/** An SAE written as "Death": death is an outcome, not an event with an
+ * onset and an end; it has its date of death only (PI 2026-12-04). */
+const isDeathTerm = (t) => /^\s*death\b/i.test(String(t || ""));
 /** "Death" under an SAE's own seriousness = this SAE led to the death. */
 const evDied = (e) => (e?.seriousness || []).includes("Death") || !!e?.led_to_death;
 
@@ -458,12 +461,14 @@ const FY_RULES = [
 // each SAE's own onset (between birth and the end of stay) and end (not
 // before its onset; none when ongoing or when it led to the death)
 const evProblem = (ev, field, lim) => {
+  if (/^\s*death\b/i.test(String(ev.term || ""))) return "";
   if (field === "onset_date") return dateProblem(ev.onset_date, lim, { kind: "event" });
   if (ev.ongoing || ev.led_to_death) return "";
   return dateProblem(ev.end_date, lim, { kind: "end", start: ev.onset_date, startLabel: "onset date" });
 };
 
-const fyRules = (data) => (data?.multi_sae ? FY_RULES : [...FY_ONE_SAE_RULES, ...FY_RULES]);
+const fyRules = (data) => (data?.multi_sae || /^\s*death\b/i.test(String(data?.diagnosis || ""))
+  ? FY_RULES : [...FY_ONE_SAE_RULES, ...FY_RULES]);
 const fyProblem = (data, field, lim) => {
   const rule = fyRules(data).find(([f]) => f === field);
   if (!rule) return "";
@@ -737,6 +742,10 @@ export default function FormY_SAE() {
     if (k !== i) return e;
     const next = { ...e, [field]: value };
     if (field === "ongoing" && value) Object.assign(next, { end_date: "", end_time: "" });
+    if (field === "term" && isDeathTerm(value)) {
+      Object.assign(next, { seriousness: ["Death"], led_to_death: true, grade: "5", outcome: "Fatal",
+        onset_date: "", onset_time: "", end_date: "", end_time: "", ongoing: false });
+    }
     if (field === "seriousness") {
       next.led_to_death = (value || []).includes("Death");
       if (next.led_to_death) Object.assign(next, { end_date: "", end_time: "", ongoing: false, outcome: "Fatal" });
@@ -1287,6 +1296,7 @@ export default function FormY_SAE() {
           <div className="fy-ae-pick">
             <div className="fy-ae-pick-title">Pick from the AE list (tick to add, untick to remove)</div>
             {aeRows.map((e, i) => {
+              if (isDeathTerm(e.description)) return null;     // the death is ticked on the SAE that caused it
               const key = aeKey(e, i);
               const on = (formData.events || []).some((x) => x.ae_row_id === key);
               const near = !on && (formData.events || []).some((x) => x.onset_date && e.start_date
@@ -1326,6 +1336,12 @@ export default function FormY_SAE() {
                     onChange={(e) => updateEvent(i, "definition_no", e.target.value)} />
                 </div>
               </div>
+              {isDeathTerm(ev.term) ? (
+                <div className="fy-death-only">
+                  Death is the outcome, not an event: it has no onset or end, only the date of death (section IV).
+                  If an SAE caused it, write that SAE here instead and tick Death under its seriousness.
+                </div>
+              ) : (
               <div className="fy-grid-2">
                 <div className="form-group">
                   <label>6. Onset date &amp; time</label>
@@ -1367,12 +1383,15 @@ export default function FormY_SAE() {
                   )}
                 </div>
               </div>
+              )}
               <div className="fy-sae-item">
-                <label>9. Seriousness criteria of this SAE</label>
-                <Chips multi options={SERIOUSNESS_OPTIONS} value={ev.seriousness}
-                  onChange={(v) => updateEvent(i, "seriousness", v)} />
-                {evDied(ev) && (
-                  <small className="fy-hint fy-hint-warn">Death ticked: this SAE led to the death. It did not end (ongoing at death); outcome Fatal.</small>
+                <label>9. Seriousness criterion of this SAE (choose one)</label>
+                <Chips options={SERIOUSNESS_OPTIONS}
+                  value={SERIOUSNESS_OPTIONS.find((o) => (ev.seriousness || []).includes(o)) || ""}
+                  disabled={isDeathTerm(ev.term)}
+                  onChange={(v) => updateEvent(i, "seriousness", v ? [v] : [])} />
+                {evDied(ev) && !isDeathTerm(ev.term) && (
+                  <small className="fy-hint fy-hint-warn">Death chosen: this SAE led to the death. It did not end (ongoing at death); outcome Fatal.</small>
                 )}
               </div>
               <div className="fy-grid-3">
@@ -1541,6 +1560,12 @@ export default function FormY_SAE() {
             />
           </div>
         </div>
+        {isDeathTerm(formData.diagnosis) ? (
+          <div className="fy-death-only">
+            Death is the outcome, not an event: it has no onset or end, only the date of death (13 b). If an SAE
+            caused it, write that SAE as the diagnosis and answer 13 (a) Yes.
+          </div>
+        ) : (<>
         <div className="fy-grid-2">
           <div className="form-group">
             <label>6. Onset date &amp; time</label>
@@ -1605,6 +1630,7 @@ export default function FormY_SAE() {
           />
           8. Ongoing (event not yet ended)
         </label>}
+        </>)}
       </SectionCard>
 
       <SectionCard icon={ShieldAlert} num="III" title="Seriousness criteria">

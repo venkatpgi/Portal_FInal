@@ -41,6 +41,14 @@ CAUSALITY_ORDER = ["Not Related (Clearly extraneous)", "Unlikely (Doubtfully rel
 SPONSOR_ORDER = ["Unrelated", "Awaiting sponsor assessment", "Related"]
 
 
+def is_death_term(term) -> bool:
+    """An SAE written as "Death" (e.g. the portal's draft row, or a death of
+    unknown cause): death is an outcome, not an event with an onset and an
+    end (PI 2026-12-04). It has its date of death only."""
+    import re
+    return bool(re.match(r"\s*death\b", str(term or ""), re.I))
+
+
 def _get(sae, k):
     return sae.get(k) if isinstance(sae, dict) else getattr(sae, k, None)
 
@@ -74,6 +82,13 @@ def report_events(sae) -> list[dict]:
     fatal = is_fatal(SimpleNamespace(seriousness=_get(sae, "seriousness"), outcome=_get(sae, "outcome")))
     led = bool(fatal and _get(sae, "death_from_event"))
     linked = _get(sae, "linked_ae") if isinstance(_get(sae, "linked_ae"), dict) else None
+    if is_death_term(term):
+        when = _get(sae, "date_of_death") or _get(sae, "onset_datetime")
+        return [{"row_id": "legacy", "term": term, "definition_no": None, "linked_ae": linked,
+                 "onset_datetime": when, "end_datetime": None, "ongoing": None, "grade": "5",
+                 "outcome": "Fatal", "led_to_death": True, "causality": _get(sae, "causality"),
+                 "sponsor_causality": _get(sae, "sponsor_causality"), "seriousness": ["Death"],
+                 "action_taken": _get(sae, "action_taken")}]
     return [{
         "row_id": "legacy", "term": term, "definition_no": (linked or {}).get("definition_no"),
         "linked_ae": linked, "onset_datetime": _get(sae, "onset_datetime"),
@@ -101,6 +116,8 @@ def check_events(events, fatal: bool) -> str | None:
     for i, e in enumerate(events, start=1):
         if not _txt(e.get("term")) and any(_txt(v) for k, v in e.items() if k not in ("row_id", "ongoing")):
             return f"SAE {i}: enter the term (what the SAE is) or remove the row."
+        if is_death_term(e.get("term")) and _txt(e.get("end_datetime")):
+            return f"SAE {i} is the death itself: it has its date of death only, no end date."
         if led_to_death(e) and _txt(e.get("end_datetime")):
             return (f"SAE {i} ({_txt(e.get('term'))}) led to the death: leave its end date empty. "
                     "It did not end; it is recorded as ongoing at death.")
@@ -125,10 +142,16 @@ def summarize(payload: dict) -> None:
         ser = [x for x in (e.get("seriousness") or []) if x] if isinstance(e.get("seriousness"), list) else []
         if led_to_death(e) and "Death" not in ser:
             ser = ["Death", *ser]
+        if is_death_term(e.get("term")):        # death itself: its date, no onset / end
+            ser = ["Death"]
+            e.update(onset_datetime=payload.get("date_of_death") or e.get("onset_datetime"),
+                     end_datetime=None, ongoing=None, grade="5")
         e["seriousness"] = ser
         e["led_to_death"] = "Death" in ser
-        if e["led_to_death"]:
+        if e["led_to_death"] and not is_death_term(e.get("term")):
             e.update(ongoing=AT_DEATH, end_datetime=None, outcome="Fatal")
+        elif e["led_to_death"]:
+            e["outcome"] = "Fatal"
         elif e.get("ongoing") == AT_DEATH:
             e["ongoing"] = ONGOING
         if e.get("ongoing"):
@@ -195,8 +218,8 @@ def list_rows(sae) -> list[dict]:
             "sae": event_title(e.get("term"), bool(e.get("led_to_death"))),
             "definition_no": e.get("definition_no") or linked.get("definition_no"),
             "start_date": (_txt(e.get("onset_datetime"))[:10] or fallback),
-            "end_date": _txt(e.get("end_datetime"))[:10] or None,
-            "ongoing": STATUS_LABEL.get(e.get("ongoing")),
+            "end_date": None if is_death_term(e.get("term")) else (_txt(e.get("end_datetime"))[:10] or None),
+            "ongoing": None if is_death_term(e.get("term")) else STATUS_LABEL.get(e.get("ongoing")),
             "report_id": _get(sae, "id"),
         })
     return sorted(rows, key=lambda r: not r["sae"].endswith(", Death"))
@@ -378,7 +401,12 @@ def apply_rules(payload: dict, old=None) -> str | None:
     if fatal and payload.get("death_from_event") is False:
         return ("This report is marked as a death, but the death did not come from this SAE. Remove Death and "
                 "Fatal here, and file a separate SAE report for the death.")
-    if fatal and payload.get("death_from_event") is True:
+    if is_death_term(payload.get("diagnosis")):           # the death itself: no onset / end
+        if _txt(payload.get("end_datetime")):
+            return "This SAE is the death itself: it has its date of death only, no end date."
+        payload["onset_datetime"] = payload.get("date_of_death") or payload.get("onset_datetime")
+        payload["ongoing"] = False
+    elif fatal and payload.get("death_from_event") is True:
         if _txt(payload.get("end_datetime")):
             return ("This SAE led to the death: leave its end date empty. It did not end; it is recorded as "
                     "ongoing at death.")
