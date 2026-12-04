@@ -729,6 +729,23 @@ export default function FormY_SAE() {
   const sameCausalityForAll = () => setEvents((evs) => evs.map((e) => ({
     ...e, causality: evs[0]?.causality || "", sponsor_causality: evs[0]?.sponsor_causality || "",
   })));
+  // An SAE copied from an AE row in an older report has no row link: match
+  // it to its AE row, so that row shows as ticked and cannot be added twice.
+  useEffect(() => {
+    if (!aeRows.length) return;
+    setFormData((p) => {
+      let changed = false;
+      const events = (p.events || []).map((ev) => {
+        if (ev.ae_row_id || !ev.linked_ae) return ev;
+        const row = findLinkedAeRow(aeRows, ev.linked_ae);
+        const k = row ? aeRows.indexOf(row) : -1;
+        if (k < 0) return ev;
+        changed = true;
+        return { ...ev, ae_row_id: aeKey(row, k) };
+      });
+      return changed ? { ...p, events } : p;
+    });
+  }, [aeRows, formData._record_id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggleSeriousness = (item) => {
     setIsSaved(false);
