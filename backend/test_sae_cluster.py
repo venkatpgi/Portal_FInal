@@ -142,3 +142,32 @@ def test_listed_sae_that_led_to_death_is_renamed_and_draft_death_goes():
     assert [r["sae"] for r in add_to_list(rows, {"sae": "Neonatal Pulmonary Hemorrhage, Death"})] == [
         "Neonatal Pulmonary Hemorrhage, Death", "Death", "Shock"]
     assert add_to_list(rows, {"sae": "Shock"}) == [r for r in rows]          # not fatal: unchanged
+
+
+def test_death_itself_has_no_onset_or_end():
+    """PI 2026-12-04: an SAE written as "Death" is the outcome; it has its date of death only."""
+    one = {"report_type": "Initial", "multi_sae": False, "diagnosis": "Death", "seriousness": ["Death"],
+           "outcome": "Fatal", "death_from_event": True, "date_of_death": "2026-11-28",
+           "onset_datetime": "2026-11-27T17:30", "end_datetime": None}
+    assert apply_rules(one) is None
+    assert one["onset_datetime"] == "2026-11-28" and one["ongoing"] is False
+    one["end_datetime"] = "2026-11-28T17:00"
+    assert "death itself" in apply_rules(one)
+    old = NS(diagnosis="Death", seriousness=["Death"], outcome="Fatal", death_from_event=True, linked_ae=None,
+             onset_datetime="2026-11-27T17:30", end_datetime="2026-11-28T17:00", ongoing=False,
+             date_of_death="2026-11-28", severity=None, causality=None, sponsor_causality=None, events=None,
+             action_taken=None, id=7)
+    ev = report_events(old)[0]
+    assert ev["ongoing"] is None and ev["end_datetime"] is None and ev["onset_datetime"] == "2026-11-28"
+    row = list_rows(old)[0]
+    assert row["sae"] == "Death" and row["ongoing"] is None and row["end_date"] is None
+    p = cluster()
+    p["events"].append({"row_id": "d", "term": "Death", "onset_datetime": "2026-12-03T05:00"})
+    assert apply_rules(p) is None
+    d = p["events"][3]
+    assert d["onset_datetime"] == "2026-12-03" and d["ongoing"] is None and d["seriousness"] == ["Death"]
+
+
+def test_ae_death_row_has_no_end_date():
+    assert ae_problems([{"description": "Death", "start_date": "2026-11-28", "end_date": "2026-11-28",
+                         "grade": "5"}], [], LIM) == ["Adverse event row 1: death has no end date: leave it empty."]

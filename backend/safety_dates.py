@@ -120,7 +120,9 @@ def ae_problems(rows, before, lim) -> list[str]:
         # PI 2026-12-04: an AE that led to the death did not end, and an
         # ongoing AE has no end date
         if ch or grade_new or (prev or {}).get("ongoing") != e.get("ongoing"):
-            if to_day(e.get("end_date")) and str(e.get("grade") or "").strip() == "5":
+            if to_day(e.get("end_date")) and str(e.get("description") or "").strip().lower().startswith("death"):
+                msgs.append("death has no end date: leave it empty")
+            elif to_day(e.get("end_date")) and str(e.get("grade") or "").strip() == "5":
                 msgs.append("grade 5 (death): leave the end date empty, the event is ongoing at death")
             elif to_day(e.get("end_date")) and str(e.get("ongoing") or "").strip():
                 msgs.append("it is ticked ongoing: remove the end date or untick ongoing")

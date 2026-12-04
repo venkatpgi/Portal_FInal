@@ -7186,7 +7186,9 @@ def _mark_ae_ongoing_at_death(rows) -> list:
     the date check to refuse."""
     out = []
     for e in rows or []:
-        if isinstance(e, dict) and str(e.get("grade") or "").strip() == "5" and not fc.answered(e.get("end_date")):
+        if isinstance(e, dict) and str(e.get("description") or "").strip().lower().startswith("death"):
+            e = {**e, "ongoing": None}            # death itself: no end date, no "ongoing"
+        elif isinstance(e, dict) and str(e.get("grade") or "").strip() == "5" and not fc.answered(e.get("end_date")):
             e = {**e, "ongoing": "Ongoing at death"}
         elif isinstance(e, dict) and e.get("ongoing") == "Ongoing at death" and str(e.get("grade") or "").strip() != "5":
             e = {**e, "ongoing": "Ongoing"}

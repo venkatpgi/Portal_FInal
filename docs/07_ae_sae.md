@@ -179,6 +179,15 @@ Known gap: hyperglycaemia from Helper 5 only sees readings > 180 mg/dL
   SAE); a Follow-up / Final fills the 14-day date of every SAE in it. The AE /
   SAE summary lists one row per SAE and counts SAEs and reports separately.
   The Word report has a table of the SAEs.
+- **"Death" itself (PI 2026-12-04, `sae_rules.is_death_term`).** An SAE written
+  as "Death" (the portal's draft row, or a death of unknown cause) is the
+  outcome, not an event: Form Y shows no onset or end for it (date of death
+  only, 13 b / section IV), the server stores onset = date of death, no end and
+  no "ongoing", and an end date is refused. The AE list and SAE list "Death"
+  rows show "Not applicable (death)" in the end column. "Ongoing at death" is
+  only for a real SAE that caused the death ("Shock, Death"). The Form Y AE
+  picker does not offer the draft "Death" row. In "Several SAEs", each SAE has
+  **one** seriousness criterion (single choice).
 - **A listed SAE that led to the death (PI 2026-12-04, `sae_rules.add_to_list`).**
   When a fatal report names an SAE already on the SAE list under its plain
   name, that row is renamed "<SAE>, Death", marked "Ongoing at death" and its

@@ -400,3 +400,4 @@
 .sl-ongoing { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12.5px; font-weight: 600; color: #334155; cursor: pointer; }
 .sl-report-ref { margin-top: 4px; font-size: 11.5px; color: #0f766e; font-weight: 600; }
 .sl-ongoing input[type="checkbox"] { -webkit-appearance: checkbox !important; appearance: auto !important; width: 16px !important; height: 16px !important; min-height: 16px !important; padding: 0 !important; border: 0 !important; accent-color: #0284c7; }
+.sl-end-na { padding: 8px 10px; border-radius: 8px; background: #f1f5f9; color: #475569; font-weight: 600; font-size: 12.5px; }
