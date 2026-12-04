@@ -229,7 +229,7 @@ function blankEvent(extra = {}) {
  * onset and an end; it has its date of death only (PI 2026-12-04). */
 const isDeathTerm = (t) => /^\s*death\b/i.test(String(t || ""));
 /** "Death" under an SAE's own seriousness = this SAE led to the death. */
-const evDied = (e) => (e?.seriousness || []).includes("Death") || !!e?.led_to_death;
+const evDied = (e) => isDeathTerm(e?.term) || (e?.seriousness || []).includes("Death") || !!e?.led_to_death;
 
 const eventHasData = (e) => !!(String(e?.term || "").trim() || e?.ae_row_id || e?.onset_date || e?.grade);
 
@@ -276,6 +276,7 @@ function legacyEvents(row) {
 
 function eventToApi(e) {
   const led = evDied(e);
+  const death = isDeathTerm(e.term);
   return {
     row_id: e.row_id,
     term: emptyToNull(String(e.term || "").trim()),
@@ -285,7 +286,7 @@ function eventToApi(e) {
     onset_datetime: joinDateTime(e.onset_date, e.onset_time),
     end_datetime: led || e.ongoing ? null : joinDateTime(e.end_date, e.end_time),
     ongoing: led ? AT_DEATH : e.ongoing ? ONGOING : null,
-    grade: emptyToNull(e.grade),
+    grade: death ? "5" : emptyToNull(e.grade),
     outcome: led ? "Fatal" : emptyToNull(e.outcome),
     led_to_death: led,
     causality: emptyToNull(e.causality),
@@ -1387,7 +1388,7 @@ export default function FormY_SAE() {
               <div className="fy-sae-item">
                 <label>9. Seriousness criterion of this SAE (choose one)</label>
                 <Chips options={SERIOUSNESS_OPTIONS}
-                  value={SERIOUSNESS_OPTIONS.find((o) => (ev.seriousness || []).includes(o)) || ""}
+                  value={isDeathTerm(ev.term) ? "Death" : SERIOUSNESS_OPTIONS.find((o) => (ev.seriousness || []).includes(o)) || ""}
                   disabled={isDeathTerm(ev.term)}
                   onChange={(v) => updateEvent(i, "seriousness", v ? [v] : [])} />
                 {evDied(ev) && !isDeathTerm(ev.term) && (
@@ -1397,7 +1398,8 @@ export default function FormY_SAE() {
               <div className="fy-grid-3">
                 <div className="form-group">
                   <label>10. Grade (INC NAESS)</label>
-                  <select className="fy-input" value={ev.grade} onChange={(e) => updateEvent(i, "grade", e.target.value)}>
+                  <select className="fy-input" value={isDeathTerm(ev.term) ? "5" : ev.grade} disabled={isDeathTerm(ev.term)}
+                    onChange={(e) => updateEvent(i, "grade", e.target.value)}>
                     <option value="">—</option>
                     {SEVERITY_OPTIONS.map((o, k) => <option key={o} value={String(k + 1)}>{o}</option>)}
                   </select>
