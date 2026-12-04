@@ -67,7 +67,7 @@ SECTIONS = {
         ("nec_stoma", "BOOLEAN"), ("nec_surgery_type", "VARCHAR"),
         ("pdhm_days", "INTEGER"), ("pn_acidosis", "BOOLEAN"), ("pn_adverse", "VARCHAR"),
         ("pn_cholestasis", "BOOLEAN"), ("pn_days_summary", "INTEGER"),
-        ("pn_electrolyte", "BOOLEAN"), ("pn_hypercapnia", "BOOLEAN"),
+        ("pn_electrolyte", "BOOLEAN"), ("pn_pnald", "BOOLEAN"), ("pn_hypercapnia", "BOOLEAN"),
         ("pn_other", "BOOLEAN"), ("pn_other_text", "VARCHAR"), ("probiotic", "VARCHAR"),
         ("strain_bi", "BOOLEAN"), ("strain_mono", "BOOLEAN"), ("strain_multi", "BOOLEAN"),
         ("tpn_associated", "VARCHAR"),

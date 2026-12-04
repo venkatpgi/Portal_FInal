@@ -640,8 +640,11 @@ export function mmlDropdownDateOptions(now = new Date(), cutoffHour = MML_DROPDO
 
 /** Default selected sheet date when opening Helper Form 5. */
 export function mmlDefaultSheetDate(now = new Date(), cutoffHour = MML_DROPDOWN_CUTOFF_HOUR) {
+  // The sheet in progress (PI 2026-12-04): before 08:00 it is yesterday's
+  // (it runs to 07:59 today), from 08:00 today's; same as the server's
+  // _mml_sheet_date. It used to pick today's date before 08:00 too.
   const opts = mmlDropdownDateOptions(now, cutoffHour);
-  return opts[opts.length - 1].value;
+  return opts[0].value;
 }
 
 /**

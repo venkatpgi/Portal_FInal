@@ -1949,7 +1949,7 @@ export default function FormI() {
           {renderRopNote(36)}
           <div className="crf-encounter-row">
             <Mini label="22. Method of Encounter">
-              <RSelect name="encounter36_method" options={["Direct", "Telephonic"]} />
+              <RSelect name="encounter36_method" options={["Direct", "Telephonic", "External Hospital"]} />
             </Mini>
             {formData.encounter36_method === "Telephonic" && (
               <>
@@ -2076,7 +2076,7 @@ export default function FormI() {
           {renderRopNote(40)}
           <div className="crf-encounter-row">
             <Mini label="42. Method of Encounter">
-              <RSelect name="encounter40_method" options={["Direct", "Telephonic"]} />
+              <RSelect name="encounter40_method" options={["Direct", "Telephonic", "External Hospital"]} />
             </Mini>
             {formData.encounter40_method === "Telephonic" && (
               <>
@@ -2187,7 +2187,7 @@ export default function FormI() {
           {renderRopNote(44)}
           <div className="crf-encounter-row">
             <Mini label="59. Method of Encounter">
-              <RSelect name="encounter44_method" options={["Direct", "Telephonic"]} />
+              <RSelect name="encounter44_method" options={["Direct", "Telephonic", "External Hospital"]} />
             </Mini>
             {formData.encounter44_method === "Telephonic" && (
               <>
