@@ -831,7 +831,7 @@ export default function AdverseEventsForm() {
                           placeholder="S.No (code)"
                         />
                       </td>
-                      <td style={{ minWidth: 130 }}>
+                      <td style={{ minWidth: 150 }}>
                         <DateField
                           value={row.start_date}
                           onChange={(v) => updateRow(idx, "start_date", v)}
@@ -842,7 +842,7 @@ export default function AdverseEventsForm() {
                           <div className="ae-grade-mismatch">{aeStartProblem(row, lim)}</div>
                         )}
                       </td>
-                      <td style={{ minWidth: 130 }}>
+                      <td style={{ minWidth: 150 }}>
                         {isDeathRow(row) && !row.end_date ? (
                           <div className="ae-end-na">Not applicable (death)</div>
                         ) : atDeath(row) && !row.end_date ? (
