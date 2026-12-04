@@ -3729,8 +3729,9 @@ def get_gi_prefill(
       nec_surgery/nec_surgery_type/nec_resection(_length)/nec_stoma have no
       day-log equivalent at all (the log only flags NEC was suspected, not
       what was done about it).
-    - age_first_feed: earliest day `enteral_feeds_received` was true,
-      same earliest-day-minus-1 pattern as nec_age_days.
+    - age_first_feed: earliest day `enteral_feeds_received` was true or any
+      feed volume was recorded (DMS 5.4.A / Helper 4), same
+      earliest-day-minus-1 pattern as nec_age_days.
     - pdhm_days / ebm_days / bm_days / fm_days: day log's `feed_type` is a
       comma-separated string per day (e.g. "PDHM,EBM,BM") — same format as
       `support_modes` elsewhere in this file — so each is a day-count of
@@ -3799,7 +3800,7 @@ def get_gi_prefill(
     age_full_feeds_val = dms_gi_feed.age_at_full_feeds_ml_kg(merged_feed)
     age_shift = _sheet_age_shift(db, enrollment_id)   # Helper day -> age (PI 2026-11-30)
     if age_full_feeds_val is not None:
-        age_full_feeds_val += age_shift
+        age_full_feeds_val = max(0, age_full_feeds_val + age_shift)
 
     nec_date = None
     nec_age_days = None
@@ -3809,10 +3810,14 @@ def get_gi_prefill(
         if nicu and nicu.day1_date:   # Day 1 date = first sheet
             nec_date = (nicu.day1_date + timedelta(days=min(nec_days) - 1)).isoformat()
 
+    # First enteral feed: the earliest Helper 3 day ticked "Enteral feeds
+    # received", or the earliest day with any feed volume in DMS 5.4.A / Helper 4
+    # (PI 2026-12-04: autofill even when the Helper 3 tick was missed).
     age_first_feed = None
-    feed_days = [l.nicu_day for l in logs if l.enteral_feeds_received is True]
+    feed_days = [l.nicu_day for l in logs if l.enteral_feeds_received is True and l.nicu_day]
+    feed_days += [d for d, v in merged_feed if d and v is not None and v > 0]
     if feed_days:
-        age_first_feed = min(feed_days) - 1 + age_shift
+        age_first_feed = max(0, min(feed_days) - 1 + age_shift)
 
     def _yn_or_none(attr):
         if not logs:
@@ -4273,6 +4278,14 @@ def get_cv_prefill(
         "pda_pcm": ("PCM" in pda_agents) if cv_has_signal else None,
         "pda_cumulative_dose": mml_pda.get("cumulative_dose") if mml_pda_any else None,
         "pda_courses": mml_pda.get("courses") if mml_pda_any else None,
+        **{
+            f"pda_{key}_{metric}": (
+                (mml_pda.get("per_agent") or {}).get(agent, {}).get(metric)
+                if mml_pda_any else None
+            )
+            for key, agent in (("indo", "Indo"), ("ibu", "Ibu"), ("pcm", "PCM"))
+            for metric in ("courses", "cumulative_dose")
+        },
         "evidence": _evidence_yes(logs, "Helper 2", [
             ("hs_pda", lambda l: l.hs_pda is True),
             ("shock", lambda l: l.shock is True),

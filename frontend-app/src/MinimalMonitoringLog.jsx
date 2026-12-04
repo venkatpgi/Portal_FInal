@@ -29,7 +29,6 @@ import {
 } from "./utils/datetime";
 import { buildMmlStampTimeWarnings, mmlStampTimeErrorMessage } from "./utils/mmlStampValidation";
 import {
-  readRememberedMmlSheetDate,
   rememberMmlSheetDate,
   markMmlRespDirtyForHelper,
 } from "./utils/helperSession";
@@ -969,12 +968,13 @@ function PillMulti({ options, value = [], onChange, disabled }) {
   );
 }
 
-function PillSingle({ options, value, onChange, disabled }) {
+// labels: optional {value: shown text}; the saved value stays the short code.
+function PillSingle({ options, value, onChange, disabled, labels }) {
   return (
     <div className="rcn-pills mml-pills-compact">
       {options.map(opt => (
         <button key={opt} type="button" className={`rcn-pill${value === opt ? " rcn-pill--on" : ""}`}
-          onClick={() => !disabled && onChange(value === opt ? "" : opt)} disabled={disabled}>{opt}</button>
+          onClick={() => !disabled && onChange(value === opt ? "" : opt)} disabled={disabled}>{labels?.[opt] ?? opt}</button>
       ))}
     </div>
   );
@@ -3098,14 +3098,15 @@ export default function MinimalMonitoringLog() {
     (async () => {
       const list = await loadSheetDates();
       if (cancelled) return;
-      // Reopen a remembered sheet only if it still takes new readings: an
-      // earlier sheet opened for a correction should not greet the next shift.
+      // Always open the current sheet (PI 2026-12-04): a sheet runs 08:00 ->
+      // 07:59 next morning, so before 08:00 it is yesterday's date, from
+      // 08:00 today's. A sheet opened earlier for a correction (remembered
+      // in this tab) no longer greets the next visit; the date picker
+      // still reaches the earlier sheets.
       const open = list.filter(d => d.mode === "open");
-      let ymd = readRememberedMmlSheetDate(enrollmentId);
-      if (!open.some(d => d.date === ymd)) {
-        const def = mmlDefaultSheetDate();
-        ymd = (open.find(d => d.date === def) || open[0] || list.find(d => d.mode !== "closed") || list[0]).date;
-      }
+      const def = mmlDefaultSheetDate();
+      const ymd = (list.find(d => d.date === def && d.mode !== "closed")
+        || open[0] || list.find(d => d.mode !== "closed") || list[0])?.date || def;
       loadSheetForDate(ymd);
     })();
     return () => { cancelled = true; };
@@ -3526,6 +3527,7 @@ export default function MinimalMonitoringLog() {
               <>
                 <Item n={1} label="Agent for Medical Rx of PDA">
                   <PillSingle options={["Indo", "Ibu", "PCM"]}
+                    labels={{ Indo: "Indomethacin", Ibu: "Ibuprofen", PCM: "Paracetamol" }}
                     value={listFirst(e.pda_agent)}
                     onChange={v => setEntryField("cv_d", i, "pda_agent", asSingleList(v))}
                     disabled={!isEditable} />

@@ -1100,6 +1100,17 @@ def collect_pda_medical_from_mml_logs(mml_logs) -> Dict[str, Any]:
     doses: List[float] = []
     course_count = 0
     any_filled = False
+    # Per-agent tallies for the split Form H items 129–130. A course counts
+    # toward every agent named on that entry; its dose is attributed only
+    # when the entry names exactly one agent (a shared dose can't be split).
+    agent_courses: Dict[str, int] = {}
+    agent_doses: Dict[str, List[float]] = {}
+
+    def _tally(entry_agents: set, dose: Optional[float]) -> None:
+        for a in entry_agents:
+            agent_courses[a] = agent_courses.get(a, 0) + 1
+        if dose is not None and len(entry_agents) == 1:
+            agent_doses.setdefault(next(iter(entry_agents)), []).append(dose)
 
     for row in mml_logs or []:
         row_had_entries = False
@@ -1115,7 +1126,9 @@ def collect_pda_medical_from_mml_logs(mml_logs) -> Dict[str, Any]:
                         continue
                     row_had_entries = True
                     had_course = False
-                    if _pda_agents_from_field(entry.get("pda_agent"), agents):
+                    entry_agents: set[str] = set()
+                    if _pda_agents_from_field(entry.get("pda_agent"), entry_agents):
+                        agents.update(entry_agents)
                         any_filled = True
                         had_course = True
                     dose = _parse_pda_dose_mg_kg(entry.get("pda_dose"))
@@ -1125,13 +1138,16 @@ def collect_pda_medical_from_mml_logs(mml_logs) -> Dict[str, Any]:
                         had_course = True
                     if had_course:
                         course_count += 1
+                        _tally(entry_agents, dose)
             except (TypeError, ValueError):
                 pass
         if not row_had_entries:
             legacy_agents = getattr(row, "pda_agent", None)
             legacy_dose = getattr(row, "pda_dose", None)
             had_course = False
-            if _pda_agents_from_field(legacy_agents, agents):
+            row_agents: set[str] = set()
+            if _pda_agents_from_field(legacy_agents, row_agents):
+                agents.update(row_agents)
                 any_filled = True
                 had_course = True
             elif isinstance(legacy_agents, str) and legacy_agents.strip():
@@ -1144,6 +1160,16 @@ def collect_pda_medical_from_mml_logs(mml_logs) -> Dict[str, Any]:
                 had_course = True
             if had_course:
                 course_count += 1
+                _tally(row_agents, dose)
+
+    per_agent: Dict[str, Dict[str, Any]] = {}
+    for a in agents:
+        n = agent_courses.get(a, 0)
+        d = agent_doses.get(a)
+        per_agent[a] = {
+            "courses": str(min(n, 4)) if n else None,
+            "cumulative_dose": round(sum(d), 2) if d else None,
+        }
 
     cumulative = sum(doses) if doses else None
     courses = str(min(course_count, 4)) if course_count else None
@@ -1152,4 +1178,5 @@ def collect_pda_medical_from_mml_logs(mml_logs) -> Dict[str, Any]:
         "agents": agents,
         "cumulative_dose": cumulative,
         "courses": courses,
+        "per_agent": per_agent,
     }

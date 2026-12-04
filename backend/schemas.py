@@ -1517,6 +1517,7 @@ class NeonatalMorbiditiesCreate(BaseModel):
     pn_cholestasis: Optional[bool] = None
     pn_days_summary: Optional[int] = None
     pn_electrolyte: Optional[bool] = None
+    pn_pnald: Optional[bool] = None
     pn_hypercapnia: Optional[bool] = None
     pn_other: Optional[bool] = None
     pn_other_text: Optional[str] = None
@@ -1582,6 +1583,12 @@ class NeonatalMorbiditiesCreate(BaseModel):
     pda_clinical: Optional[bool] = None
     pda_courses: Optional[int] = None
     pda_cumulative_dose: Optional[float] = None
+    pda_indo_courses: Optional[int] = None
+    pda_indo_cumulative_dose: Optional[float] = None
+    pda_ibu_courses: Optional[int] = None
+    pda_ibu_cumulative_dose: Optional[float] = None
+    pda_pcm_courses: Optional[int] = None
+    pda_pcm_cumulative_dose: Optional[float] = None
     pda_echo: Optional[bool] = None
     pda_hyperactive_precordium: Optional[bool] = None
     pda_ibu: Optional[bool] = None

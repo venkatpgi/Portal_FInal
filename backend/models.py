@@ -838,6 +838,7 @@ class NeonatalMorbidities(Base):
     pn_cholestasis = Column(Boolean)
     pn_days_summary = Column(Integer)
     pn_electrolyte = Column(Boolean)
+    pn_pnald = Column(Boolean)  # 87: PNALD, replaces Cholestasis (PI 2026-12-04)
     pn_hypercapnia = Column(Boolean)
     pn_other = Column(Boolean)
     pn_other_text = Column(String)
@@ -907,6 +908,15 @@ class NeonatalMorbidities(Base):
     # New (item 130): cumulative dose (mg/kg) for the medical Rx agent —
     # no field for this existed.
     pda_cumulative_dose = Column(Float)
+    # Per-drug courses / cumulative dose (mg/kg) — items 129–130 split by
+    # agent. The combined pda_courses / pda_cumulative_dose above are kept
+    # only so older records still load.
+    pda_indo_courses = Column(Integer)
+    pda_indo_cumulative_dose = Column(Float)
+    pda_ibu_courses = Column(Integer)
+    pda_ibu_cumulative_dose = Column(Float)
+    pda_pcm_courses = Column(Integer)
+    pda_pcm_cumulative_dose = Column(Float)
     pda_echo = Column(Boolean)
     pda_hyperactive_precordium = Column(Boolean)
     pda_ibu = Column(Boolean)
