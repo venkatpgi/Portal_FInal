@@ -448,6 +448,16 @@ export default function SeriousAdverseEventsList() {
                       title={`SAE #${i + 1}`}
                     />
                     {row.report_id && <div className="sl-report-ref">Filed in Form Y report #{row.report_id}</div>}
+                    {String(row.sae || "").trim().toLowerCase() === "death" && (() => {
+                      // PI 2026-12-04: the draft "Death" row duplicates the SAE that led to the death
+                      const fatal = (formData.rows || []).find((r) => /, death$/i.test(String(r.sae || "").trim()));
+                      return fatal ? (
+                        <div className="sl-date-problem">
+                          This draft “Death” row is the same death as “{fatal.sae}”. Copy any dates you need into
+                          that row, then delete this one.
+                        </div>
+                      ) : null;
+                    })()}
                   </div>
                   <div className="form-group">
                     <label>2. Definition number</label>

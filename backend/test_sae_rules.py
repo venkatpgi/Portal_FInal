@@ -89,7 +89,8 @@ def test_sae_list_rows():
     assert filled_rows([{"sae": None, "row_id": "a"}, {"sae": "X", "row_id": "b"}]) == [{"sae": "X", "row_id": "b"}]
     assert on_list([{"sae": "Shock, Death"}], {"sae": "Shock"})
     assert add_to_list([{"sae": "Death", "start_date": "d", "row_id": "a"}], {"sae": "Shock, Death"}) == [
-        {"sae": "Shock, Death", "start_date": "d", "row_id": "a"}]
+        {"sae": "Shock, Death", "start_date": "d", "row_id": "a", "definition_no": None, "report_id": None,
+         "ongoing": "Ongoing at death", "end_date": None}]
     assert add_to_list([{"sae": None, "row_id": "a"}], {"sae": "Sepsis"}) == [{"sae": "Sepsis"}]
     assert len(add_to_list([{"sae": "NEC"}], {"sae": "Sepsis"})) == 2
 

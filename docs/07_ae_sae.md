@@ -179,6 +179,13 @@ Known gap: hyperglycaemia from Helper 5 only sees readings > 180 mg/dL
   SAE); a Follow-up / Final fills the 14-day date of every SAE in it. The AE /
   SAE summary lists one row per SAE and counts SAEs and reports separately.
   The Word report has a table of the SAEs.
+- **A listed SAE that led to the death (PI 2026-12-04, `sae_rules.add_to_list`).**
+  When a fatal report names an SAE already on the SAE list under its plain
+  name, that row is renamed "<SAE>, Death", marked "Ongoing at death" and its
+  end date cleared (start and notification dates kept), and the draft "Death"
+  row is removed if nothing was typed into it; if something was, it stays and
+  the SAE list page asks the site to copy its dates and delete it. Runs when an
+  Initial report is saved or edited.
 - **Ongoing (PI 2026-12-04).** AE list and SAE list rows have an "Ongoing"
   tick instead of a blank end date; a blank end date with no tick shows "End
   date, or tick Ongoing". A grade 5 AE row and an SAE list row named
