@@ -179,7 +179,8 @@ def sections(babies, events_by_baby, saes, deaths, date_from, date_to, site_labe
                 s.enrollment_id, site_label(site_of[s.enrollment_id]), " ".join(x for x in (f"#{s.id}" if getattr(s, "id", None) else "", s.report_type or "") if x) or "—",
                 " ".join(str(event_title(e.get("term"), bool(e.get("led_to_death"))) or "—").split()),
                 _fmt(onset), STATUS_LABEL.get(e.get("ongoing")) or _fmt(_day(e.get("end_datetime"))),
-                ", ".join(s.seriousness) if isinstance(s.seriousness, list) else str(s.seriousness or "—"),
+                ", ".join(e.get("seriousness") or (s.seriousness if isinstance(s.seriousness, list) else []))
+                or str(s.seriousness or "—"),
                 GRADE_LABELS.get(str(e.get("grade") or ""), s.severity or "—"),
                 e.get("causality") or "—", e.get("outcome") or s.outcome or "—"])
     listing = [[r[0], site_label(r[1]), r[3], _fmt(r[4]), _fmt(r[5]), r[6] or "—", "Yes" if r[7] else "No"]

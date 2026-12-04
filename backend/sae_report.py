@@ -111,10 +111,10 @@ def _events_table(d, sae):
     """The SAEs listed in this report (PI 2026-12-04: one report for a cluster
     of SAEs). An SAE that led to the death has no end: "Ongoing at death"."""
     events = report_events(sae)
-    t = d.add_table(rows=1, cols=7)
+    t = d.add_table(rows=1, cols=9)
     t.style = "Table Grid"
-    for c, h in zip(t.rows[0].cells, ("#", "SAE (term) / definition no.", "Onset", "End",
-                                       "Grade", "Outcome", "Causality / sponsor")):
+    for c, h in zip(t.rows[0].cells, ("#", "SAE (term) / definition no.", "Onset", "End", "Seriousness",
+                                       "Grade", "Action taken", "Outcome", "Causality / sponsor")):
         r = c.paragraphs[0].add_run(h)
         r.bold = True
         r.font.size = Pt(9)
@@ -124,8 +124,10 @@ def _events_table(d, sae):
         if e.get("definition_no"):
             term += f" ({e['definition_no']})"
         cause = " / ".join(x for x in (_v(e.get("causality")), _v(e.get("sponsor_causality"))) if x)
-        for c, v in zip(t.add_row().cells, (str(i), term, _fmt_dt(e.get("onset_datetime")), end,
-                                            _v(e.get("grade")), _v(e.get("outcome")), cause)):
+        ser = ", ".join(e.get("seriousness") or []) if isinstance(e.get("seriousness"), list) else ""
+        for c, v in zip(t.add_row().cells, (str(i), term, _fmt_dt(e.get("onset_datetime")), end, ser,
+                                            _v(e.get("grade")), _v(e.get("action_taken")), _v(e.get("outcome")),
+                                            cause)):
             c.paragraphs[0].add_run(_v(v)).font.size = Pt(9)
     return t
 
@@ -262,7 +264,7 @@ def build_sae_report_docx(sae, ctx) -> bytes:
         "criterion/criteria for regarding the report as serious, a specific diagnosis, "
         "and the chronology of events:",
         desc)
-    multi = len(report_events(sae)) > 1
+    multi = bool(getattr(sae, "multi_sae", None)) or len(report_events(sae)) > 1
     if multi:
         _para(d, "SAEs in this report:", bold=True, size=10)
         _events_table(d, sae)
@@ -276,9 +278,11 @@ def build_sae_report_docx(sae, ctx) -> bytes:
         ("15.4  Dechallenge / rechallenge",
          (getattr(sae, "dechallenge", None) or "").strip() or DEFAULT_DECHALLENGE),
         ("15.5  Setting", "Neonatal Intensive Care Unit / delivery room"),
-        ("15.6  Seriousness criteria met", _yesno_list(sae.seriousness)),
-        ("15.7  Severity (INC NAESS)", cfg.severity_label(sae.severity)),
-        ("15.8  Action taken", _v(sae.action_taken)),
+        ("15.6  Seriousness criteria met",
+         "Each SAE above" if multi else _yesno_list(sae.seriousness)),
+        ("15.7  Severity (INC NAESS)",
+         f"Each SAE above (highest: {cfg.severity_label(sae.severity)})" if multi else cfg.severity_label(sae.severity)),
+        ("15.8  Action taken", "Each SAE above" if multi else _v(sae.action_taken)),
         ("15.9  If there was a delay in reporting, the reason",
          _v(getattr(sae, "reporting_delay_reason", None))),
     ])

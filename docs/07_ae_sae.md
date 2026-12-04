@@ -150,18 +150,24 @@ Known gap: hyperglycaemia from Helper 5 only sees readings > 180 mg/dL
   to the death?" (`death_from_event`). No is refused: the death goes on a
   separate report. A death from an SAE already reported is a Follow-up or Final
   of that SAE, still due within 24 hours of the death.
-- **Several SAEs in one report (PI 2026-12-04, `sae_rules.py`, column
-  `sae_reports.events`).** A cluster of SAEs that happen together or back to
-  back, often ending in death, is one Form Y report listing every SAE. Section
-  II: tick AE rows ("Pick from the AE list"; rows that started within 3 days of
-  an SAE already listed are marked) or add an SAE by hand. Each SAE has its own
-  term, definition number, onset, end (or "Ongoing"), grade, outcome and, in
-  section V, causality and sponsor causality ("Same as SAE 1 for all").
-  Seriousness, narrative, date of death and sign-offs cover the whole report.
-  A fatal report must tick **"Led to death"** on the SAE(s) that caused it
-  (replaces "Did this SAE lead to the death?"); a non-fatal report cannot. **An
-  SAE that led to the death did not end**: no end date (refused), shown as
-  "Ongoing at death", outcome Fatal. An Initial report asks no causality; a
+- **Several SAEs in one report (PI 2026-12-04, `sae_rules.py`, columns
+  `sae_reports.events`, `multi_sae`).** Form Y opens with a choice: **"One
+  SAE"** (the single-SAE form as before) or **"Several SAEs"** (a cluster that
+  happened together or back to back, often ending in death). One SAE: the
+  sections III–VII are as before; an SAE that led to the death ("Did this SAE
+  lead to the death?" Yes) has no end date: "Ongoing at death" (server refuses
+  an end date, sets `ongoing`). Several SAEs: section II lists the SAEs (tick
+  AE rows, rows within 3 days of a listed SAE are marked, or add by hand); every
+  item that describes an SAE is in its card: term, definition number, onset,
+  end or "Ongoing", **seriousness**, grade, **action taken**, outcome,
+  causality and sponsor causality ("Causality: same as SAE 1 for all").
+  **"Death" ticked under an SAE's seriousness = that SAE led to the death**: no
+  end date ("Ongoing at death", refused otherwise), outcome Fatal, and the
+  report is fatal (section IV Death: date of death, 16.2). Section III is a
+  read-only summary (count, first onset, highest grade, which SAE met which
+  criterion). Report level: report type and dates, narrative, IEC items,
+  reporter, investigator. Switching format keeps what is typed (one SAE ↔ SAE
+  1; "One SAE" only with at most one SAE listed). An Initial report asks no causality; a
   Final needs both causalities for every SAE and may close with a non-fatal SAE
   still ongoing (PI default 4 Dec). The single fields are filled from the SAEs
   on save (`summarize`: all terms joined by ";", earliest onset, end only when
