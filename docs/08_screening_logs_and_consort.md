@@ -173,7 +173,7 @@ Summary:
 | 6 Refused consent (mothers) | consent No, by refusal reason |
 | 7 Consented, not randomised yet | **No Form B yet** (mothers) + **Form B saved, not randomised** (babies): Form B reason, "vigorous, no PPV needed" (`required_resuscitation = False`), "reason not entered". Extra twin / triplet babies shown when any. Babies randomised in error are not here (Box 8 sub-row) |
 | 8 Randomised (babies) | Form B randomised = True, with mothers and extra babies from twins / triplets as sub-rows, so Box 6 + 7 + 8 − extra babies = Box 5 (PI 2026-10-31). Sub-row **"Randomised in error (did not need PPV)"** (PI 2026-11-11): `blender_activated` True and `required_resuscitation` False; not in the Box 8 count or Box 7, excluded from analysis, not by arm. With any such baby, Box 6 + 7 + 8 + in error − extra babies = Box 5 |
-| 9–11 Status at 36 / 40 / 44 wk | From **Form I** (`study_outcomes`, PI 2026-10-31; the old `composite_outcomes` table has no form and was always empty). Died = `death36/40/44`, or a death on Form H / Helper 5 on or before the checkpoint. Assessed = `encounter36/40/44_method`. Lost to follow-up = a reason recorded on Form I (`ltfu36/40/44_reason`, PI 2026-11-06), or 28 days past the expected date with neither; the reasons are sub-rows ("Reason not recorded" when the 28 days ran out with none) |
+| 9–11 Status at 36 / 40 / 44 wk | From **Form I** (`study_outcomes`, PI 2026-10-31; the old `composite_outcomes` table has no form and was always empty). Died = `death36/40/44`, or a death on Form H / Helper 4 on or before the checkpoint. Assessed = `encounter36/40/44_method`. Lost to follow-up = a reason recorded on Form I (`ltfu36/40/44_reason`, PI 2026-11-06), or 28 days past the expected date with neither; the reasons are sub-rows ("Reason not recorded" when the 28 days ran out with none) |
 
 Every row carries a plain-language "where this number comes from" tooltip
 (`_row(..., source=...)`).
@@ -261,9 +261,9 @@ the Data quality action list.
 | Delivered but Form B not entered | consent Yes, not withdrawn, no Form B, and a **matched** Log of All Births entry or A6 outcome "Delivered here" |
 | Consented, now ≥37 wk, no birth logged | as above but no birth logged and no A6 outcome; GA today = Form A GA + days since screening ≥ 37w0d |
 | PPV baby, Form C missing | Form B PPV Yes (randomised or not), no Form C |
-| Form I due but missing | PPV baby, no Form I, and PMA (Form B GA + age) ≥ 36w0d or stay ended (Form H discharge/death date, or a Helper 5 "did not survive" day) |
+| Form I due but missing | PPV baby, no Form I, and PMA (Form B GA + age) ≥ 36w0d or stay ended (Form H discharge/death date, or a Helper 4 "did not survive" day) |
 | Helper 2 / 4 / 5 days missing | PPV baby; Day 1 to yesterday (stopping at discharge/death), any helper missing ≥ 2 days |
-| ROP on Helper 5, no Form G for the date; Form H vs G ROP mismatch | unchanged (SQL / `rop_consistency`) |
+| ROP on Helper 4, no Form G for the date; Form H vs G ROP mismatch | unchanged (SQL / `rop_consistency`) |
 
 KPIs: "pending forms" = first, third and fourth rows; "log gaps" = Helper days missing.
 A woman still pregnant is never a task: she shows as "Consented, awaiting delivery" on the Participants list.

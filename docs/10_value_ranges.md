@@ -8,7 +8,7 @@ Approved by the Global PI on 12 Nov 2026 in `PORTAL_value_ranges_review_2026-11-
 | **Confirm range** | Outside it the value saves. The screen lists it in the "Check these values" panel (bottom right, input outlined amber) and the data query `VALUE_OUT_OF_RANGE` asks the site to correct or confirm it. Clinically abnormal values belong here. |
 | **Refuse limit** | Outside it the save is refused (422) with a plain message, on the web and the tablet (server listener). The panel shows it in red as "will not save". |
 
-The server check (`range_rules.install()`, a SQLAlchemy `before_flush` listener) looks only at values typed or changed in this save: a wrong value saved earlier never blocks saving the rest of the record. DMS readings are compared reading by reading; Helper 5 electrolytes reading by reading; text boxes (Helper 2 pH / PaO₂ / PaCO₂ ranges, Helper 5 creatinine) by every number in them. Form D caffeine loading is checked per kg (Form D birth weight, else Form B).
+The server check (`range_rules.install()`, a SQLAlchemy `before_flush` listener) looks only at values typed or changed in this save: a wrong value saved earlier never blocks saving the rest of the record. DMS readings are compared reading by reading; Helper 4 electrolytes reading by reading; text boxes (Helper 2 pH / PaO₂ / PaCO₂ ranges, Helper 4 creatinine) by every number in them. Form D caffeine loading is checked per kg (Form D birth weight, else Form B).
 
 ## Table (confirm range / refuse limits)
 | Form | Field | Unit | Confirm | Refuse outside |
@@ -36,13 +36,13 @@ The server check (`range_rules.install()`, a SQLAlchemy `before_flush` listener)
 | DMS | Glucose | mg/dL | 20–200 | 5–600 |
 | DMS, Helper 2 | pH / PaCO₂ / PaO₂ | , mmHg | 6.8–7.6 / 20–100 / 25–200 | 6.5–7.9 / 10–150 / 10–600 |
 | Helper 2 | Max FiO₂ / max flow | %, L/min | — / up to 20 | 21–100 / 0–30 |
-| Helper 4 | Feed volume / Hb / peak TSB | ml/kg/d, g/dL, mg/dL | up to 200 / 7–22 / up to 25 | 0–300 / 3–28 / 0–40 |
-| Helper 5 | Creatinine | mg/dL | 0.2–2.0 | 0.1–6.0 |
-| Helper 5 | Na / K / iCa | mmol/L | 125–155 / 2.5–7.5 / 0.6–1.5 | 100–190 / 1.5–10 / 0.4–2.5 |
-| Helper 5 | Lowest / highest glucose (added 2026-11-28) | mg/dL | below 45 / above 125 (a normal value belongs as Not Low / Not High) | 5–600 |
-| Helper 5 | pH (added 2026-11-28) | | 6.8–7.6 | 6.5–7.9 |
-| Helper 3 | Hourly FiO₂, typed or copied from the DMS (added 2026-11-28) | % | — | 21–100 |
-| Helper 5 | Urine output | ml/kg/hr | 0.5–6 | above 15 (`value_ranges.py`, chapter 03) |
+| Helper 3 | Feed volume / Hb / peak TSB | ml/kg/d, g/dL, mg/dL | up to 200 / 7–22 / up to 25 | 0–300 / 3–28 / 0–40 |
+| Helper 4 | Creatinine | mg/dL | 0.2–2.0 | 0.1–6.0 |
+| Helper 4 | Na / K / iCa | mmol/L | 125–155 / 2.5–7.5 / 0.6–1.5 | 100–190 / 1.5–10 / 0.4–2.5 |
+| Helper 4 | Lowest / highest glucose (added 2026-11-28) | mg/dL | below 45 / above 125 (a normal value belongs as Not Low / Not High) | 5–600 |
+| Helper 4 | pH (added 2026-11-28) | | 6.8–7.6 | 6.5–7.9 |
+| Form J | Hourly FiO₂, typed or copied from the DMS (added 2026-11-28) | % | — | 21–100 |
+| Helper 4 | Urine output | ml/kg/hr | 0.5–6 | above 15 (`value_ranges.py`, chapter 03) |
 | H | Discharge weight | g | 1000–4000 | 800–8000 |
 | H | Length of stay | days | up to 150 | 0–365 |
 
@@ -59,4 +59,4 @@ The server check (`range_rules.install()`, a SQLAlchemy `before_flush` listener)
 Facts carry the values only, so a confirmed query stays closed until the value itself changes.
 
 ## Screen
-`components/RangeWatch.jsx` in `FormLayout` watches typing on every form page: inputs are matched by `name` (Forms B–E, H) or `data-range="<key>"` (DMS flowsheet and blood gas, Helpers 2, 4, 5). Values loaded from the server are left to the data queries. The older per-form checks were aligned to the refuse limits (Form D CPAP / surfactant / FiO₂, Form E temperatures and ventilator settings, Form H discharge weight, DMS and Helper 2 blood gases, Helper 4).
+`components/RangeWatch.jsx` in `FormLayout` watches typing on every form page: inputs are matched by `name` (Forms B–E, H) or `data-range="<key>"` (DMS flowsheet and blood gas, Helpers 2, 4, 5). Values loaded from the server are left to the data queries. The older per-form checks were aligned to the refuse limits (Form D CPAP / surfactant / FiO₂, Form E temperatures and ventilator settings, Form H discharge weight, DMS and Helper 2 blood gases, Helper 3).

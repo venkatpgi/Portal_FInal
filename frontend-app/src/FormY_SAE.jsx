@@ -1503,7 +1503,7 @@ export default function FormY_SAE() {
               start={formData.onset_date}
               problem={fyProblem(formData, "date_of_death", lim)
                 || (formData.date_of_death && lim?.died && lim.end && formData.date_of_death.slice(0, 10) !== lim.end
-                  ? `Form H / Helper 5 record the death on ${showYmd(lim.end)}: check which is right` : "")}
+                  ? `Form H / Helper 4 record the death on ${showYmd(lim.end)}: check which is right` : "")}
             />
           </div>
           <div className="form-group" style={{ marginTop: 12 }}>
@@ -1749,7 +1749,7 @@ export default function FormY_SAE() {
               start={formData.onset_date}
               problem={fyProblem(formData, "date_of_death", lim)
                 || (formData.date_of_death && lim?.died && lim.end && formData.date_of_death.slice(0, 10) !== lim.end
-                  ? `Form H / Helper 5 record the death on ${showYmd(lim.end)}: check which is right` : "")}
+                  ? `Form H / Helper 4 record the death on ${showYmd(lim.end)}: check which is right` : "")}
             />
           </div>
         )}

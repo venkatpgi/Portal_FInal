@@ -179,6 +179,6 @@ def suggest_rop(
             left = bool(outcome in LEFT_EARLY and discharge_date and discharge_date < target_date)
             where = (f"{outcome} on {_fmt(discharge_date)} before ROP screening was complete; " if left else "")
             seen = (f"last eye exam {_fmt(last_exam['date'])} ({last_exam['source']})" if last_exam else "no eye exam recorded")
-            notes.append(f"{where}{seen}: needs a Form G visit or the Form J {checkpoint}-week visit on/after {_fmt(target_date)}")
+            notes.append(f"{where}{seen}: needs a Form G visit or the Form K {checkpoint}-week visit on/after {_fmt(target_date)}")
     out["note"] = "; ".join(notes)
     return out

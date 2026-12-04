@@ -64,7 +64,7 @@ def course_events(resp, inf, metab, ae_terms) -> list[tuple[int | None, date | N
 
     for l in metab:
         if l.survived_the_day is False:
-            out.append((l.nicu_day, None, "Did not survive the day (Helper 5)"))
+            out.append((l.nicu_day, None, "Did not survive the day (Helper 4)"))
     for name, start, grade, auto in ae_terms:
         text = name + (f" grade {grade}" if grade else "") + (" (auto-detected)" if auto else " (AE form)")
         out.append((None, start, text))

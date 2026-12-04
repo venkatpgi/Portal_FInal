@@ -16,16 +16,16 @@ stops an orphan row; see chapter 09).
 | Form E — NICU admission | `nicu_admission` | `enrollment_id`; holds `day1_date` | `/nicu-admission/…` |
 | DMS (Daily Monitoring Sheet) | `minimal_monitoring_day_logs` | `enrollment_id` + `record_date` | `/minimal-monitoring/…` |
 | Helper 2 — Resp/CV/Neuro | `resp_cv_neuro_day_logs` | `enrollment_id` + `nicu_day` | `/resp-cv-neuro/…` |
-| Helper 3 — FiO₂ AUC | `fio2_auc_logs` | `enrollment_id` (one row, `fio2_logs` JSON by day/block) | `/fio2-auc/…` |
-| Helper 4 — Infect/GI/Hema | `infect_gi_hema_day_logs` | `enrollment_id` + `nicu_day` | `/infect-gi-hema/…` |
-| Helper 5 — Metab/Renal/Vasc/Eye | `metab_renal_vasc_eye_day_logs` | `enrollment_id` + `nicu_day` | `/metab-renal-vasc-eye/…` |
+| Form J — FiO₂ AUC | `fio2_auc_logs` | `enrollment_id` (one row, `fio2_logs` JSON by day/block) | `/fio2-auc/…` |
+| Helper 3 — Infect/GI/Hema | `infect_gi_hema_day_logs` | `enrollment_id` + `nicu_day` | `/infect-gi-hema/…` |
+| Helper 4 — Metab/Renal/Vasc/Eye | `metab_renal_vasc_eye_day_logs` | `enrollment_id` + `nicu_day` | `/metab-renal-vasc-eye/…` |
 | Form F — Cranial USG | `cranial_usg_records` | `enrollment_id` (`scan_entries` JSON) | **`/form-h/…`** (historical name — this is Form F, not Form H) |
 | Form G — ROP screening | `rop_screening` | `enrollment_id` (`screenings` JSON = visits) | `/rop-screening/…` |
 | Form H — Neonatal morbidities | `neonatal_morbidities` | `enrollment_id` | `/neonatal-morbidities/…` |
 | Form I — Study outcomes | `study_outcomes` | `enrollment_id` | `/study-outcomes/…` |
-| Form J — External hospital / follow-up | `external_hospital_assessments` | `enrollment_id` + `assessment_weeks` (unique pair) | `/external-hospital-assessment/…` |
-| Form K — MRI brain | `mri_brain_assessments` | `enrollment_id` | `/form-k/…` |
-| Form L — Blender data & summary | `blender_study_summaries` | `enrollment_id` | `/form-l/…` |
+| Form K — External hospital / follow-up | `external_hospital_assessments` | `enrollment_id` + `assessment_weeks` (unique pair) | `/external-hospital-assessment/…` |
+| Form L — MRI brain | `mri_brain_assessments` | `enrollment_id` | `/form-k/…` |
+| Form M — Blender data & summary | `blender_study_summaries` | `enrollment_id` | `/form-l/…` |
 | AE — Adverse events | `adverse_events` | `enrollment_id` (`events` JSON list) | `/adverse-events/…` |
 | SAE list | `sae_list` | `enrollment_id` (`rows` JSON) | `/sae-list/…` |
 | Form Y — SAE report | `sae_reports` | `id`, many per `enrollment_id` | `/sae-report/…` |
@@ -36,7 +36,7 @@ stops an orphan row; see chapter 09).
 **Legacy tables no web page uses** (kept for the mobile app / history — do not
 build on them): `cranial_ultrasound`, `composite_outcomes`, `resp_cv_neuro_logs`,
 `infect_gi_hema_log`, `metab_renal_vasc_eye_log`, `respiratory_logs`,
-`steroid_data`. (A `composite_outcomes` endpoint still exists; the Form L
+`steroid_data`. (A `composite_outcomes` endpoint still exists; the Form M
 composites now live in `blender_study_summaries`.)
 
 ## 2. The ID chain

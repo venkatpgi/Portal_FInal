@@ -52,7 +52,7 @@ def refusal(end: dict | None, nicu_day: int | None = None, on_date: str | None =
         return None
     what = "died" if end["died"] else "left the hospital"
     return (f"This baby {what} on {end['date'].strftime('%d %b %Y')} (Day {end['day']}): no entries after that day. "
-            "If that is wrong, correct Form H or the Helper 5 entry first.")
+            "If that is wrong, correct Form H or the Helper 4 entry first.")
 
 
 ENTRY_META = ("id", "date", "time", "slot_time")   # as hasEntryData in MinimalMonitoringLog.jsx

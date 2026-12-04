@@ -614,8 +614,8 @@ def build(db, scope: str, now: datetime | None = None, snapshot=None) -> dict:
             "status": ("Died" if b["died"] else "Stay ended") if end else "Admitted",
             "location": None if end else b["location"],
             "status_text": (("Died" if b["died"] else "Stay ended") if end
-                            else (f"Admitted: {b['location']} (Helper 5, DOL {b['location_day']})"
-                                  if b["location_day"] else "Admitted: location not recorded on Helper 5")),
+                            else (f"Admitted: {b['location']} (Helper 4, DOL {b['location_day']})"
+                                  if b["location_day"] else "Admitted: location not recorded on Helper 4")),
             "ended_on": end.isoformat() if end else None,
             "ended_since_last": bool(end and end >= since),
             "watch": [{"rule": c, "title": RULES[c], "detail": t} for c, t in r["watch"]],

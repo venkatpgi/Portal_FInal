@@ -37,7 +37,7 @@ ACTION_LABELS = {
     "form_i_due": "Form I (Study Outcomes) due (≥36 wk PMA or discharged/died) but missing",
     "daily_logs_missing": "Helper 2 / 4 / 5 daily logs: 2 or more days missing",
     "multiple_no_form_b": "Twin / triplet: Form B not entered for every baby",
-    "rop_detected_no_form_g": "ROP detected on Helper 5 but Form G screening missing for that date",
+    "rop_detected_no_form_g": "ROP detected on Helper 4 but Form G screening missing for that date",
     "rop_form_mismatch": "Form H vs Form G ROP mismatch (unreviewed)",
 }
 

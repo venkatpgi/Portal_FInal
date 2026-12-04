@@ -5494,7 +5494,7 @@ def _rop_checkpoint_suggestion(db, enrollment_id, checkpoint, target_date, day1_
     ):
         vd = _pma_target_date(day1_date, gestation_weeks, gestation_days, j.assessment_weeks) if j.assessment_weeks else None
         ranks = [r for r in (stage_rank(j.rop_right), stage_rank(j.rop_left)) if r is not None]
-        src = f"Form J {j.assessment_weeks}-week visit"
+        src = f"Form K {j.assessment_weeks}-week visit"
         if vd and ranks:
             exams.append(rop_exam(vd, max(ranks), src, f"right {j.rop_right or '-'}, left {j.rop_left or '-'}"))
         for eye, treated, td in (("right", j.treat_right, j.treat_date_right), ("left", j.treat_left, j.treat_date_left)):
@@ -5527,11 +5527,11 @@ def _rop_checkpoint_suggestion(db, enrollment_id, checkpoint, target_date, day1_
             # found 2026-10-02 via a synthetic test baby. Pass None through
             # instead; suggest_rop's own "unstaged" branch (mirroring NEC's
             # "please stage it" flag) surfaces it correctly.
-            exams.append(rop_exam(d, stage_rank(l.rop_stage), f"Helper 5 Day {l.nicu_day}"))
+            exams.append(rop_exam(d, stage_rank(l.rop_stage), f"Helper 4 Day {l.nicu_day}"))
         elif l.rop_screened is True and l.rop_detected is False:
-            exams.append(rop_exam(d, 0, f"Helper 5 Day {l.nicu_day}"))
+            exams.append(rop_exam(d, 0, f"Helper 4 Day {l.nicu_day}"))
         if l.rop_treatment is True:
-            treatments.append(rop_event(d, f"Helper 5 Day {l.nicu_day}"))
+            treatments.append(rop_event(d, f"Helper 4 Day {l.nicu_day}"))
 
     death_day = min((l.nicu_day for l in metab_logs if l.survived_the_day is False), default=None)
     death_date = day1_date + timedelta(days=death_day - 1) if death_day else (
@@ -5555,7 +5555,7 @@ def _nec_findings(db, enrollment_id, day_to_date, form_h, inf_logs, pma_week_dat
     for l in inf_logs:
         rank = nec_stage_rank(l.nec_confirmed_stage)
         if rank or l.nec_suspected is True:
-            findings.append(nec_finding(day_to_date(l.nicu_day), rank, f"Helper 4 Day {l.nicu_day}"))
+            findings.append(nec_finding(day_to_date(l.nicu_day), rank, f"Helper 3 Day {l.nicu_day}"))
     dd = form_h.discharge_date if form_h else None
     if form_h and form_h.nec is True:
         findings.append(nec_finding(form_h.nec_date, nec_stage_rank(form_h.nec_stage), "Form H",
@@ -5570,7 +5570,7 @@ def _nec_findings(db, enrollment_id, day_to_date, form_h, inf_logs, pma_week_dat
             .all()
         ):
             vd = pma_week_date(j.assessment_weeks) if j.assessment_weeks else None
-            src = f"Form J {j.assessment_weeks}-week visit"
+            src = f"Form K {j.assessment_weeks}-week visit"
             if j.nec is True:
                 findings.append(nec_finding(j.nec_date, nec_stage_rank(j.nec_stage), src,
                                             surgery=j.nec_surgery,
@@ -5635,7 +5635,7 @@ def _brain_injury_records(db, enrollment_id, form_h, pma_week_date):
         .all()
     ):
         vd = pma_week_date(j.assessment_weeks) if j.assessment_weeks else None
-        src = f"Form J {j.assessment_weeks}-week visit"
+        src = f"Form K {j.assessment_weeks}-week visit"
         for kind, right, left, dr, dl in (
             ("ivh", j.ivh_right, j.ivh_left, j.ivh_right_date, j.ivh_left_date),
             ("cpvl", j.cpvl_right, j.cpvl_left, j.cpvl_right_date, j.cpvl_left_date),
@@ -5668,7 +5668,7 @@ def get_nec_stage_suggestion(
     )
     staged = [
         nec_finding(first_sheet_for(birth) + timedelta(days=l.nicu_day - 1) if dob else None,
-                    nec_stage_rank(l.nec_confirmed_stage), f"Helper 4 Day {l.nicu_day}")
+                    nec_stage_rank(l.nec_confirmed_stage), f"Helper 3 Day {l.nicu_day}")
         for l in inf_logs if nec_stage_rank(l.nec_confirmed_stage)
     ]
     unstaged_days = [l.nicu_day for l in inf_logs if l.nec_suspected is True and not nec_stage_rank(l.nec_confirmed_stage)]
@@ -5679,7 +5679,7 @@ def get_nec_stage_suggestion(
                 "first_iia_date": first_iia.isoformat() if first_iia else None,
                 "note": "suspected NEC (not ≥ IIA): stays out of the composite" if top["stage"] in ("IA", "IB") else ""}
     if unstaged_days:
-        return {"status": "flag", "note": f"NEC suspected on Helper 4 Day {unstaged_days[0]} but no stage recorded: please stage it"}
+        return {"status": "flag", "note": f"NEC suspected on Helper 3 Day {unstaged_days[0]} but no stage recorded: please stage it"}
     return {"status": "none"}
 
 
@@ -5721,7 +5721,7 @@ def get_composite_suggestion(
     if dob:
         dead_day = min((l.nicu_day for l in metab if l.survived_the_day is False), default=None)
         if dead_day:
-            deaths.append((_sheet1 + timedelta(days=dead_day - 1), f"Helper 5 Day {dead_day}"))
+            deaths.append((_sheet1 + timedelta(days=dead_day - 1), f"Helper 4 Day {dead_day}"))
         log_days = [l.nicu_day for l in metab if l.survived_the_day is not False]
         for model in (RespCVNeuroDayLog, InfectGIHemaDayLog):
             log_days += [r[0] for r in db.query(model.nicu_day).filter(model.enrollment_id == enrollment_id).all()]
@@ -5736,9 +5736,9 @@ def get_composite_suggestion(
     for j in j_rows:
         vd = _pma_target_date(dob, gw, gd, j.assessment_weeks) if j.assessment_weeks else None
         if j.death is True:
-            deaths.append((j.death_date or vd, f"Form J {j.assessment_weeks}-week visit"))
+            deaths.append((j.death_date or vd, f"Form K {j.assessment_weeks}-week visit"))
         elif j.death is False and vd:
-            alive.append((vd, f"Form J {j.assessment_weeks}-week visit"))
+            alive.append((vd, f"Form K {j.assessment_weeks}-week visit"))
     deaths = [d for d in deaths if d[0]]
     death_date, death_src = min(deaths) if deaths else (None, "")
     alive_until, alive_src = max(alive) if alive else (None, "")
@@ -10311,7 +10311,7 @@ def get_form_k(
         .first()
     )
     if not record:
-        raise HTTPException(status_code=404, detail="Form K not found")
+        raise HTTPException(status_code=404, detail="Form L not found")
     return record
 
 
@@ -10329,7 +10329,7 @@ def update_form_k(
         .first()
     )
     if not record:
-        raise HTTPException(status_code=404, detail="Form K not found ? use POST to create")
+        raise HTTPException(status_code=404, detail="Form L not found ? use POST to create")
 
     allowed = set(MRIBrainAssessment.__table__.columns.keys()) - {
         "id", "created_at", "updated_at", "submitted_at", "submitted_by", "enrollment_id",
@@ -10357,7 +10357,7 @@ def submit_form_k(
         .first()
     )
     if not record:
-        raise HTTPException(status_code=404, detail="Form K not found")
+        raise HTTPException(status_code=404, detail="Form L not found")
 
     for key, value in data.model_dump(exclude_unset=True).items():
         if hasattr(record, key) and key != "enrollment_id":
@@ -10366,7 +10366,7 @@ def submit_form_k(
     record.submission_status = "submitted"
     db.commit()
     db.refresh(record)
-    return {"message": "Form K submitted and locked", "status": "submitted"}
+    return {"message": "Form L submitted and locked", "status": "submitted"}
 
 
 # ============================================================================
@@ -10435,7 +10435,7 @@ def get_form_l(
         .first()
     )
     if not record:
-        raise HTTPException(status_code=404, detail="Form L not found")
+        raise HTTPException(status_code=404, detail="Form M not found")
     return record
 
 
@@ -10454,7 +10454,7 @@ def update_form_l(
         .first()
     )
     if not record:
-        raise HTTPException(status_code=404, detail="Form L not found ? use POST to create")
+        raise HTTPException(status_code=404, detail="Form M not found ? use POST to create")
 
     allowed = set(BlenderStudySummary.__table__.columns.keys()) - {
         "id", "created_at", "updated_at", "submitted_at", "submitted_by", "enrollment_id",
@@ -10489,7 +10489,7 @@ def submit_form_l(
         .first()
     )
     if not record:
-        raise HTTPException(status_code=404, detail="Form L not found")
+        raise HTTPException(status_code=404, detail="Form M not found")
 
     for key, value in data.model_dump(exclude_unset=True).items():
         if hasattr(record, key) and key != "enrollment_id":
@@ -10498,7 +10498,7 @@ def submit_form_l(
     record.submission_status = "submitted"
     db.commit()
     db.refresh(record)
-    return {"message": "Form L submitted and locked", "status": "submitted"}
+    return {"message": "Form M submitted and locked", "status": "submitted"}
 
 
 # ============================================================================

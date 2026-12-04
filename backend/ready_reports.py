@@ -80,7 +80,7 @@ FORM_TICKS = [   # (enrollment-status key, label), sidebar order
     ("form_c_complete", "Form C Maternal details"), ("form_d_complete", "Form D Postnatal day 1"),
     ("form_e_complete", "Form E Admission"), ("form_f_complete", "Form F Cranial USG"),
     ("form_g_complete", "Form G ROP screening"), ("form_h_complete", "Form H Morbidities"),
-    ("form_i_complete", "Form I Outcomes"), ("form_j_complete", "Form J External hospital"),
+    ("form_i_complete", "Form I Outcomes"), ("form_j_complete", "Form K External hospital"),
     ("adverse_events_complete", "AE form"), ("sae_list_complete", "SAE list"),
 ]
 OUTCOMES = [   # (component key from the composite suggestion, label)
@@ -660,7 +660,7 @@ def completeness_report(babies, sites, status_for):
     return [{
         "title": "Forms complete by form and site",
         "note": f"Randomised babies ({len(babies)}). Complete = the sidebar green tick. Forms that fall due later "
-                "(Form I at 36 / 40 / 44 weeks, Form J after discharge) count as not complete until filled.",
+                "(Form I at 36 / 40 / 44 weeks, Form K after discharge) count as not complete until filled.",
         "columns": cols, "rows": rows,
         "chart": {"title": "% of randomised babies with the form not complete" + (" (all sites)" if len(order) > 1 else ""),
                   "unit": "%", "labels": [lab for _, lab in FORM_TICKS],
@@ -740,7 +740,7 @@ def glance_report(db, rows, sites, composite_for, followup_for):
         "note": "Women (Form A) down to Consented; babies from Randomised on (twins count twice). Percentages: "
                 "of women screened, or of randomised babies. Follow-up: Form I at each checkpoint (lost to follow-up "
                 "= reason recorded on Form I, or 28 days past the expected date with no assessment). Outcomes: Form I first, else the live "
-                "suggestions, as on Form L; '2/3 (66.7%) · 1 pending' = 2 Yes of 3 known, 1 not yet known. "
+                "suggestions, as on Form I (I.7); '2/3 (66.7%) · 1 pending' = 2 Yes of 3 known, 1 not yet known. "
                 "Pooled, never by study arm.",
         "columns": header, "rows": lines,
         "chart": {"title": "Screened to randomised, by site", "unit": "n", "labels": [site_label(s) for s in order],

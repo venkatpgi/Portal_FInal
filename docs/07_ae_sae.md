@@ -29,14 +29,14 @@ defined grade below it (`_resolve_grade`).
 
 | Domain | Detector (`ae_reference.py`) | Terms | Source | Auto-grade |
 |---|---|---|---|---|
-| 1 | `detect_metab_renal_vasc_eye_candidates` | hyper/hyponatraemia, hyperkalaemia, hypo/hyperglycaemia, hypo/hyperthermia, AKI | Helper 5 values (hard thresholds) | yes, from the numbers / KDIGO stage |
+| 1 | `detect_metab_renal_vasc_eye_candidates` | hyper/hyponatraemia, hyperkalaemia, hypo/hyperglycaemia, hypo/hyperthermia, AKI | Helper 4 values (hard thresholds) | yes, from the numbers / KDIGO stage |
 | 2 | `detect_form_h_morbidity_candidates` | IVH, PVL, NEC, BPD, ROP, PDA | **Form H only** (adjudicated) | IVH grade→G1–4; PVL→G1–3; NEC Bell IIA–IIIA→G3, IIIB/surgery→G4, stage I detect-only; ROP treated→G3; PDA none/medical/surgical→G1/2/3; BPD detect-only |
 | 3 | `detect_infection_candidates` | culture-positive / culture-negative sepsis, meningitis | Form H infection episodes; else the infection windows | episode→G2 floor; meningitis→G3; lone positive culture detect-only |
-| 4 | `detect_form_h_heme_candidates` | hyperbilirubinaemia, anaemia, thrombocytopenia | Form H per term; else Helper 4 treatments | BIND→G4; exchange/DVET→G3; phototherapy→G2; PRBC→G3; platelets→G2 |
+| 4 | `detect_form_h_heme_candidates` | hyperbilirubinaemia, anaemia, thrombocytopenia | Form H per term; else Helper 3 treatments | BIND→G4; exchange/DVET→G3; phototherapy→G2; PRBC→G3; platelets→G2 |
 | 5 | `detect_form_h_neuro_seizure_candidates` | clinical / EEG seizure | Form H | detect-only |
 | 6 | `detect_form_h_cv_shock_candidates` | shock, coagulopathy (weak signal: FFP/cryo) | Form H, else Helper 2 | detect-only |
 | 7 | `detect_resp_misc_candidates` | pneumothorax, pulmonary haemorrhage, PPHN, apnoea, feeding intolerance, cholestasis, ventriculomegaly/hydrocephalus, extravasation | Form H per term (an explicit Form H "No" suppresses the day-log fallback), else day logs | detect-only |
-| 8 | `detect_domain8_candidates` (PI 2026-10-27) | HIE; hypotension; thromboembolism; administration-site complication; RDS; VAP; UTI; bone-joint infection; osteopenia | HIE: Form I `hie_grade`. Hypotension, line thrombosis / phlebitis: Form H. RDS: surfactant given (Form D, else first Helper 2 day). VAP: Form H infection episode "VAP" or VAP count, else Helper 4. UTI: Form H episode UTI focus or urine culture. Bone-joint: Form H episode focus. Osteopenia: Form H, else Helper 5 "suspected" | HIE Mild/Moderate/Severe→G1/2/3; the rest detect-only |
+| 8 | `detect_domain8_candidates` (PI 2026-10-27) | HIE; hypotension; thromboembolism; administration-site complication; RDS; VAP; UTI; bone-joint infection; osteopenia | HIE: Form I `hie_grade`. Hypotension, line thrombosis / phlebitis: Form H. RDS: surfactant given (Form D, else first Helper 2 day). VAP: Form H infection episode "VAP" or VAP count, else Helper 3. UTI: Form H episode UTI focus or urine culture. Bone-joint: Form H episode focus. Osteopenia: Form H, else Helper 4 "suspected" | HIE Mild/Moderate/Severe→G1/2/3; the rest detect-only |
 
 **Not detected (enter by hand on the AE form; PI 2026-10-27):** porencephalic
 cyst (Form F free text only) and the document terms no form captures:
@@ -53,7 +53,7 @@ coagulopathy check (FFP / cryo given).
 Advisory (never a candidate): `detect_pending_cranial_usg_findings` — a severe
 Form F finding (IVH III/IV or cPVL ≥ II) not yet reflected in Form H.
 
-Known gap: hyperglycaemia from Helper 5 only sees readings > 180 mg/dL
+Known gap: hyperglycaemia from Helper 4 only sees readings > 180 mg/dL
 (the day-log field only stores abnormal values); DMS readings use > 125.
 
 ## 2. AE form (`adverse_events`)
@@ -101,11 +101,11 @@ Known gap: hyperglycaemia from Helper 5 only sees readings > 180 mg/dL
   after discharge, but never after a death in hospital; start / onset dates
   stay within the stay. Paperwork dates may fall after discharge or death.
   The day of birth / death itself is allowed. AE grade 5 needs a recorded
-  death (Form H or Helper 5). Server: refused (422, row and date named) for
+  death (Form H or Helper 4). Server: refused (422, row and date named) for
   new rows and changed dates / grades only, so rows saved earlier never block
   a save. Page: the calendars offer only allowed days, a typed date outside
   them is not taken, each box shows its problem, and Save lists them. Form Y
-  also notes a date of death that differs from the one Form H / Helper 5
+  also notes a date of death that differs from the one Form H / Helper 4
   record (a warning, not a block: the report may be urgent).
 
 - **Two people saving the same AE form (PI 2026-10-29, `list_merge.py`):**
@@ -201,7 +201,7 @@ Known gap: hyperglycaemia from Helper 5 only sees readings > 180 mg/dL
   date, or tick Ongoing". A grade 5 AE row and an SAE list row named
   "<SAE>, Death" are "Ongoing at death" (server sets it on the AE list) and an
   end date there is refused for new / changed rows and flagged on older ones.
-- **After a death** (PI 2026-10-31, `death_alert.py`; every randomised baby's death is an SAE): the portal prepares, staff file. A death on Form H, Helper 5, Form I or the DMS button brings a banner on every form with the 24-hour deadline until a fatal Form Y with a diagnosis is saved; Form Y opens as a pre-filled Initial report (Death, Fatal, Grade 5, date of death); the AE form adds a draft "Death" grade 5 row unless a grade 5 or Death row exists (if an illness caused the death, raise that row and delete the draft); the SAE list adds a draft row with the death date, named from the fatal report once there is one. An email goes to the Site PI, Site Scientists, Project Scientist and Global PI about a minute after the save (`data_checks.run_checks`), with one reminder after 12 hours (hourly run). Training sends none. Saving an Initial report adds its row to the SAE list unless that event is listed, and renames a draft "Death" row. Blank SAE list rows are not saved.
+- **After a death** (PI 2026-10-31, `death_alert.py`; every randomised baby's death is an SAE): the portal prepares, staff file. A death on Form H, Helper 4, Form I or the DMS button brings a banner on every form with the 24-hour deadline until a fatal Form Y with a diagnosis is saved; Form Y opens as a pre-filled Initial report (Death, Fatal, Grade 5, date of death); the AE form adds a draft "Death" grade 5 row unless a grade 5 or Death row exists (if an illness caused the death, raise that row and delete the draft); the SAE list adds a draft row with the death date, named from the fatal report once there is one. An email goes to the Site PI, Site Scientists, Project Scientist and Global PI about a minute after the save (`data_checks.run_checks`), with one reminder after 12 hours (hourly run). Training sends none. Saving an Initial report adds its row to the SAE list unless that event is listed, and renames a draft "Death" row. Blank SAE list rows are not saved.
 - **Causality** (items V / 19 and 20, PI 2026-10-31): dull on Initial (server
   drops new values, a report saved earlier keeps its own, the Word report
   prints "To be provided in the final report"), optional on Follow-up, required
