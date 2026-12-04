@@ -186,7 +186,8 @@ Known gap: hyperglycaemia from Helper 5 only sees readings > 180 mg/dL
   no "ongoing", and an end date is refused. The AE list and SAE list "Death"
   rows show "Not applicable (death)" in the end column. "Ongoing at death" is
   only for a real SAE that caused the death ("Shock, Death"). The Form Y AE
-  picker does not offer the draft "Death" row. In "Several SAEs", each SAE has
+  picker does not offer the draft "Death" row; a death of unknown cause is added
+  with the button "+ Death, cause not known" (one per report). In "Several SAEs", each SAE has
   **one** seriousness criterion (single choice).
 - **A listed SAE that led to the death (PI 2026-12-04, `sae_rules.add_to_list`).**
   When a fatal report names an SAE already on the SAE list under its plain

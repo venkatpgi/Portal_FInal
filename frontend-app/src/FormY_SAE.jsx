@@ -755,6 +755,12 @@ export default function FormY_SAE() {
     return next;
   }));
   const addEvent = () => setEvents((evs) => [...evs, blankEvent()]);
+  // A death whose cause is not known: an SAE "Death, cause not known", date of
+  // death only (PI 2026-12-04). One per report.
+  const addUnknownDeath = () => setEvents((evs) => (evs.some((e) => isDeathTerm(e.term)) ? evs : [
+    ...evs.filter(eventHasData),
+    blankEvent({ term: "Death, cause not known", seriousness: ["Death"], led_to_death: true, grade: "5", outcome: "Fatal" }),
+  ]));
   const removeEvent = (i) => setEvents((evs) => evs.filter((_, k) => k !== i));
   const aeKey = (e, i) => e.row_id || `ae${i}`;
   // Tick an AE row to list it as an SAE in this report (copies its term,
@@ -1451,6 +1457,12 @@ export default function FormY_SAE() {
         <button type="button" className="fy-link-btn fy-add-sae" onClick={addEvent}>
           + Add an SAE not on the AE list
         </button>
+        {!(formData.events || []).some((e) => isDeathTerm(e.term)) && (
+          <button type="button" className="fy-link-btn fy-add-sae fy-add-death" style={{ marginLeft: 16 }}
+            onClick={addUnknownDeath}>
+            + Death, cause not known
+          </button>
+        )}
         {(formData.events || []).length > 1 && !causalityOff && (
           <button type="button" className="fy-link-btn" style={{ marginLeft: 16 }} onClick={sameCausalityForAll}>
             Causality: same as SAE 1 for all
