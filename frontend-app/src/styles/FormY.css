@@ -523,3 +523,4 @@ p.fy-hint { margin-bottom: 10px; }
 @media (max-width: 720px) { .fy-format { grid-template-columns: 1fr; } }
 /* an SAE written as "Death": date of death only (PI 2026-12-04) */
 .fy-death-only { margin: 6px 0 10px; padding: 10px 12px; border-radius: 8px; background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; font-size: 13px; line-height: 1.45; }
+.fy-add-death { color: #b91c1c; }
