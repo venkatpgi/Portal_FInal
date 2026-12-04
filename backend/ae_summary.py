@@ -176,7 +176,7 @@ def sections(babies, events_by_baby, saes, deaths, date_from, date_to, site_labe
             if (date_from or date_to) and not _in(onset, date_from, date_to):
                 continue
             sae_rows.append([
-                s.enrollment_id, site_label(site_of[s.enrollment_id]), f"#{s.id} {s.report_type or ''}".strip(),
+                s.enrollment_id, site_label(site_of[s.enrollment_id]), " ".join(x for x in (f"#{s.id}" if getattr(s, "id", None) else "", s.report_type or "") if x) or "—",
                 " ".join(str(event_title(e.get("term"), bool(e.get("led_to_death"))) or "—").split()),
                 _fmt(onset), STATUS_LABEL.get(e.get("ongoing")) or _fmt(_day(e.get("end_datetime"))),
                 ", ".join(s.seriousness) if isinstance(s.seriousness, list) else str(s.seriousness or "—"),
