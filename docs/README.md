@@ -4,8 +4,8 @@
 > use the new names. Old → new: Helper 3 FiO₂ Logging → **Form J – Oxygen Related Outcomes**;
 > Helper 4 Infect / GI / Hema → **Helper 3**; Helper 5 Metab / Renal / Eye → **Helper 4**;
 > Form J External Hospital Outcomes → **Form K**; Form K MRI Brain → **Form L**; Form L Blender
-> Data & Summary → **Form M – Blender Data** (frozen); Hospital Course → **Form H1** (its items
-> keep the codes H12.1–H12.6); AE → **AE List**; Form Y → **SAE Report**; SAE → **SAE List**;
+> Data & Summary → **Form M – Blender Data** (frozen); Hospital Course → **Form H12 – Hospital Course** (items
+> H12.1–H12.6; PI 2026-12-04, not "H1", which is Form H's Neurological section); AE → **AE List**; Form Y → **SAE Report**; SAE → **SAE List**;
 > DMS → **Helper 1 – Daily Monitoring Sheet**. Helper 2 and Forms A–I are unchanged. Database
 > tables and web addresses keep their old names (e.g. `/form-k` is the MRI form). File names of
 > these chapters (e.g. `04_forms_F_to_L.md`) are unchanged.

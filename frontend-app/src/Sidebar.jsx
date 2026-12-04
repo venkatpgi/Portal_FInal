@@ -73,7 +73,7 @@ const SECTIONS = [
       { id: 'form_f', label: 'Form F', sub: 'Cranial Ultrasonography', path: '/form-f', Icon: Activity    },
       { id: 'form_g', label: 'Form G', sub: 'ROP Screening Record',    path: '/form-g', Icon: Eye         },
       { id: 'form_h', label: 'Form H', sub: 'Neonatal Morbidities',    path: '/form-h', Icon: Stethoscope },
-      { id: 'form_h12', label: 'Form H1', sub: 'Hospital Course', path: '/form-h12', Icon: ClipboardList },
+      { id: 'form_h12', label: 'Form H12', sub: 'Hospital Course', path: '/form-h12', Icon: ClipboardList },
     ],
   },
   {
@@ -461,7 +461,7 @@ export default function Sidebar({ currentForm }) {
       return "GA ≥32 weeks at randomisation — Forms B and C are not required; Forms D and later stay locked.";
     }
     if (reason === "resus_failure") {
-      return "Resuscitation failure — only Form C, Form H1 (Hospital Course), and Form I are filled. DMS, helpers, and imaging forms are locked.";
+      return "Resuscitation failure — only Form C, Form H12 (Hospital Course), and Form I are filled. DMS, helpers, and imaging forms are locked.";
     }
     if (enrollmentLocked) {
       return "Enrollment locked — consent not given or participant not eligible.";
