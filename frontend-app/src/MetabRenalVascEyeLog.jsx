@@ -612,6 +612,46 @@ const totalGestationDays = (weeks, days) => {
 const formatGestation = (weeks, days) =>
   weeks !== null && weeks !== undefined && weeks !== "" ? `${weeks}+${days ?? 0} wks` : "";
 
+// "Survived the day: No" records a death and emails the site PI and central
+// team within a minute of the save. A mistaken "No" on 01-A-005 (4 Dec 2026)
+// sent a false death alert, so the answer is kept only after this
+// confirmation (PI 2026-12-04).
+function DeathConfirmModal({ enrollmentId, dayName, onConfirm, onCancel }) {
+  return (
+    <div className="rcn-modal-overlay">
+      <div className="rcn-modal" role="alertdialog" aria-labelledby="h5-death-title">
+        <div className="rcn-modal-header">
+          <div className="rcn-modal-icon"><AlertTriangle size={22} color="#b91c1c" /></div>
+          <div>
+            <h3 className="rcn-modal-title" id="h5-death-title">Record a death?</h3>
+            <p className="rcn-modal-subtitle">"Survived the day: No" means the baby died</p>
+          </div>
+          <button className="rcn-modal-close" onClick={onCancel} type="button"><X size={18} /></button>
+        </div>
+        <div className="rcn-modal-body">
+          <div className="rcn-modal-warning">
+            <AlertTriangle size={14} />
+            <span>
+              This records the death of <strong>{enrollmentId}</strong> on <strong>{dayName}</strong>.
+              When the day is saved, the Site PI, Site Scientists and the central team are emailed,
+              an SAE report is due within 24 hours, and no entries are taken after this day.
+            </span>
+          </div>
+          <p className="h5-death-ask">Did this baby die?</p>
+        </div>
+        <div className="rcn-modal-footer">
+          <button className="rcn-modal-btn rcn-modal-btn--cancel" onClick={onCancel} type="button" autoFocus>
+            No, the baby is alive
+          </button>
+          <button className="rcn-modal-btn h5-death-btn" onClick={onConfirm} type="button">
+            Yes, the baby died
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function SubmitModal({ day, dayName, completionPct, onConfirm, onCancel, submitting }) {
   return (
     <div className="rcn-modal-overlay">
@@ -719,6 +759,7 @@ export default function MetabRenalVascEyeLog() {
 
   /* ── All-days table view ── */
   const [showTableView, setShowTableView]   = useState(false);
+  const [askDeath, setAskDeath]             = useState(false);   // "Survived the day: No" confirm
   const [tableViewRows, setTableViewRows]   = useState([]);
   const [tableViewLoading, setTableViewLoading] = useState(false);
 
@@ -2815,7 +2856,9 @@ export default function MetabRenalVascEyeLog() {
               total={1} defaultOpen={true}>
               <div className="rcn-yn-list">
                 <YNRow label="23. Survived the day" value={tailData.survived_the_day}
-                  onChange={v=>setTail("survived_the_day",v)} disabled={!isFieldEditable}/>
+                  onChange={v => (v === false && tailData.survived_the_day !== false
+                    ? setAskDeath(true)
+                    : setTail("survived_the_day", v))} disabled={!isFieldEditable}/>
               </div>
               {tailData.survived_the_day === false && laterDaysSaved.length > 0 && (
                 <div className="field-hint field-hint-warning">
@@ -2836,6 +2879,14 @@ export default function MetabRenalVascEyeLog() {
       </div>
 
       {/* Modals */}
+      {askDeath && (
+        <DeathConfirmModal
+          enrollmentId={enrollmentId}
+          dayName={sheetName(activeDay)}
+          onConfirm={() => { setTail("survived_the_day", false); setAskDeath(false); }}
+          onCancel={() => setAskDeath(false)}
+        />
+      )}
       {showModal && (
         <SubmitModal day={activeDay} dayName={sheetName(activeDay)} completionPct={completionPct}
           onConfirm={handleSubmit} onCancel={() => setShowModal(false)} submitting={submitting}/>

@@ -359,3 +359,6 @@
   color: #475569;
   line-height: 1.4;
 }
+
+/* Death / end-of-stay answer in an audit summary (PI 2026-12-04) */
+.audit-critical { display: block; color: #b91c1c; font-weight: 700; margin-bottom: 2px; }
