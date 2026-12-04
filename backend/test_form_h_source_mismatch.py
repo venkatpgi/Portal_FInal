@@ -57,3 +57,20 @@ def test_a_domain_with_no_log_is_ignored():
     saved = {"picc": "No"}
     payloads = [({"has_data": False, "picc": "Yes"}, ["picc"], "Helper 4")]
     assert compare("02-A-014", saved, payloads) == []
+
+
+def test_kept_answer_closes_the_query_until_either_side_changes():
+    """Keep on the Form H card is saved in source_kept (PI 2026-12-03)."""
+    import json
+    payloads = [({"has_data": True, "cpap": "No"}, ["cpap"], "Helper 2")]
+    kept = json.dumps({"cpap": {"form_h": "Yes", "source": "No"}})
+    assert compare("02-B-003", {"cpap": True, "source_kept": kept}, payloads) == []
+    # Form H answer changed since Keep -> asked again
+    changed = compare("02-B-003", {"cpap": "No", "source_kept": kept},
+                      [({"has_data": True, "cpap": "Yes"}, ["cpap"], "Helper 2")])
+    assert [f["record_key"] for f in changed] == ["02-B-003|cpap"]
+    # Helper answer changed since Keep -> asked again
+    newer = [({"has_data": True, "cpap": "Not recorded"}, ["cpap"], "Helper 2")]
+    assert len(compare("02-B-003", {"cpap": "Yes", "source_kept": kept}, newer)) == 1
+    # Broken JSON is ignored, never an error
+    assert len(compare("02-B-003", {"cpap": "Yes", "source_kept": "{oops"}, payloads)) == 1

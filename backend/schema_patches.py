@@ -606,6 +606,7 @@ NEONATAL_MORBIDITIES_COLUMN_PATCHES = [
     "ALTER TABLE neonatal_morbidities ADD COLUMN IF NOT EXISTS bifidobacterium VARCHAR",
     "ALTER TABLE neonatal_morbidities ADD COLUMN IF NOT EXISTS ebm_days INTEGER",
     "ALTER TABLE neonatal_morbidities ADD COLUMN IF NOT EXISTS bm_days INTEGER",
+    "ALTER TABLE neonatal_morbidities ADD COLUMN IF NOT EXISTS source_kept TEXT",
     "ALTER TABLE neonatal_morbidities ADD COLUMN IF NOT EXISTS fi_abdominal_distension BOOLEAN",
     "ALTER TABLE neonatal_morbidities ADD COLUMN IF NOT EXISTS fi_altered_aspirates BOOLEAN",
     "ALTER TABLE neonatal_morbidities ADD COLUMN IF NOT EXISTS fi_prefeed_aspirates BOOLEAN",

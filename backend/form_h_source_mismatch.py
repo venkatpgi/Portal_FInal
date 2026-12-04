@@ -5,6 +5,7 @@ source say the same thing again. Day counts are left out: they move every day.
 """
 from __future__ import annotations
 
+import json
 import logging
 from datetime import date, datetime
 
@@ -129,9 +130,44 @@ def _where(payload, field, fallback):
     return f"{helper}, day {day}"
 
 
+def _equal(a, b) -> bool:
+    left, right = show(a), show(b)
+    try:
+        if float(left) == float(right):
+            return True
+    except ValueError:
+        pass
+    return left == right
+
+
+def kept_answers(row) -> dict:
+    """Form H answers the nurse chose to keep ("Keep" on the card), saved in
+    neonatal_morbidities.source_kept as {field: {form_h, source}}."""
+    raw = _saved(row, "source_kept")
+    if raw is _MISSING or blank(raw):
+        return {}
+    if isinstance(raw, dict):
+        return raw
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def is_kept(kept: dict, field, saved, source) -> bool:
+    """True while both answers are still the ones the nurse saw when she
+    pressed Keep. A change on either side raises the query again."""
+    entry = kept.get(field)
+    if not isinstance(entry, dict):
+        return False
+    return _equal(entry.get("form_h"), saved) and _equal(entry.get("source"), source)
+
+
 def compare(enrollment_id, row, payloads):
     """payloads: (prefill dict, field names, fallback source name)."""
     grouped = {}
+    kept = kept_answers(row)
     for payload, fields, fallback in payloads:
         if not payload or not payload.get("has_data"):
             continue
@@ -140,7 +176,7 @@ def compare(enrollment_id, row, payloads):
             if saved is _MISSING or blank(saved):
                 continue
             source = payload.get(field)
-            if same(saved, source):
+            if same(saved, source) or is_kept(kept, field, saved, source):
                 continue
             grouped.setdefault(field, []).append({
                 "name": _where(payload, field, fallback),
@@ -181,6 +217,26 @@ def _prefill_calls():
     ]
 
 
+def _read_only_session():
+    """A separate session whose transactions are READ ONLY in Postgres.
+
+    The prefill endpoints overlay DMS values onto Helper day-log rows in
+    memory (read-time overlay, docs ch03). Run inside the data-check session,
+    which commits, those overlays were written into Helper 2 (2026-12-03,
+    training: 43 rows changed by "system"). Here they can never be saved:
+    every change is rolled back and Postgres refuses any write."""
+    from sqlalchemy import event, text
+    from db import SessionLocal
+
+    session = SessionLocal()
+
+    @event.listens_for(session, "after_begin")
+    def _read_only(sess, transaction, connection):  # noqa: ARG001
+        connection.execute(text("SET TRANSACTION READ ONLY"))
+
+    return session
+
+
 def findings(db, now, site_of):
     from data_checks import finding
     from models import NeonatalMorbidities
@@ -193,20 +249,26 @@ def findings(db, now, site_of):
         return []
     reader, calls = _prefill_calls()
     out = []
-    for eid, row in latest.items():
-        payloads = []
-        for fn, fields, fallback in calls:
-            try:
-                with db.begin_nested():
-                    data = fn(eid, db=db, current_user=reader)
-            except Exception:
-                logger.exception("Form H source check failed for %s", eid)
-                continue
-            if isinstance(data, dict):
-                payloads.append((data, fields, fallback))
-        for item in compare(eid, row, payloads):
-            out.append(finding(
-                site_of.get(eid), "enrollment", item["record_key"],
-                item["title"], item["detail"], item["facts"], now,
-            ))
+    scratch = _read_only_session()
+    try:
+        for eid, row in latest.items():
+            payloads = []
+            for fn, fields, fallback in calls:
+                try:
+                    data = fn(eid, db=scratch, current_user=reader)
+                except Exception:
+                    logger.exception("Form H source check failed for %s", eid)
+                    continue
+                finally:
+                    scratch.rollback()   # drop the in-memory overlay
+                if isinstance(data, dict):
+                    payloads.append((data, fields, fallback))
+            for item in compare(eid, row, payloads):
+                out.append(finding(
+                    site_of.get(eid), "enrollment", item["record_key"],
+                    item["title"], item["detail"], item["facts"], now,
+                ))
+    finally:
+        scratch.rollback()
+        scratch.close()
     return out

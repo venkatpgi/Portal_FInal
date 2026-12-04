@@ -93,7 +93,8 @@ again, independent of what these two specific test records turn out to be.
 Work upstream (README "How to use"):
 1. Is the field typed, derived or suggested? (chapters 02–05)
 2. **Answered before the source existed?** Fill-if-blank never overwrites — look
-   for the amber "source now disagrees" warning; use Force refill / Apply.
+   for the amber "source now disagrees" warning (Form H: the "Answers differ"
+   card, Change to / Keep); use Force refill / Apply.
 3. **DMS read-time overlay**: Helpers 2 and 5 show DMS values that are **not
    saved in the helper row** (chapter 03 §3a). A blank database column with a
    value on screen is normal.

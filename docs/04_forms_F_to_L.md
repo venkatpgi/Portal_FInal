@@ -7,9 +7,20 @@
    "auto-filled" badge until edited.
 2. **Stale warning.** If the source now disagrees with a saved answer, an
    amber "the source data now disagrees …" warning appears — nothing changes.
-3. **Force refill** (per section; Form H also "all domains", Form I "all PMA
-   checkpoints") overwrites existing answers with the current source values,
-   after a confirmation.
+   **Form H (PI 2026-12-03):** one "Answers differ" card per answer
+   ("Form H: No → Helper 2 · day 3: Yes") with **Change to …** (that one
+   answer) or **Keep …**. Keep is saved with Form H in
+   `neonatal_morbidities.source_kept` (`{field: {form_h, source}}`); the card
+   and the data query `FORM_H_SOURCE_MISMATCH` (one per field,
+   `backend/form_h_source_mismatch.py`) stay closed until either answer
+   changes. Each section keeps **Refill empty fields** (blanks only). Form H
+   re-checks the logs when it opens and when a DMS sheet is saved in the same
+   browser; there is no timer. Form F seeds IVH / cPVL blanks only before Form
+   H is first saved.
+3. **Force refill** (Form H "all domains" after a death; Form I per section and
+   "all PMA checkpoints") overwrites existing answers with the current source
+   values, after a confirmation. Form H has no per-section Force refill: the
+   per-answer cards replace it.
 4. **Save-time conflict check.** Form H (`confirmFormHConflicts`, all 10
    domains) and Form I (`confirmBrainInjuryConflicts`) re-fetch the live source
    just before saving and ask for confirmation if a typed answer disagrees.
