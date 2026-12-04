@@ -3746,7 +3746,8 @@ const confirmFormHConflicts = async () => {
     "These answers disagree with the current source data (daily logs / Form F):\n\n" +
     conflicts.join("\n") +
     `\n\nIf the source data is correct: press Cancel, ${where}open ${[...places].join(", ")} and press ` +
-    '"Force refill" in the box at the top of the section, then Save.' +
+    '"Change to …" on that answer\'s "Answers differ" card, then Save. ' +
+    'Press "Keep …" there if the Form H answer is right.' +
     "\n\nOK = save with the answers as they are now.\nCancel = nothing is saved."
   );
 };
