@@ -2391,6 +2391,7 @@ class SAEReportCreate(BaseModel):
 
     # v1.1 (2026-09-30)
     linked_ae: Optional[dict] = None
+    events: Optional[list] = None   # several SAEs in one report (PI 2026-12-04)
     dechallenge: Optional[str] = None
     reporting_delay_reason: Optional[str] = None
     death_details: Optional[str] = None
@@ -2426,6 +2427,7 @@ class AdverseEventRow(BaseModel):
     severity_desc: Optional[str] = None
     grade: Optional[str] = None
     converted_to_sae: Optional[str] = None
+    ongoing: Optional[str] = None  # "Ongoing" | "Ongoing at death": no end date (PI 2026-12-04)
     row_id: Optional[str] = None   # stable row id for merging saves (list_merge.py)
 
     class Config:
@@ -2481,6 +2483,8 @@ class SAEListRow(BaseModel):
     notify_initial: Optional[str] = None
     notify_10d: Optional[str] = None
     notify_resolution: Optional[str] = None
+    ongoing: Optional[str] = None    # "Ongoing" | "Ongoing at death": no end date (PI 2026-12-04)
+    report_id: Optional[int] = None  # the Form Y report this SAE was filed in
     row_id: Optional[str] = None   # stable row id for merging saves (list_merge.py)
 
     class Config:

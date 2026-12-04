@@ -6720,7 +6720,9 @@ def _refuse_empty_sae_report(data: SAEReportCreate) -> None:
     """A Form Y report must say what the SAE is (PI 2026-10-26): an empty
     report (01-B-001, 21 Oct) looked like a reported SAE and sent the SAE
     alert email. report_date is not enough, the new form fills it in."""
-    if not fc.answered(data.diagnosis):
+    events = data.events if isinstance(data.events, list) else []
+    if not fc.answered(data.diagnosis) and not any(
+            isinstance(e, dict) and fc.answered(e.get("term")) for e in events):
         raise HTTPException(
             status_code=422,
             detail="Enter the diagnosis (what the SAE is) before saving the SAE report. "
@@ -6741,12 +6743,12 @@ def _add_to_sae_list(db: Session, record: SAEReport) -> None:
     import sae_rules
     from list_merge import with_row_ids
     try:
-        row = sae_rules.list_row(record)
+        rows = sae_rules.list_rows(record)          # one row per SAE in the report
         listing = db.query(SAEList).filter(SAEList.enrollment_id == record.enrollment_id).first()
         if listing is None:
             listing = SAEList(enrollment_id=record.enrollment_id, rows=[])
             db.add(listing)
-        listing.rows = with_row_ids(sae_rules.add_to_list(listing.rows, row))
+        listing.rows = with_row_ids(sae_rules.add_all_to_list(listing.rows, rows))
         db.commit()
     except Exception:
         db.rollback()
@@ -6841,9 +6843,9 @@ def create_sae_report(
     require_enrollment_access(data.enrollment_id, db, current_user)
     _refuse_empty_sae_report(data)
     payload = _sae_payload(data)
+    _apply_sae_rules(payload)           # several SAEs: checks them and fills the single fields
     import safety_dates
     safety_dates.refuse(safety_dates.form_y_problems(payload, None, safety_dates.limits(db, data.enrollment_id)))
-    _apply_sae_rules(payload)
     record = SAEReport(**payload)
     db.add(record)
     db.commit()
@@ -6904,9 +6906,9 @@ def update_sae_report(
     _refuse_empty_sae_report(data)
 
     payload = _sae_payload(data)
+    _apply_sae_rules(payload, record)   # several SAEs: checks them and fills the single fields
     import safety_dates
     safety_dates.refuse(safety_dates.form_y_problems(payload, record, safety_dates.limits(db, record.enrollment_id)))
-    _apply_sae_rules(payload, record)
     for key, value in payload.items():
         if key == "enrollment_id":
             continue
@@ -6914,6 +6916,8 @@ def update_sae_report(
 
     db.commit()
     db.refresh(record)
+    if record.report_type == "Initial":
+        _add_to_sae_list(db, record)    # an SAE added to the report later gets its list row too
     _mark_14_day_report(db, record)
     return record
 
@@ -6963,7 +6967,11 @@ def draft_sae_narrative(
     """Rule-based draft of Form Y item VIII from the form as it stands; saves nothing."""
     require_enrollment_access(enrollment_id, db, current_user)
     import sae_narrative
-    return {"narrative": sae_narrative.build(db, enrollment_id, data.model_dump())}
+    import sae_rules
+    form = data.model_dump()
+    if isinstance(form.get("events"), list) and form["events"]:
+        sae_rules.summarize(form)       # the draft reads the single fields
+    return {"narrative": sae_narrative.build(db, enrollment_id, form)}
 
 
 @app.get("/sae-report/{enrollment_id}", response_model=List[SAEReportOut])
@@ -7172,6 +7180,20 @@ def _fill_ae_grades(rows, before) -> list:
     return [fill(e) if isinstance(e, dict) else e for e in rows] if rows else rows
 
 
+def _mark_ae_ongoing_at_death(rows) -> list:
+    """A grade 5 (death) AE row with no end date is "Ongoing at death": the
+    event did not end (PI 2026-12-04). A row with an end date is left for
+    the date check to refuse."""
+    out = []
+    for e in rows or []:
+        if isinstance(e, dict) and str(e.get("grade") or "").strip() == "5" and not fc.answered(e.get("end_date")):
+            e = {**e, "ongoing": "Ongoing at death"}
+        elif isinstance(e, dict) and e.get("ongoing") == "Ongoing at death" and str(e.get("grade") or "").strip() != "5":
+            e = {**e, "ongoing": "Ongoing"}
+        out.append(e)
+    return out
+
+
 def _ae_day(v):
     """YYYY-MM-DD -> date; None for a date that is not a real 20xx date
     ("2-10-30" came from typing a two-digit year into the picker)."""
@@ -7278,6 +7300,7 @@ def create_adverse_events(
         db, "adverse_events", data.enrollment_id, base, existing.events if existing else [],
         payload.get("events"), AE_ROW_KEYS, _ae_label, "AE form")
     payload["events"] = _fill_ae_grades(payload["events"], existing.events if existing else [])
+    payload["events"] = _mark_ae_ongoing_at_death(payload["events"])
     import safety_dates
     _check_ae_dates(payload["events"], existing.events if existing else [], safety_dates.limits(db, data.enrollment_id))
     if existing:
@@ -7349,6 +7372,7 @@ def update_adverse_events(
     payload["events"] = _merged_rows(db, "adverse_events", enrollment_id, base, record.events,
                                      payload.get("events"), AE_ROW_KEYS, _ae_label, "AE form")
     payload["events"] = _fill_ae_grades(payload["events"], record.events)
+    payload["events"] = _mark_ae_ongoing_at_death(payload["events"])
     import safety_dates
     _check_ae_dates(payload["events"], record.events, safety_dates.limits(db, enrollment_id))
     for key, value in payload.items():

@@ -80,9 +80,6 @@ function normalizeSeverity(v) {
   return m ? SEVERITY_OPTIONS[Number(m[1]) - 1] : s;
 }
 
-// AE-detection grade digit → severity label (for the "prefill from a
-// recorded AE" picker).
-const gradeToSeverity = (g) => SEVERITY_ALIASES[String(g || "").trim()] || "";
 
 // v1.1 (PI 2026-09-30): IEC form items that used to print blank.
 const DEFAULT_DECHALLENGE =
@@ -121,13 +118,6 @@ function isReportDelayed(data) {
 /** Fatal SAE, as backend/sae_rules.py: Death ticked or outcome Fatal. */
 function isFatal(data) {
   return data.outcome === "Fatal" || (data.seriousness || []).includes("Death");
-}
-
-/** The event as reported: "NEC, Death" for a fatal SAE. */
-function eventTitle(data) {
-  const dx = (data.diagnosis || "").trim();
-  if (!isFatal(data) || dx.toLowerCase().includes("death")) return dx;
-  return dx ? `${dx}, Death` : "Death";
 }
 
 const CAUSALITY_OPTIONS = [
@@ -205,6 +195,98 @@ function normalizeCausality(v) {
   return CAUSALITY_ALIASES[v] || v;
 }
 
+// ---- Several SAEs in one report (PI 2026-12-04; backend sae_rules.py) ----
+// A cluster of SAEs that happen together or back to back, often ending in
+// death, is one report listing every SAE. Each has its own term, onset, end
+// or "ongoing", grade, outcome and causality. The SAE that led to the death
+// did not end: it is "ongoing at death" and takes no end date.
+const ONGOING = "ongoing";
+const AT_DEATH = "ongoing_at_death";
+let evSeq = 0;
+const newRowId = () => `e${Date.now().toString(36)}${(evSeq += 1).toString(36)}`;
+const gradeDigit = (v) => (String(v || "").match(/([1-5])/) || [])[1] || "";
+
+function blankEvent(extra = {}) {
+  return {
+    row_id: newRowId(), term: "", definition_no: "", ae_row_id: "", linked_ae: null,
+    onset_date: "", onset_time: "", end_date: "", end_time: "", ongoing: false,
+    grade: "", outcome: "", led_to_death: false, causality: "", sponsor_causality: "", ...extra,
+  };
+}
+
+const eventHasData = (e) => !!(String(e?.term || "").trim() || e?.ae_row_id || e?.onset_date || e?.grade);
+
+function eventFromApi(e) {
+  const on = splitDateTime(e.onset_datetime);
+  const end = splitDateTime(e.end_datetime);
+  const led = !!e.led_to_death || e.ongoing === AT_DEATH;
+  return {
+    ...blankEvent(),
+    row_id: e.row_id || newRowId(),
+    term: e.term || "",
+    definition_no: e.definition_no || "",
+    ae_row_id: e.ae_row_id || "",
+    linked_ae: e.linked_ae && typeof e.linked_ae === "object" ? e.linked_ae : null,
+    onset_date: on.date, onset_time: on.time,
+    end_date: led ? "" : end.date, end_time: led ? "" : end.time,
+    ongoing: e.ongoing === ONGOING,
+    grade: gradeDigit(e.grade),
+    outcome: e.outcome || "",
+    led_to_death: led,
+    causality: normalizeCausality(e.causality),
+    sponsor_causality: e.sponsor_causality || "",
+  };
+}
+
+/** A report saved before 4 Dec 2026 is one SAE made from its single fields. */
+function legacyEvents(row) {
+  if (!String(row.diagnosis || "").trim()) return [];
+  const fatal = row.outcome === "Fatal" || (row.seriousness || []).includes("Death");
+  const led = fatal && row.death_from_event === true;
+  return [eventFromApi({
+    row_id: "legacy", term: row.diagnosis,
+    definition_no: row.linked_ae?.definition_no || "", linked_ae: row.linked_ae,
+    onset_datetime: row.onset_datetime, end_datetime: led ? null : row.end_datetime,
+    ongoing: led ? AT_DEATH : row.ongoing ? ONGOING : null,
+    grade: gradeDigit(row.severity), outcome: row.outcome, led_to_death: led,
+    causality: row.causality, sponsor_causality: row.sponsor_causality,
+  })];
+}
+
+function eventToApi(e, fatal) {
+  const led = !!(fatal && e.led_to_death);
+  return {
+    row_id: e.row_id,
+    term: emptyToNull(String(e.term || "").trim()),
+    definition_no: emptyToNull(e.definition_no),
+    ae_row_id: emptyToNull(e.ae_row_id),
+    linked_ae: e.linked_ae || null,
+    onset_datetime: joinDateTime(e.onset_date, e.onset_time),
+    end_datetime: led || e.ongoing ? null : joinDateTime(e.end_date, e.end_time),
+    ongoing: led ? AT_DEATH : e.ongoing ? ONGOING : null,
+    grade: emptyToNull(e.grade),
+    outcome: led ? "Fatal" : emptyToNull(e.outcome),
+    led_to_death: led,
+    causality: emptyToNull(e.causality),
+    sponsor_causality: emptyToNull(e.sponsor_causality),
+  };
+}
+
+/** Report-level term and onset from the SAEs: all terms; the earliest onset. */
+function summaryOf(events) {
+  const named = (events || []).filter((e) => String(e.term || "").trim());
+  const onsets = named.filter((e) => e.onset_date)
+    .map((e) => ({ d: e.onset_date, t: e.onset_time || "" }))
+    .sort((a, b) => `${a.d}T${a.t}`.localeCompare(`${b.d}T${b.t}`));
+  return {
+    diagnosis: named.map((e) => e.term.trim()).join("; "),
+    onset_date: onsets[0]?.d || "",
+    onset_time: onsets[0]?.t || "",
+  };
+}
+
+const daysApart = (a, b) => Math.abs((new Date(a) - new Date(b)) / 86400000);
+
 function BLANK(enrollmentId = "") {
   return {
     _record_id: null,
@@ -240,6 +322,7 @@ function BLANK(enrollmentId = "") {
     other_relevant_info: "",
     sponsor_causality: "",
     death_from_event: "",
+    events: [],
   };
 }
 
@@ -281,19 +364,30 @@ function mapApiToForm(row) {
     other_relevant_info: row.other_relevant_info || "",
     sponsor_causality: row.sponsor_causality || "",
     death_from_event: row.death_from_event === true ? "Yes" : "",
+    ...(() => {
+      const events = Array.isArray(row.events) && row.events.length
+        ? row.events.filter((e) => e && e.term).map(eventFromApi)
+        : legacyEvents(row);
+      return { events, ...summaryOf(events) };
+    })(),
   };
 }
 
 function buildPayload(data) {
+  const fatal = isFatal(data);
+  const events = (data.events || []).filter(eventHasData).map((e) => eventToApi(e, fatal));
+  const sum = summaryOf(data.events);
   return {
     study_id: emptyToNull(data.study_id),
     enrollment_id: data.enrollment_id,
     report_type: emptyToNull(data.report_type),
     report_date: emptyToNull(data.report_date),
-    diagnosis: emptyToNull(data.diagnosis),
-    onset_datetime: joinDateTime(data.onset_date, data.onset_time),
-    end_datetime: data.ongoing ? null : joinDateTime(data.end_date, data.end_time),
-    ongoing: !!data.ongoing,
+    // the single fields are filled from the SAEs by the server (sae_rules.summarize)
+    diagnosis: emptyToNull(sum.diagnosis),
+    onset_datetime: joinDateTime(sum.onset_date, sum.onset_time),
+    end_datetime: null,
+    ongoing: events.some((e) => e.ongoing),
+    events,
     seriousness: Array.isArray(data.seriousness) ? data.seriousness : [],
     severity: emptyToNull(data.severity),
     causality: emptyToNull(data.causality),
@@ -314,7 +408,7 @@ function buildPayload(data) {
     dechallenge: emptyToNull(data.dechallenge),
     reporting_delay_reason: emptyToNull(data.reporting_delay_reason),
     death_details: isFatal(data) ? emptyToNull(data.death_details) : null,
-    death_from_event: isFatal(data) && data.death_from_event === "Yes" ? true : null,
+    death_from_event: fatal && events.some((e) => e.led_to_death) ? true : null,
     other_relevant_info: emptyToNull(data.other_relevant_info),
     sponsor_causality: emptyToNull(data.sponsor_causality),
   };
@@ -324,13 +418,19 @@ function buildPayload(data) {
 // safety_dates.FORM_Y_RULES): onset between birth and the end of stay; end,
 // report, death and signature dates not before the onset; none in the future.
 const FY_RULES = [
-  ["onset_date", "Onset date (6a)", "event", null],
-  ["end_date", "End date (7a)", "end", "onset_date"],
   ["report_date", "Date of report (3)", "paper", "onset_date"],
   ["date_of_death", "Date of death (13b)", "paper", "onset_date"],
   ["reporter_date", "Reporter's date (23)", "paper", "onset_date"],
   ["investigator_date", "Investigator's date (24a)", "paper", "onset_date"],
 ];
+// each SAE's own onset (between birth and the end of stay) and end (not
+// before its onset; none when ongoing or when it led to the death)
+const evProblem = (ev, field, lim) => {
+  if (field === "onset_date") return dateProblem(ev.onset_date, lim, { kind: "event" });
+  if (ev.ongoing || ev.led_to_death) return "";
+  return dateProblem(ev.end_date, lim, { kind: "end", start: ev.onset_date, startLabel: "onset date" });
+};
+
 const fyProblem = (data, field, lim) => {
   const rule = FY_RULES.find(([f]) => f === field);
   if (!rule || (field === "end_date" && data?.ongoing)) return "";
@@ -591,6 +691,45 @@ export default function FormY_SAE() {
     setFormData((p) => ({ ...p, [field]: value }));
   };
 
+  // ---- SAEs in this report ----
+  const setEvents = (fn) => {
+    setIsSaved(false);
+    setFormData((p) => {
+      const events = fn(p.events || []);
+      return { ...p, events, ...summaryOf(events) };
+    });
+  };
+  const updateEvent = (i, field, value) => setEvents((evs) => evs.map((e, k) => {
+    if (k !== i) return e;
+    const next = { ...e, [field]: value };
+    if (field === "ongoing" && value) Object.assign(next, { end_date: "", end_time: "" });
+    if (field === "led_to_death" && value) Object.assign(next, { end_date: "", end_time: "", ongoing: false, outcome: "Fatal" });
+    return next;
+  }));
+  const addEvent = () => setEvents((evs) => [...evs, blankEvent()]);
+  const removeEvent = (i) => setEvents((evs) => evs.filter((_, k) => k !== i));
+  const aeKey = (e, i) => e.row_id || `ae${i}`;
+  // Tick an AE row to list it as an SAE in this report (copies its term,
+  // definition number, start date and grade); untick to take it out.
+  const toggleAe = (e, i) => {
+    const key = aeKey(e, i);
+    setEvents((evs) => {
+      if (evs.some((x) => x.ae_row_id === key)) return evs.filter((x) => x.ae_row_id !== key);
+      const ev = blankEvent({
+        ae_row_id: key, linked_ae: aeSnapshot(e), term: e.description || "",
+        definition_no: e.definition_no || "", onset_date: dateOnly(e.start_date),
+        grade: gradeDigit(e.grade),
+        end_date: e.ongoing ? "" : dateOnly(e.end_date), ongoing: e.ongoing === "Ongoing",
+        led_to_death: String(e.grade || "") === "5",
+      });
+      const kept = evs.filter(eventHasData);    // an empty SAE row is filled, not skipped
+      return [...kept, ev];
+    });
+  };
+  const sameCausalityForAll = () => setEvents((evs) => evs.map((e) => ({
+    ...e, causality: evs[0]?.causality || "", sponsor_causality: evs[0]?.sponsor_causality || "",
+  })));
+
   const toggleSeriousness = (item) => {
     setIsSaved(false);
     setFormData((p) => {
@@ -720,26 +859,11 @@ export default function FormY_SAE() {
           severity: "Grade 5 — Death",
           outcome: "Fatal",
           date_of_death: s.date || "",
+          events: p.events?.length ? p.events : [blankEvent({ led_to_death: true, grade: "5", outcome: "Fatal" })],
         }));
       })
       .catch(() => {});
   }, [formData.enrollment_id, formData._record_id, formData.report_type, isSaved]);
-
-  const prefillFromAe = (idx) => {
-    const e = aeRows[Number(idx)];
-    if (!e) return;
-    setIsSaved(false);
-    setFormData((p) => ({
-      ...p,
-      // v1.1: remember which AE this report is about (a copy, so the report
-      // stays as reported even if the AE list is edited later).
-      linked_ae: aeSnapshot(e),
-      diagnosis: p.diagnosis || e.description || "",
-      severity: p.severity || gradeToSeverity(e.grade),
-      onset_date: p.onset_date || dateOnly(e.start_date),
-      end_date: p.end_date || dateOnly(e.end_date),
-    }));
-  };
 
   const downloadDoc = async (kind) => {
     if (!formData._record_id) return;
@@ -825,10 +949,28 @@ export default function FormY_SAE() {
       setSaveMessage("❌ Enrollment ID is required");
       return false;
     }
-    if (isFatal(formData) && formData.death_from_event !== "Yes") {
-      setSaveMessage(formData.death_from_event === "No"
-        ? "❌ Remove Death and Fatal from this report and file a separate SAE report for the death."
-        : "❌ Answer: did this SAE lead to the death?");
+    const evs = (formData.events || []).filter(eventHasData);
+    const unnamed = evs.findIndex((e) => !String(e.term || "").trim());
+    if (!evs.length || unnamed >= 0) {
+      setSaveMessage(!evs.length ? "❌ List at least one SAE (section II)."
+        : `❌ SAE ${unnamed + 1}: enter its term, or remove it.`);
+      return false;
+    }
+    const led = evs.filter((e) => e.led_to_death);
+    if (isFatal(formData) && !led.length) {
+      setSaveMessage("❌ This report is marked as a death: tick “Led to death” on the SAE(s) that caused it (section II). "
+        + "If none of them did, remove Death and Fatal and report the death separately.");
+      return false;
+    }
+    if (!isFatal(formData) && led.length) {
+      setSaveMessage("❌ An SAE is ticked “Led to death”: tick Death under seriousness (III) or Fatal under outcome (VII).");
+      return false;
+    }
+    const evDates = evs.flatMap((e, i) => ["onset_date", "end_date"]
+      .map((f) => (evProblem(e, f, lim) ? `SAE ${i + 1} ${f === "onset_date" ? "onset" : "end"} date: ${evProblem(e, f, lim).toLowerCase()}` : ""))
+      .filter(Boolean));
+    if (evDates.length) {
+      setSaveMessage(`❌ Check the dates. ${evDates.join("; ")}.`);
       return false;
     }
     const badDates = FY_RULES
@@ -838,8 +980,9 @@ export default function FormY_SAE() {
       setSaveMessage(`❌ Check the dates. ${badDates.join("; ")}.`);
       return false;
     }
-    if (formData.report_type === "Final" && !(formData.causality && formData.sponsor_causality)) {
-      setSaveMessage("❌ A Final report needs Causality (item V) and Causality by Sponsor (item 20).");
+    const noCause = evs.map((e, i) => (e.causality && e.sponsor_causality ? "" : `SAE ${i + 1}`)).filter(Boolean);
+    if (formData.report_type === "Final" && noCause.length) {
+      setSaveMessage(`❌ A Final report needs Causality and Causality by Sponsor for every SAE (section V): ${noCause.join(", ")}.`);
       return false;
     }
     try {
@@ -873,7 +1016,8 @@ export default function FormY_SAE() {
     }
   };
 
-  const endDisabled = !!formData.ongoing;
+  const fatalReport = isFatal(formData);
+  const highestGrade = (formData.events || []).reduce((m, e) => Math.max(m, Number(e.grade) || 0), 0);
   const causalityOff = formData.report_type === "Initial";
   const causalityHint = causalityOff
     ? "Not asked on an Initial report. Fill it in the Final report."
@@ -1005,123 +1149,134 @@ export default function FormY_SAE() {
         </div>
       </SectionCard>
 
-      <SectionCard icon={Activity} num="II" title="Event description">
+      <SectionCard icon={Activity} num="II" title="SAEs in this report">
+        <p className="fy-note" style={{ marginTop: 0 }}>
+          5–8. List every SAE this report covers. SAEs that happened together or back to back can go in one
+          report; each keeps its own dates, grade and outcome.
+        </p>
         {aeRows.length > 0 && (
-          <div className="fy-block" style={{ marginBottom: 8 }}>
-            <div className="form-group">
-              <label>Prefill from a recorded adverse event (optional)</label>
-              <select
-                className="fy-input"
-                defaultValue=""
-                onChange={(e) => {
-                  prefillFromAe(e.target.value);
-                  e.target.value = "";
-                }}
-              >
-                <option value="">Select a recorded AE to copy its term / grade / dates…</option>
-                {aeRows.map((e, i) => (
-                  <option key={i} value={i}>
-                    {(e.description || e.definition_no)}
+          <div className="fy-ae-pick">
+            <div className="fy-ae-pick-title">Pick from the AE list (tick to add, untick to remove)</div>
+            {aeRows.map((e, i) => {
+              const key = aeKey(e, i);
+              const on = (formData.events || []).some((x) => x.ae_row_id === key);
+              const near = !on && (formData.events || []).some((x) => x.onset_date && e.start_date
+                && daysApart(x.onset_date, dateOnly(e.start_date)) <= 3);
+              return (
+                <label key={key} className={`fy-ae-pick-row${on ? " on" : ""}`}>
+                  <input type="checkbox" checked={on} onChange={() => toggleAe(e, i)} />
+                  <span>
+                    {e.description || e.definition_no}
                     {e.grade ? ` — Grade ${e.grade}` : ""}
-                    {e.start_date ? ` (${dateOnly(e.start_date)})` : ""}
-                  </option>
-                ))}
-              </select>
-              <small className="fy-hint">
-                Only fills fields that are still blank — your edits are never overwritten.
-              </small>
-            </div>
+                    {e.start_date ? ` (from ${showYmd(dateOnly(e.start_date))})` : ""}
+                  </span>
+                  {near && <span className="fy-ae-pick-near">started within 3 days of an SAE here</span>}
+                </label>
+              );
+            })}
           </div>
         )}
-        {formData.linked_ae && (() => {
-          const snap = formData.linked_ae;
-          const now = findLinkedAeRow(aeRows, snap);
-          const changed = now && String(now.grade ?? "") !== String(snap.grade ?? "");
+        {(formData.events || []).map((ev, i) => {
+          const now = ev.linked_ae ? findLinkedAeRow(aeRows, ev.linked_ae) : null;
           return (
-            <div className="fy-linked-ae">
-              <strong>Linked adverse event:</strong>{" "}
-              {snap.description || snap.definition_no}
-              {snap.grade ? ` — Grade ${snap.grade}` : ""}
-              {snap.start_date ? ` (from ${snap.start_date})` : ""}.{" "}
-              <button type="button" className="fy-link-btn" onClick={() => set("linked_ae", null)}>Unlink</button>
-              {!now && aeRows.length > 0 && (
+            <div key={ev.row_id} className={`fy-sae-card${ev.led_to_death ? " fatal" : ""}`}>
+              <div className="fy-sae-card-head">
+                <span className="fy-sae-num">SAE {i + 1}</span>
+                {ev.linked_ae && <span className="fy-sae-from">from the AE list</span>}
+                <button type="button" className="fy-link-btn" onClick={() => removeEvent(i)}>Remove</button>
+              </div>
+              <div className="fy-grid-2">
+                <div className="form-group">
+                  <label>5. Diagnosis / event term</label>
+                  <input className="fy-input" value={ev.term} placeholder="Preferred medical term"
+                    onChange={(e) => updateEvent(i, "term", e.target.value)} />
+                </div>
+                <div className="form-group">
+                  <label>Definition number (S.No / code)</label>
+                  <input className="fy-input" value={ev.definition_no} placeholder="e.g. 35 (C154922 | 10052818)"
+                    onChange={(e) => updateEvent(i, "definition_no", e.target.value)} />
+                </div>
+              </div>
+              <div className="fy-grid-2">
+                <div className="form-group">
+                  <label>6. Onset date &amp; time</label>
+                  <div className="fy-datetime">
+                    <div>
+                      <DateField value={ev.onset_date} onChange={(v) => updateEvent(i, "onset_date", v)}
+                        lim={lim} kind="event" problem={evProblem(ev, "onset_date", lim)} />
+                    </div>
+                    <div>
+                      <Time24Input value={ev.onset_time} onChange={(v) => updateEvent(i, "onset_time", v)} />
+                    </div>
+                  </div>
+                </div>
+                <div className="form-group">
+                  <label>7. End date &amp; time</label>
+                  {ev.led_to_death ? (
+                    <div className="fy-at-death">
+                      Ongoing at death{formData.date_of_death ? ` (${showYmd(formData.date_of_death)})` : ""}
+                    </div>
+                  ) : (
+                    <>
+                      <div className="fy-datetime">
+                        <div>
+                          <DateField value={ev.end_date} onChange={(v) => updateEvent(i, "end_date", v)}
+                            lim={lim} kind="end" start={ev.onset_date} disabled={ev.ongoing}
+                            problem={evProblem(ev, "end_date", lim)} />
+                        </div>
+                        <div>
+                          <Time24Input value={ev.end_time} onChange={(v) => updateEvent(i, "end_time", v)}
+                            disabled={ev.ongoing} />
+                        </div>
+                      </div>
+                      <label className="fy-ongoing">
+                        <input type="checkbox" checked={!!ev.ongoing}
+                          onChange={(e) => updateEvent(i, "ongoing", e.target.checked)} />
+                        8. Ongoing (not yet ended)
+                      </label>
+                    </>
+                  )}
+                </div>
+              </div>
+              <div className="fy-grid-3">
+                <div className="form-group">
+                  <label>10. Grade (INC NAESS)</label>
+                  <select className="fy-input" value={ev.grade} onChange={(e) => updateEvent(i, "grade", e.target.value)}>
+                    <option value="">—</option>
+                    {SEVERITY_OPTIONS.map((o, k) => <option key={o} value={String(k + 1)}>{o}</option>)}
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label>13. Outcome of this SAE</label>
+                  <select className="fy-input" value={ev.led_to_death ? "Fatal" : ev.outcome}
+                    disabled={ev.led_to_death} onChange={(e) => updateEvent(i, "outcome", e.target.value)}>
+                    <option value="">—</option>
+                    {OUTCOME_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}
+                  </select>
+                </div>
+                {fatalReport && (
+                  <div className="form-group">
+                    <label>13 (a) Led to death</label>
+                    <label className="fy-ongoing fy-led">
+                      <input type="checkbox" checked={!!ev.led_to_death}
+                        onChange={(e) => updateEvent(i, "led_to_death", e.target.checked)} />
+                      This SAE led to the death
+                    </label>
+                  </div>
+                )}
+              </div>
+              {ev.linked_ae && !now && aeRows.length > 0 && (
                 <div className="fy-linked-ae-warn">This AE is no longer in the AE list as linked (edited or removed). The report keeps the copy saved here.</div>
               )}
-              {changed && (
-                <div className="fy-linked-ae-warn">The AE list now shows Grade {now.grade} for this event; this report was linked at Grade {snap.grade}.</div>
+              {now && String(now.grade ?? "") !== String(ev.linked_ae?.grade ?? "") && (
+                <div className="fy-linked-ae-warn">The AE list now shows Grade {now.grade} for this event; it was added here at Grade {ev.linked_ae?.grade}.</div>
               )}
             </div>
           );
-        })()}
-        <div className="fy-block">
-          <div className="form-group">
-            <label>5. Diagnosis / Event term</label>
-            <input
-              className="fy-input"
-              value={formData.diagnosis}
-              onChange={(e) => set("diagnosis", e.target.value)}
-              placeholder="Preferred medical term / diagnosis"
-            />
-          </div>
-        </div>
-        <div className="fy-grid-2">
-          <div className="form-group">
-            <label>6. Onset date &amp; time</label>
-            <div className="fy-datetime">
-              <div>
-                <label>6 (a) Date</label>
-                <DateField value={formData.onset_date} onChange={(v) => set("onset_date", v)}
-                  lim={lim} kind="event" problem={fyProblem(formData, "onset_date", lim)} />
-              </div>
-              <div>
-                <label>6 (b) Time</label>
-                <Time24Input value={formData.onset_time} onChange={(v) => set("onset_time", v)} />
-              </div>
-            </div>
-          </div>
-          <div className="form-group">
-            <label>7. End date &amp; time</label>
-            <div className="fy-datetime">
-              <div>
-                <label>7 (a) Date</label>
-                <DateField
-                  value={formData.end_date}
-                  onChange={(v) => set("end_date", v)}
-                  lim={lim}
-                  kind="end"
-                  start={formData.onset_date}
-                  problem={fyProblem(formData, "end_date", lim)}
-                  disabled={endDisabled}
-                />
-              </div>
-              <div>
-                <label>7 (b) Time</label>
-                <Time24Input
-                  value={formData.end_time}
-                  onChange={(v) => set("end_time", v)}
-                  disabled={endDisabled}
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-        <label className="fy-ongoing">
-          <input
-            type="checkbox"
-            checked={!!formData.ongoing}
-            onChange={(e) => {
-              const on = e.target.checked;
-              setIsSaved(false);
-              setFormData((p) => ({
-                ...p,
-                ongoing: on,
-                end_date: on ? "" : p.end_date,
-                end_time: on ? "" : p.end_time,
-              }));
-            }}
-          />
-          8. Ongoing (event not yet ended)
-        </label>
+        })}
+        <button type="button" className="fy-link-btn fy-add-sae" onClick={addEvent}>
+          + Add an SAE not on the AE list
+        </button>
       </SectionCard>
 
       <SectionCard icon={ShieldAlert} num="III" title="Seriousness criteria">
@@ -1147,30 +1302,41 @@ export default function FormY_SAE() {
 
       <SectionCard icon={HeartPulse} num="IV" title="Severity">
         <div className="form-group">
-          <label>10. Severity</label>
+          <label>10. Severity of the report</label>
+          <div className="fy-readonly">
+            {highestGrade ? SEVERITY_OPTIONS[highestGrade - 1] : "—"}
+          </div>
         </div>
-        <Chips
-          options={SEVERITY_OPTIONS}
-          value={formData.severity}
-          onChange={(v) => set("severity", v)}
-        />
         <small className="fy-hint">
-          INC Neonatal Adverse Event Severity Scale (NAESS) — the same grade used by
-          the AE detection tool.
+          The highest grade among the SAEs in section II (INC NAESS). Set each SAE&apos;s grade there.
         </small>
       </SectionCard>
 
       <SectionCard icon={Link2} num="V" title="Causality (relationship to oxygen intervention)">
-        <div className="form-group">
-          <label>11. Causality</label>
-        </div>
+        <p className="fy-note" style={{ marginTop: 0 }}>
+          11. Causality (investigator) and 20. Causality by Sponsor / CRO — one for each SAE.
+        </p>
         <div className={causalityOff ? "fy-dull" : undefined}>
-          <Chips
-            options={CAUSALITY_OPTIONS}
-            value={formData.causality}
-            onChange={(v) => set("causality", v)}
-            disabled={causalityOff}
-          />
+          {(formData.events || []).map((ev, i) => (
+            <div key={ev.row_id} className="fy-cause-row">
+              <span className="fy-cause-term">SAE {i + 1}: {ev.term || "—"}</span>
+              <select className="fy-input" value={ev.causality} disabled={causalityOff}
+                onChange={(e) => updateEvent(i, "causality", e.target.value)}>
+                <option value="">Causality…</option>
+                {CAUSALITY_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}
+              </select>
+              <select className="fy-input" value={ev.sponsor_causality} disabled={causalityOff}
+                onChange={(e) => updateEvent(i, "sponsor_causality", e.target.value)}>
+                <option value="">By sponsor…</option>
+                {SPONSOR_CAUSALITY_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}
+              </select>
+            </div>
+          ))}
+          {(formData.events || []).length > 1 && !causalityOff && (
+            <button type="button" className="fy-link-btn" onClick={sameCausalityForAll}>
+              Same as SAE 1 for all
+            </button>
+          )}
         </div>
         {causalityHint && <small className="fy-hint">{causalityHint}</small>}
       </SectionCard>
@@ -1195,27 +1361,24 @@ export default function FormY_SAE() {
           value={formData.outcome}
           onChange={(v) => set("outcome", v)}
         />
-        {isFatal(formData) && (
-          <div className="form-group" style={{ marginTop: 16 }}>
-            <label>13 (a) Did this SAE lead to the death?</label>
-            <Chips
-              options={["Yes", "No"]}
-              value={formData.death_from_event}
-              onChange={(v) => set("death_from_event", v)}
-            />
-            {formData.death_from_event === "No" ? (
-              <small className="fy-hint fy-hint-warn">
-                Remove Death and Fatal from this report, and file a separate SAE report for the death.
-              </small>
-            ) : (
-              <small className="fy-hint">
-                Reported as: <strong>{eventTitle(formData)}</strong>. One report covers both. If this SAE was
-                already reported, use <strong>+ New report</strong>, type Follow-up or Final, within 24 hours of
-                the death.
-              </small>
-            )}
-          </div>
-        )}
+        {fatalReport && (() => {
+          const led = (formData.events || []).filter((e) => e.led_to_death);
+          return (
+            <div className="form-group" style={{ marginTop: 16 }}>
+              <label>13 (a) SAE(s) that led to the death</label>
+              {led.length ? (
+                <small className="fy-hint">
+                  {led.map((e) => `${e.term || "SAE"}, Death`).join("; ")}. Recorded as ongoing at death, with no end date.
+                  If an SAE was already reported, use <strong>+ New report</strong> (Follow-up or Final) within 24 hours of the death.
+                </small>
+              ) : (
+                <small className="fy-hint fy-hint-warn">
+                  Tick “This SAE led to the death” on the SAE(s) in section II that caused it.
+                </small>
+              )}
+            </div>
+          );
+        })()}
         {isFatal(formData) && (
           <div className="form-group" style={{ marginTop: 16, maxWidth: 280 }}>
             <label>13 (b) If fatal — date of death</label>
@@ -1284,11 +1447,7 @@ export default function FormY_SAE() {
         </div>
         <div className="form-group">
           <label>20. Causality assessment by Sponsor / CRO</label>
-          <div className={causalityOff ? "fy-dull" : undefined}>
-            <Chips options={SPONSOR_CAUSALITY_OPTIONS} value={formData.sponsor_causality}
-              onChange={(v) => set("sponsor_causality", v)} disabled={causalityOff} />
-          </div>
-          {causalityHint && <small className="fy-hint">{causalityHint}</small>}
+          <small className="fy-hint">Given for each SAE in section V.</small>
         </div>
       </SectionCard>
 

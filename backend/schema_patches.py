@@ -1444,6 +1444,11 @@ FOLLOWUP_CLINIC_WEEKDAYS_PATCHES = [
 
 
 # Form Y withdrawn as entered in error (PI 2026-11-25).
+SAE_REPORT_EVENTS_PATCHES = [
+    # several SAEs in one Form Y report (PI 2026-12-04)
+    "ALTER TABLE sae_reports ADD COLUMN IF NOT EXISTS events JSON",
+]
+
 SAE_REPORT_WITHDRAWN_PATCHES = [
     "ALTER TABLE sae_reports ADD COLUMN IF NOT EXISTS withdrawn_at TIMESTAMP",
     "ALTER TABLE sae_reports ADD COLUMN IF NOT EXISTS withdrawn_by VARCHAR",

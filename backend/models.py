@@ -1797,6 +1797,13 @@ class SAEReport(Base):
     # {description, definition_no, start_date, end_date, grade, severity_desc},
     # and the IEC form items that used to print blank.
     linked_ae = Column(JSON, nullable=True)
+    # PI 2026-12-04: one report may list several SAEs (a cluster that often
+    # ends in death). [{row_id, term, definition_no, ae_row_id, linked_ae,
+    # onset_datetime, end_datetime, ongoing ("ongoing" | "ongoing_at_death"),
+    # grade, outcome, led_to_death, causality, sponsor_causality}]. The single
+    # fields (diagnosis, onset_datetime, ...) are filled from it on save
+    # (sae_rules.summarize); a report without it is read as one event.
+    events = Column(JSON, nullable=True)
     dechallenge = Column(Text, nullable=True)             # 15.4
     reporting_delay_reason = Column(Text, nullable=True)  # 15.9
     death_details = Column(Text, nullable=True)           # 16.2
