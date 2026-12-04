@@ -436,6 +436,12 @@ export default function AdverseEventsForm() {
 
   const scanForCandidates = async () => {
     if (!formData.enrollment_id) return;
+    // PI 2026-12-04: the scan fills the table only after YES is chosen
+    if (formData.has_adverse_event !== "Yes") {
+      setScanMessage("⚠ Choose YES under “Any adverse event reported?” first, then press Scan.");
+      setTimeout(() => setScanMessage(""), 8000);
+      return;
+    }
     setScanning(true);
     setScanMessage("");
     try {
@@ -504,7 +510,7 @@ export default function AdverseEventsForm() {
         setScanMessage(
           `Added ${toAdd.length} candidate event${toAdd.length > 1 ? "s" : ""} — review and edit before saving.${dupeNote}`,
         );
-        return { ...p, has_adverse_event: "Yes", events: [...existing, ...toAdd] };
+        return { ...p, events: [...existing, ...toAdd] };
       });
     } catch (err) {
       console.error(err?.response?.data || err);
@@ -839,7 +845,7 @@ export default function AdverseEventsForm() {
                           maxDate={dateBounds(lim).maxDate}
                         />
                         {aeStartProblem(row, lim) && (
-                          <div className="ae-grade-mismatch">{aeStartProblem(row, lim)}</div>
+                          <div className="ae-scan-note">{aeStartProblem(row, lim)}</div>
                         )}
                       </td>
                       <td style={{ minWidth: 150 }}>

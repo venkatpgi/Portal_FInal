@@ -61,7 +61,9 @@ Known gap: hyperglycaemia from Helper 4 only sees readings > 180 mg/dL
   event"), definition (S.No / code), start/end, severity description, grade
   (1–5), converted to SAE.
 - "Any adverse event reported?" starts at **No** on a form never saved (PI
-  2026-12-04); a saved form keeps its answer. YES opens the table.
+  2026-12-04); a saved form keeps its answer. YES opens the table. The daily-log
+  scan fills the table only after YES is chosen; with NO or blank it shows
+  "Choose YES … first, then press Scan" and adds nothing.
 - An event that an SAE report is linked to shows "Linked to SAE report" with
   **Apply: Yes** for "Converted to SAE" (never automatic; staff answer it).
 - **Save rules (PI 2026-10-26, `main._clean_ae_events`, web + mobile + API):**
