@@ -8,6 +8,8 @@ import "./styles/FormSAEList.css";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import { toDateOnlyValue, parseDateOnly } from "./utils/datetime";
+import { dateProblem, dateBounds } from "./utils/safetyDates";
+import useDateLimits from "./utils/useDateLimits";
 import { fallbackCompletedByDesignation as getDesignation, withMannatLast, completedByNameList, nameWithoutDr } from "./utils/completedByDesignation";
 import FormNavBar from "./components/FormNavBar";
 import { usePatient } from "./context/PatientContext";
@@ -103,20 +105,46 @@ function buildPayload(data, base = null) {
   };
 }
 
-function DateField({ value, onChange, disabled = false }) {
+// SAE list dates (PI 2026-12-04; utils/safetyDates.js = server
+// safety_dates.SAE_LIST_RULES): start date between birth and the end of stay;
+// end and notification dates not before the start date; none in the future.
+const SL_RULES = [
+  ["start_date", "Start date", "event", null],
+  ["end_date", "End date", "paper", "start_date"],
+  ["notification_24h", "24-h notification", "paper", "start_date"],
+  ["notify_initial", "Initial notification", "paper", "start_date"],
+  ["notify_10d", "14-day notification", "paper", "start_date"],
+  ["notify_resolution", "Resolution notification", "paper", "start_date"],
+];
+const slProblem = (row, field, lim) => {
+  const rule = SL_RULES.find(([f]) => f === field);
+  if (!rule) return "";
+  const [, , kind, startField] = rule;
+  return dateProblem(row?.[field], lim, { kind, start: startField ? row?.[startField] : "" });
+};
+
+function DateField({ value, onChange, disabled = false, lim = null, kind = "paper", start = "", problem = "" }) {
+  const { minDate, maxDate } = dateBounds(lim, { kind, start });
   return (
     <div className="sl-date-wrap">
       <DatePicker
         selected={value ? parseDateOnly(value) : null}
-        onChange={(date) => onChange(date ? toDateOnlyValue(date) : "")}
+        onChange={(date) => {
+          // Typing "30/10/2" gives year 2 before the year is finished; wait for a full year.
+          if (date && date.getFullYear() < 2000) return;
+          onChange(date ? toDateOnlyValue(date) : "");
+        }}
         dateFormat="dd/MM/yyyy"
         placeholderText="DD/MM/YYYY"
         className="sl-input"
         disabled={disabled}
+        minDate={minDate ? parseDateOnly(minDate) : null}
+        maxDate={maxDate ? parseDateOnly(maxDate) : null}
         portalId="root"
         popperPlacement="bottom-start"
         popperClassName="sl-datepicker-popper"
       />
+      {problem && <div className="sl-date-problem">{problem}</div>}
     </div>
   );
 }
@@ -198,6 +226,7 @@ export default function SeriousAdverseEventsList() {
   };
 
   const [formData, setFormData] = useState(() => BLANK());
+  const lim = useDateLimits(formData.enrollment_id);   // {dob, end, died, today}
   const baseRowsRef = useRef(null);   // rows as last loaded / saved (null = not loaded yet)
   const [isSaved, setIsSaved] = useState(false);
   const [saveMessage, setSaveMessage] = useState("");
@@ -314,6 +343,16 @@ export default function SeriousAdverseEventsList() {
       setSaveMessage("❌ Enrollment ID is required");
       return false;
     }
+    const bad = (formData.rows || []).flatMap((r, i) => SL_RULES
+      .map(([f, label]) => (slProblem(r, f, lim) ? `SAE ${i + 1} ${label.toLowerCase()} (${slProblem(r, f, lim).toLowerCase()})` : ""))
+      .filter(Boolean));
+    const signedWhy = dateProblem(formData.completion_date, lim, { kind: "paper" });
+    if (signedWhy) bad.push(`"Form completed" date (${signedWhy.toLowerCase()})`);
+    if (bad.length) {
+      setSaveMessage(`❌ Check the dates: ${bad.join("; ")}`);
+      setTimeout(() => setSaveMessage(""), 6000);
+      return false;
+    }
     try {
       const res = await api.post("/sae-list/", buildPayload(formData, baseRowsRef.current));
       baseRowsRef.current = res.data?.rows || [];
@@ -415,6 +454,10 @@ export default function SeriousAdverseEventsList() {
                       <DateField
                         value={row.start_date}
                         onChange={(v) => updateRow(i, "start_date", v)}
+                        lim={lim}
+                        kind="event"
+                        
+                        problem={slProblem(row, "start_date", lim)}
                       />
                     </div>
                     <div className="form-group">
@@ -422,6 +465,10 @@ export default function SeriousAdverseEventsList() {
                       <DateField
                         value={row.notification_24h}
                         onChange={(v) => updateRow(i, "notification_24h", v)}
+                        lim={lim}
+                        kind="paper"
+                        start={row.start_date}
+                        problem={slProblem(row, "notification_24h", lim)}
                       />
                     </div>
                     <div className="form-group">
@@ -429,6 +476,10 @@ export default function SeriousAdverseEventsList() {
                       <DateField
                         value={row.end_date}
                         onChange={(v) => updateRow(i, "end_date", v)}
+                        lim={lim}
+                        kind="paper"
+                        start={row.start_date}
+                        problem={slProblem(row, "end_date", lim)}
                       />
                     </div>
                   </div>
@@ -442,6 +493,10 @@ export default function SeriousAdverseEventsList() {
                       <DateField
                         value={row.notify_initial}
                         onChange={(v) => updateRow(i, "notify_initial", v)}
+                        lim={lim}
+                        kind="paper"
+                        start={row.start_date}
+                        problem={slProblem(row, "notify_initial", lim)}
                       />
                     </div>
                     <div className="form-group">
@@ -449,6 +504,10 @@ export default function SeriousAdverseEventsList() {
                       <DateField
                         value={row.notify_10d}
                         onChange={(v) => updateRow(i, "notify_10d", v)}
+                        lim={lim}
+                        kind="paper"
+                        start={row.start_date}
+                        problem={slProblem(row, "notify_10d", lim)}
                       />
                     </div>
                     <div className="form-group">
@@ -456,6 +515,10 @@ export default function SeriousAdverseEventsList() {
                       <DateField
                         value={row.notify_resolution}
                         onChange={(v) => updateRow(i, "notify_resolution", v)}
+                        lim={lim}
+                        kind="paper"
+                        start={row.start_date}
+                        problem={slProblem(row, "notify_resolution", lim)}
                       />
                     </div>
                   </div>
@@ -511,6 +574,9 @@ export default function SeriousAdverseEventsList() {
             <DateField
               value={formData.completion_date}
               onChange={(v) => set("completion_date", v)}
+              lim={lim}
+              kind="paper"
+              problem={dateProblem(formData.completion_date, lim, { kind: "paper" })}
             />
           </div>
         </div>

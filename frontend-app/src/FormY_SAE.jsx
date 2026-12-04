@@ -8,6 +8,8 @@ import "./styles/FormY.css";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import { toDateOnlyValue, parseDateOnly } from "./utils/datetime";
+import { dateProblem, dateBounds, showYmd } from "./utils/safetyDates";
+import useDateLimits from "./utils/useDateLimits";
 import { fallbackCompletedByDesignation as getDesignation, withMannatLast, completedByNameList, nameWithoutDr } from "./utils/completedByDesignation";
 import FormNavBar from "./components/FormNavBar";
 import { usePatient } from "./context/PatientContext";
@@ -318,20 +320,46 @@ function buildPayload(data) {
   };
 }
 
-function DateField({ value, onChange, disabled = false }) {
+// Form Y dates (PI 2026-12-04; utils/safetyDates.js = server
+// safety_dates.FORM_Y_RULES): onset between birth and the end of stay; end,
+// report, death and signature dates not before the onset; none in the future.
+const FY_RULES = [
+  ["onset_date", "Onset date (6a)", "event", null],
+  ["end_date", "End date (7a)", "paper", "onset_date"],
+  ["report_date", "Date of report (3)", "paper", "onset_date"],
+  ["date_of_death", "Date of death (13b)", "paper", "onset_date"],
+  ["reporter_date", "Reporter's date (23)", "paper", "onset_date"],
+  ["investigator_date", "Investigator's date (24a)", "paper", "onset_date"],
+];
+const fyProblem = (data, field, lim) => {
+  const rule = FY_RULES.find(([f]) => f === field);
+  if (!rule || (field === "end_date" && data?.ongoing)) return "";
+  const [, , kind, startField] = rule;
+  return dateProblem(data?.[field], lim, { kind, start: startField ? data?.[startField] : "", startLabel: "onset date" });
+};
+
+function DateField({ value, onChange, disabled = false, lim = null, kind = "paper", start = "", problem = "" }) {
+  const { minDate, maxDate } = dateBounds(lim, { kind, start });
   return (
     <div className="fy-date-wrap">
       <DatePicker
         selected={value ? parseDateOnly(value) : null}
-        onChange={(date) => onChange(date ? toDateOnlyValue(date) : "")}
+        onChange={(date) => {
+          // Typing "30/10/2" gives year 2 before the year is finished; wait for a full year.
+          if (date && date.getFullYear() < 2000) return;
+          onChange(date ? toDateOnlyValue(date) : "");
+        }}
         dateFormat="dd/MM/yyyy"
         placeholderText="DD/MM/YYYY"
         className="fy-input"
         disabled={disabled}
+        minDate={minDate ? parseDateOnly(minDate) : null}
+        maxDate={maxDate ? parseDateOnly(maxDate) : null}
         portalId="root"
         popperPlacement="bottom-start"
         popperClassName="fy-datepicker-popper"
       />
+      {problem && <div className="fy-date-problem">{problem}</div>}
     </div>
   );
 }
@@ -538,6 +566,7 @@ export default function FormY_SAE() {
   const { markFormCompleted } = useFormProgress();
 
   const [formData, setFormData] = useState(() => BLANK());
+  const lim = useDateLimits(formData.enrollment_id);   // {dob, end, died, today}
   const [sitePi, setSitePi] = useState("");
   const [building, setBuilding] = useState(false);
   const [savedRows, setSavedRows] = useState([]);
@@ -802,6 +831,13 @@ export default function FormY_SAE() {
         : "❌ Answer: did this SAE lead to the death?");
       return false;
     }
+    const badDates = FY_RULES
+      .map(([f, label]) => (fyProblem(formData, f, lim) ? `${label}: ${fyProblem(formData, f, lim).toLowerCase()}` : ""))
+      .filter(Boolean);
+    if (badDates.length) {
+      setSaveMessage(`❌ Check the dates. ${badDates.join("; ")}.`);
+      return false;
+    }
     if (formData.report_type === "Final" && !(formData.causality && formData.sponsor_causality)) {
       setSaveMessage("❌ A Final report needs Causality (item V) and Causality by Sponsor (item 20).");
       return false;
@@ -955,7 +991,8 @@ export default function FormY_SAE() {
           </div>
           <div className="form-group">
             <label>3. Date of report</label>
-            <DateField value={formData.report_date} onChange={(v) => set("report_date", v)} />
+            <DateField value={formData.report_date} onChange={(v) => set("report_date", v)}
+              lim={lim} start={formData.onset_date} problem={fyProblem(formData, "report_date", lim)} />
           </div>
           <div className="form-group">
             <label>4. Report type</label>
@@ -1033,7 +1070,8 @@ export default function FormY_SAE() {
             <div className="fy-datetime">
               <div>
                 <label>6 (a) Date</label>
-                <DateField value={formData.onset_date} onChange={(v) => set("onset_date", v)} />
+                <DateField value={formData.onset_date} onChange={(v) => set("onset_date", v)}
+                  lim={lim} kind="event" problem={fyProblem(formData, "onset_date", lim)} />
               </div>
               <div>
                 <label>6 (b) Time</label>
@@ -1049,6 +1087,9 @@ export default function FormY_SAE() {
                 <DateField
                   value={formData.end_date}
                   onChange={(v) => set("end_date", v)}
+                  lim={lim}
+                  start={formData.onset_date}
+                  problem={fyProblem(formData, "end_date", lim)}
                   disabled={endDisabled}
                 />
               </div>
@@ -1180,6 +1221,11 @@ export default function FormY_SAE() {
             <DateField
               value={formData.date_of_death}
               onChange={(v) => set("date_of_death", v)}
+              lim={lim}
+              start={formData.onset_date}
+              problem={fyProblem(formData, "date_of_death", lim)
+                || (formData.date_of_death && lim?.died && lim.end && formData.date_of_death.slice(0, 10) !== lim.end
+                  ? `Form H / Helper 5 record the death on ${showYmd(lim.end)}: check which is right` : "")}
             />
           </div>
         )}
@@ -1291,6 +1337,9 @@ export default function FormY_SAE() {
             <DateField
               value={formData.reporter_date}
               onChange={(v) => set("reporter_date", v)}
+              lim={lim}
+              start={formData.onset_date}
+              problem={fyProblem(formData, "reporter_date", lim)}
             />
           </div>
         </div>
@@ -1312,6 +1361,9 @@ export default function FormY_SAE() {
             <DateField
               value={formData.investigator_date}
               onChange={(v) => set("investigator_date", v)}
+              lim={lim}
+              start={formData.onset_date}
+              problem={fyProblem(formData, "investigator_date", lim)}
             />
           </div>
           <div className="form-group">
