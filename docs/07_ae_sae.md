@@ -82,11 +82,27 @@ Known gap: hyperglycaemia from Helper 5 only sees readings > 180 mg/dL
   changed, so older rows do not block a save; the web form flags every row
   ("Before the start date" / "Date not valid" under End date), won't save until
   they are fixed, and its calendar offers no end date before the start.
-  **PI 2026-12-04:** neither date may be after the end of stay (death,
-  discharge, back-referral or LAMA date from `stay_end.py`; the day itself is
-  allowed): refused by the server for new / changed rows ("a date is after
-  dd/mm/yyyy, when the baby died / left the hospital"), flagged on the page
-  ("After dd/mm/yyyy (death)") and not offered by the calendars.
+  **PI 2026-12-04 — date rules for all three safety forms (`backend/safety_dates.py`
+  = `frontend-app/src/utils/safetyDates.js`; limits from
+  `GET /enrollment/{id}/date-limits` = date of birth, end of stay from
+  `stay_end.py`, today in India):**
+  | Form | Date | Not before | Not after |
+  |---|---|---|---|
+  | AE list | start | date of birth | end of stay, today |
+  | AE list | end (needs a start) | start | end of stay, today |
+  | SAE list | start | date of birth | end of stay, today |
+  | SAE list | end, 24-h, initial, 14-day, resolution notification | start | today |
+  | Form Y | onset (6a) | date of birth | end of stay, today |
+  | Form Y | end (7a), report (3), death (13b), reporter (23), investigator (24a) | onset | today |
+  | all | "Form completed" date | date of birth | today (page only) |
+  Paperwork dates may fall after discharge or death; event dates may not.
+  The day of birth / death itself is allowed. AE grade 5 needs a recorded
+  death (Form H or Helper 5). Server: refused (422, row and date named) for
+  new rows and changed dates / grades only, so rows saved earlier never block
+  a save. Page: the calendars offer only allowed days, a typed date outside
+  them is not taken, each box shows its problem, and Save lists them. Form Y
+  also notes a date of death that differs from the one Form H / Helper 5
+  record (a warning, not a block: the report may be urgent).
 
 - **Two people saving the same AE form (PI 2026-10-29, `list_merge.py`):**
   every row has a hidden `row_id`; the page sends the rows as it loaded them

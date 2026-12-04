@@ -6841,6 +6841,8 @@ def create_sae_report(
     require_enrollment_access(data.enrollment_id, db, current_user)
     _refuse_empty_sae_report(data)
     payload = _sae_payload(data)
+    import safety_dates
+    safety_dates.refuse(safety_dates.form_y_problems(payload, None, safety_dates.limits(db, data.enrollment_id)))
     _apply_sae_rules(payload)
     record = SAEReport(**payload)
     db.add(record)
@@ -6902,6 +6904,8 @@ def update_sae_report(
     _refuse_empty_sae_report(data)
 
     payload = _sae_payload(data)
+    import safety_dates
+    safety_dates.refuse(safety_dates.form_y_problems(payload, record, safety_dates.limits(db, record.enrollment_id)))
     _apply_sae_rules(payload, record)
     for key, value in payload.items():
         if key == "enrollment_id":
@@ -7178,34 +7182,14 @@ def _ae_day(v):
     return d if d.year >= 2000 else None
 
 
-def _check_ae_dates(rows, before, end_of_stay=None) -> None:
-    """Refuse an unreadable date or an end date before the start date (PI
-    2026-11-07), or a start / end date after the end of stay (death,
-    discharge, back-referral or LAMA date: stay_end.py; PI 2026-12-04), on a
-    new row or one whose dates this save changed; rows saved earlier are not
-    blocked."""
-    old = {e.get("row_id"): (e.get("start_date"), e.get("end_date"))
-           for e in before or [] if isinstance(e, dict) and e.get("row_id")}
-    invalid, reversed_, late = [], [], []
-    last = (end_of_stay or {}).get("date")
-    for i, e in enumerate(rows or [], start=1):
-        if not isinstance(e, dict) or old.get(e.get("row_id")) == (e.get("start_date"), e.get("end_date")):
-            continue
-        s, t = _ae_day(e.get("start_date")), _ae_day(e.get("end_date"))
-        if (fc.answered(e.get("start_date")) and not s) or (fc.answered(e.get("end_date")) and not t):
-            invalid.append(i)
-        elif s and t and t < s:
-            reversed_.append(i)
-        elif last and ((s and s > last) or (t and t > last)):
-            late.append(i)
-    what = ("died" if (end_of_stay or {}).get("died") else "left the hospital")
-    msgs = [f"Adverse event row{'s' if len(rows_) > 1 else ''} {', '.join(map(str, rows_))}: {text}"
-            for rows_, text in ((invalid, "a date is not valid (use dd/mm/yyyy)."),
-                                (reversed_, "the end date is before the start date."),
-                                (late, f"a date is after {last.strftime('%d/%m/%Y') if last else ''}, "
-                                       f"when the baby {what}.")) if rows_]
-    if msgs:
-        raise HTTPException(status_code=422, detail=" ".join(msgs))
+def _check_ae_dates(rows, before, lim) -> None:
+    """AE row dates (PI 2026-11-07, 2026-12-04; safety_dates.py): a real date,
+    not before birth, end not before start, neither after the end of stay
+    (death / discharge / back-referral / LAMA) nor in the future; an end date
+    needs a start date; grade 5 needs a recorded death. New rows and changed
+    dates / grades only; rows saved earlier are not blocked."""
+    import safety_dates
+    safety_dates.refuse(safety_dates.ae_problems(rows, before, lim))
 
 
 def _clean_ae_events(events) -> list:
@@ -7294,7 +7278,8 @@ def create_adverse_events(
         db, "adverse_events", data.enrollment_id, base, existing.events if existing else [],
         payload.get("events"), AE_ROW_KEYS, _ae_label, "AE form")
     payload["events"] = _fill_ae_grades(payload["events"], existing.events if existing else [])
-    _check_ae_dates(payload["events"], existing.events if existing else [], stay_end(db, data.enrollment_id))
+    import safety_dates
+    _check_ae_dates(payload["events"], existing.events if existing else [], safety_dates.limits(db, data.enrollment_id))
     if existing:
         for key, value in payload.items():
             if key == "enrollment_id":
@@ -7364,7 +7349,8 @@ def update_adverse_events(
     payload["events"] = _merged_rows(db, "adverse_events", enrollment_id, base, record.events,
                                      payload.get("events"), AE_ROW_KEYS, _ae_label, "AE form")
     payload["events"] = _fill_ae_grades(payload["events"], record.events)
-    _check_ae_dates(payload["events"], record.events, stay_end(db, enrollment_id))
+    import safety_dates
+    _check_ae_dates(payload["events"], record.events, safety_dates.limits(db, enrollment_id))
     for key, value in payload.items():
         setattr(record, key, value)
 
@@ -7565,7 +7551,10 @@ def create_sae_list(
     payload["rows"] = _merged_rows(db, "sae_list", data.enrollment_id, base, existing.rows if existing else [],
                                    payload["rows"], SAE_ROW_KEYS, lambda r: (r.get("sae") or "a row"), "SAE list")
     import sae_rules
+    import safety_dates
     payload["rows"] = sae_rules.filled_rows(payload["rows"])   # a blank row is not an SAE
+    safety_dates.refuse(safety_dates.sae_list_problems(
+        payload["rows"], existing.rows if existing else [], safety_dates.limits(db, data.enrollment_id)))
     if existing:
         for key, value in payload.items():
             if key == "enrollment_id":
@@ -7689,6 +7678,9 @@ def update_sae_list(
     base = None if data.base_rows is None else [r.model_dump() for r in data.base_rows]
     payload["rows"] = _merged_rows(db, "sae_list", enrollment_id, base, record.rows, payload["rows"],
                                    SAE_ROW_KEYS, lambda r: (r.get("sae") or "a row"), "SAE list")
+    import safety_dates
+    safety_dates.refuse(safety_dates.sae_list_problems(
+        payload["rows"], record.rows, safety_dates.limits(db, enrollment_id)))
     for key, value in payload.items():
         setattr(record, key, value)
 
@@ -8936,6 +8928,21 @@ def refuse_blank_helper_day(values: dict) -> None:
 
 END_OF_STAY_OUTCOMES = ("Died", "Discharged", "Back referred", "Discharged home on request",
                         "Left Against Medical Advice")
+
+
+@app.get("/enrollment/{enrollment_id}/date-limits")
+def get_date_limits(
+    enrollment_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Date of birth, end of stay and today (India) for the safety forms'
+    calendars and checks (safety_dates.py, utils/safetyDates.js)."""
+    require_enrollment_access(enrollment_id, db, current_user)
+    import safety_dates
+    lim = safety_dates.limits(db, enrollment_id)
+    iso = lambda d: d.isoformat() if d else None
+    return {"dob": iso(lim["dob"]), "end": iso(lim["end"]), "died": lim["died"], "today": iso(lim["today"])}
 
 
 @app.get("/enrollment/{enrollment_id}/death-status")
