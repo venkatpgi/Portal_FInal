@@ -2860,3 +2860,8 @@
   color: #991b1b;
   font-weight: 600;
 }
+
+/* Helper 5 "Survived the day: No" confirmation (PI 2026-12-04) */
+.h5-death-ask { margin: 12px 0 0; font-weight: 700; color: #0f172a; }
+.rcn-modal-btn.h5-death-btn { background: #b91c1c; color: #fff; border-color: #b91c1c; }
+.rcn-modal-btn.h5-death-btn:hover { background: #991b1b; }

@@ -38,3 +38,42 @@ def test_email_carries_ids_only():
     assert "Death recorded" in subject and "01-B-005" in subject
     assert "2026-10-31 14:00 IST" in html
     assert "Reminder" in _email("01-B-005", "PGIMER", s, True)[0]
+
+
+def test_death_in_snapshot():
+    """Helper 5 No, Form H Died or a Form I death is a death; anything else not."""
+    from death_alert import _death_in
+    assert _death_in({"survived_the_day": False}) and _death_in({"survived_the_day": "false"})
+    assert _death_in({"outcome": "Died"}) and _death_in({"death36": True})
+    assert not _death_in({"survived_the_day": True}) and not _death_in({"survived_the_day": None})
+    assert not _death_in(None)
+
+
+def test_correction_email_names_who_and_when_ids_only():
+    from death_alert import _correction_email
+    subject, html = _correction_email("01-A-005", "PGIMER, Chandigarh", "Priyanka Thakur",
+                                      datetime(2026, 12, 4, 8, 0))
+    assert subject.startswith("PORTAL: Correction: death entry removed") and "01-A-005" in subject
+    assert "Priyanka Thakur at 04/12/2026 13:30 IST" in html
+    assert "a staff member" in _correction_email("01-A-005", "PGIMER", None, None)[1]
+
+
+def test_correction_sent_once_when_the_alerted_death_is_gone(monkeypatch):
+    """PI 2026-12-04 (01-A-005): alerted, then the death is removed -> one correction."""
+    import sys
+    import types
+    import death_alert as da
+    sys.modules.setdefault("daily_query_email", types.SimpleNamespace(ALL_SITES="*", _site_display=lambda s: s))
+    monkeypatch.setitem(sys.modules, "daily_query_email",
+                        types.SimpleNamespace(ALL_SITES="*", _site_display=lambda s: s))
+    alive = {"01-A-005": False, "01-B-005": True}
+    monkeypatch.setattr(da, "status", lambda db, eid: {"died": alive[eid]})
+    monkeypatch.setattr(da, "_episode_rows", lambda db, eid: [NS(created_at=datetime(2026, 12, 4, 6, 53))])
+    monkeypatch.setattr(da, "_who_removed", lambda db, eid, since: ("Priyanka Thakur", datetime(2026, 12, 4, 8)))
+    db = NS(execute=lambda *a, **k: NS(all=lambda: [("01-A-005", "PGIMER"), ("01-B-005", "PGIMER")]))
+    mails, audits = [], []
+    n = da.send_corrections(db, {"PGIMER": ["pi@x"], "*": ["global@x"]},
+                            lambda to, subj, html: mails.append((to, subj)) or True,
+                            lambda db, **kw: audits.append(kw))
+    assert n == 1 and mails == [(["global@x", "pi@x"], "PORTAL: Correction: death entry removed — PGIMER — 01-A-005")]
+    assert audits[0]["action"] == "RETRACTED" and audits[0]["enrollment_id"] == "01-A-005"

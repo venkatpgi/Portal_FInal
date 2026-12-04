@@ -223,3 +223,13 @@ test("15:52 IST wall-clock sorts after a later 16:54 UTC save", () => {
     Date.now = realNow;
   }
 });
+
+test("death answers are named first and never folded into +N more", () => {
+  const { summarizeAuditChanges, criticalAuditChanges } = require("./auditDiff");
+  const ch = ["axillary_temp", "extravasation", "line_complication", "location", "picc", "survived_the_day"]
+    .map((key) => ({ key, label: key }));
+  const text = summarizeAuditChanges(ch, { action: "UPDATE" });
+  expect(text.startsWith("survived_the_day, axillary_temp, extravasation")).toBe(true);
+  expect(text.endsWith("+3 more")).toBe(true);
+  expect(criticalAuditChanges(ch).map((c) => c.key)).toEqual(["survived_the_day"]);
+});
