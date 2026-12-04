@@ -126,7 +126,7 @@ const SL_RULES = [
   ["notify_resolution", "Resolution notification", "paper", "start_date"],
 ];
 const slDeathRow = (row) => String(row?.sae || "").trim().toLowerCase() === "death";
-const slAtDeath = (row) => !slDeathRow(row) && /, death$/i.test(String(row?.sae || "").trim()) || row?.ongoing === "Ongoing at death";
+const slAtDeath = (row) => !slDeathRow(row) && (/, death$/i.test(String(row?.sae || "").trim()) || row?.ongoing === "Ongoing at death");
 const slProblem = (row, field, lim) => {
   if (field === "end_date" && row?.end_date && slDeathRow(row)) return "Death has no end date: leave it empty";
   if (field === "end_date" && row?.end_date && slAtDeath(row)) return "Led to the death: leave it empty (ongoing at death)";
