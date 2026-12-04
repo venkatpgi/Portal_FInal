@@ -55,11 +55,76 @@ for _slug, _d in AE_DEFINITIONS.items():
         _NAMES.setdefault(_k, _slug)
 
 
+# INC Adverse Event scale (PORTAL_Trial_v2_AdvEvents.pdf): S.No and the
+# "Definition C... | MedDRA" code of each term the scan detects. Read from the
+# PDF 2026-12-04; blank code = the scale quotes none for that term.
+SCALE = {
+    "seizure_clinical": (1, "C154952 | 10028932"),
+    "seizure_eeg": (2, "C154934 | 10082068"),
+    "ivh": (3, "C154937 | 10022844"),
+    "hie": (4, "C154945 | 10070512"),
+    "pvl": (5, "C154923 | 10052594"),
+    "ventriculomegaly_hydrocephalus": (8, ""),
+    "meningitis": (9, ""),
+    "hypotension": (13, "C154930 | 10049223"),
+    "shock": (19, ""),
+    "pda": (20, ""),
+    "thromboembolism": (22, ""),
+    "apnea": (23, "C154938 | 10077322"),
+    "rds": (25, "C154950 | 10028974"),
+    "pulmonary_hemorrhage": (26, "C154936 | 10082199"),
+    "pphn": (27, "C154940 | 10082195"),
+    "pneumothorax": (28, "C154920 | 10082056"),
+    "bpd": (29, "C154919 | 10006475"),
+    "vap": (30, ""),
+    "nec": (35, "C154922 | 10052818"),
+    "feeding_intolerance": (38, "C154944 | 10076042"),
+    "cholestasis": (44, ""),
+    "sepsis_culture_negative": (47, "C154928 | 10082059"),
+    "sepsis_culture_positive": (48, "C154927 | 10082058"),
+    "administration_site": (50, "C154947 | 10082193"),
+    "bone_joint_infection": (52, ""),
+    "coagulopathy": (53, "C154921 | 10009732"),
+    "thrombocytopenia": (55, ""),
+    "anemia": (57, ""),
+    "hyperbilirubinemia": (59, ""),
+    "hypernatremia": (60, ""),
+    "hyperkalemia": (61, ""),
+    "hyponatremia": (62, ""),
+    "hypoglycemia": (63, ""),
+    "hyperglycemia": (64, ""),
+    "hypothermia": (65, ""),
+    "hyperthermia": (66, ""),
+    "rop": (67, "C154925 | 10038933"),
+    "aki": (70, ""),
+    "uti": (72, ""),
+    "osteopenia": (75, ""),
+    "extravasation_injury": (79, ""),
+}
+_BY_SNO = {sno: slug for slug, (sno, _code) in SCALE.items()}
+for _slug, (_sno, _code) in SCALE.items():      # codes staff type match these terms too
+    _CODES.setdefault(_slug, set()).update(_CODE_RE.findall(_code))
+
+
+def definition_text(slug) -> str:
+    """AE form "Definition number" for a term (PI 2026-12-04: both): the
+    scale's S.No with its code, "35 (C154922 | 10052818)", or the S.No alone
+    when the scale quotes no code, "62". The scan put the term key there
+    before, which read as the AE name again."""
+    sno, code = SCALE.get(slug, (None, ""))
+    if sno is None:
+        return ""
+    return f"{sno} ({code})" if code else str(sno)
+
+
 def term_of(e) -> str | None:
     """The NAESS term key of an AE row or candidate, or None."""
     no = str((e or {}).get("definition_no") or "").strip()
     if no in AE_DEFINITIONS:
         return no
+    m = re.match(r"(\d{1,2})(?:\s*\(|\s*$)", no)   # "62" or "35 (C154922 | ...)"
+    if m and int(m.group(1)) in _BY_SNO:
+        return _BY_SNO[int(m.group(1))]
     codes = set(_CODE_RE.findall(no))
     if codes:
         for slug, known in _CODES.items():

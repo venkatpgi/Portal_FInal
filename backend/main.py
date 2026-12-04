@@ -6939,13 +6939,16 @@ def _ae_day(v):
     return d if d.year >= 2000 else None
 
 
-def _check_ae_dates(rows, before) -> None:
+def _check_ae_dates(rows, before, end_of_stay=None) -> None:
     """Refuse an unreadable date or an end date before the start date (PI
-    2026-11-07) on a new row or one whose dates this save changed; rows saved
-    earlier are not blocked."""
+    2026-11-07), or a start / end date after the end of stay (death,
+    discharge, back-referral or LAMA date: stay_end.py; PI 2026-12-04), on a
+    new row or one whose dates this save changed; rows saved earlier are not
+    blocked."""
     old = {e.get("row_id"): (e.get("start_date"), e.get("end_date"))
            for e in before or [] if isinstance(e, dict) and e.get("row_id")}
-    invalid, reversed_ = [], []
+    invalid, reversed_, late = [], [], []
+    last = (end_of_stay or {}).get("date")
     for i, e in enumerate(rows or [], start=1):
         if not isinstance(e, dict) or old.get(e.get("row_id")) == (e.get("start_date"), e.get("end_date")):
             continue
@@ -6954,9 +6957,14 @@ def _check_ae_dates(rows, before) -> None:
             invalid.append(i)
         elif s and t and t < s:
             reversed_.append(i)
+        elif last and ((s and s > last) or (t and t > last)):
+            late.append(i)
+    what = ("died" if (end_of_stay or {}).get("died") else "left the hospital")
     msgs = [f"Adverse event row{'s' if len(rows_) > 1 else ''} {', '.join(map(str, rows_))}: {text}"
             for rows_, text in ((invalid, "a date is not valid (use dd/mm/yyyy)."),
-                                (reversed_, "the end date is before the start date.")) if rows_]
+                                (reversed_, "the end date is before the start date."),
+                                (late, f"a date is after {last.strftime('%d/%m/%Y') if last else ''}, "
+                                       f"when the baby {what}.")) if rows_]
     if msgs:
         raise HTTPException(status_code=422, detail=" ".join(msgs))
 
@@ -7047,7 +7055,7 @@ def create_adverse_events(
         db, "adverse_events", data.enrollment_id, base, existing.events if existing else [],
         payload.get("events"), AE_ROW_KEYS, _ae_label, "AE form")
     payload["events"] = _fill_ae_grades(payload["events"], existing.events if existing else [])
-    _check_ae_dates(payload["events"], existing.events if existing else [])
+    _check_ae_dates(payload["events"], existing.events if existing else [], stay_end(db, data.enrollment_id))
     if existing:
         for key, value in payload.items():
             if key == "enrollment_id":
@@ -7117,7 +7125,7 @@ def update_adverse_events(
     payload["events"] = _merged_rows(db, "adverse_events", enrollment_id, base, record.events,
                                      payload.get("events"), AE_ROW_KEYS, _ae_label, "AE form")
     payload["events"] = _fill_ae_grades(payload["events"], record.events)
-    _check_ae_dates(payload["events"], record.events)
+    _check_ae_dates(payload["events"], record.events, stay_end(db, enrollment_id))
     for key, value in payload.items():
         setattr(record, key, value)
 

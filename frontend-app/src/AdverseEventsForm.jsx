@@ -151,14 +151,25 @@ function buildPayload(data, base = null) {
 
 // PI 2026-11-07: an event cannot end before it started (dates are YYYY-MM-DD).
 // "2-10-30" was saved when a year was typed short; flag it as not valid.
+// PI 2026-12-04: neither date after the end of stay (death, discharge,
+// back-referral or LAMA date; server: _check_ae_dates with stay_end).
 const badAeDate = (v) => !!v && !/^20\d\d-\d\d-\d\d/.test(v);
-const aeDateProblem = (row) => {
+const aeDateProblem = (row, stayEnd = null) => {
   if (badAeDate(row?.start_date) || badAeDate(row?.end_date)) return "Date not valid";
   if (row?.start_date && row?.end_date && row.end_date < row.start_date) return "Before the start date";
+  const last = stayEnd?.date;
+  if (last && ((row?.start_date && row.start_date > last) || (row?.end_date && row.end_date > last))) {
+    return `After ${last.split("-").reverse().join("/")} (${stayEnd.died ? "death" : "left hospital"})`;
+  }
   return "";
 };
 
-function DateField({ value, onChange, disabled = false, className = "ae-input", minDate = "" }) {
+// A row with nothing in it (the empty first row YES adds): the scan fills it
+// instead of adding its rows after it (PI 2026-12-04).
+const rowIsEmpty = (e) => !["description", "definition_no", "start_date", "end_date",
+  "severity_desc", "grade", "converted_to_sae", "row_id"].some((k) => String(e?.[k] ?? "").trim());
+
+function DateField({ value, onChange, disabled = false, className = "ae-input", minDate = "", maxDate = "" }) {
   return (
     <div className="ae-date-wrap">
       <DatePicker
@@ -173,6 +184,7 @@ function DateField({ value, onChange, disabled = false, className = "ae-input", 
         className={className}
         disabled={disabled}
         minDate={minDate ? parseDateOnly(minDate) : null}
+        maxDate={maxDate ? parseDateOnly(maxDate) : null}
         portalId="root"
         popperPlacement="bottom-start"
         popperClassName="ae-datepicker-popper"
@@ -314,6 +326,8 @@ export default function AdverseEventsForm() {
   const [saveMessage, setSaveMessage] = useState("");
   const [assessors, setAssessors] = useState([]);
   const [siteName, setSiteName] = useState("");
+  // End of stay from Form B / Form H (stay_end.py): {date: "YYYY-MM-DD", died}
+  const [stayEnd, setStayEnd] = useState(null);
   const [scanning, setScanning] = useState(false);
   const [scanMessage, setScanMessage] = useState("");
   const [justAddedRows, setJustAddedRows] = useState(() => new Set());
@@ -372,6 +386,7 @@ export default function AdverseEventsForm() {
       // The Grade box follows the text while it is blank or was filled from
       // the text; a grade picked by hand is kept.
       if (field === "grade") events[index].grade_auto = false;
+      if (field === "grade" || field === "severity_desc") events[index].scan_note = "";
       if (field === "severity_desc" && (!row.grade || row.grade_auto)) {
         events[index].grade = gradeFromText(value);
         events[index].grade_auto = !!gradeFromText(value);
@@ -437,33 +452,37 @@ export default function AdverseEventsForm() {
         return;
       }
       setFormData((p) => {
-        const existing = p.events || [];
+        // Empty rows (the one YES adds) are filled, not skipped (PI 2026-12-04)
+        const existing = (p.events || []).filter((e) => !rowIsEmpty(e));
         const already = new Set(
           existing.map((e) => `${e.definition_no}|${e.start_date}`),
         );
+        // PI 2026-12-04: Definition number = scale S.No (code); start date
+        // from the source form; end date left for the nurse; severity text
+        // and grade only when the scan can grade the event.
         const toAdd = candidates
-          .filter((c) => !already.has(`${c.definition_no}|${c.start_date || ""}`))
+          .filter((c) => !already.has(`${c.definition_code || ""}|${c.start_date || ""}`))
           .map((c) => ({
             description: c.description || "",
-            definition_no: c.definition_no || "",
+            definition_no: c.definition_code || "",
             start_date: c.start_date || "",
-            end_date: c.end_date || "",
-            severity_desc: c.evidence
-              ? `${c.severity_desc}\n\nEvidence (auto-detected from daily logs): ${c.evidence}`
-              : c.severity_desc || "",
+            end_date: "",
+            severity_desc: c.grade
+              ? (c.evidence
+                ? `${c.severity_desc}\n\nEvidence (auto-detected from daily logs): ${c.evidence}`
+                : c.severity_desc || "")
+              : "",
             grade: c.grade || "",
             converted_to_sae: "",
+            // page only (not saved): why the grade boxes are empty
+            scan_note: c.grade ? "" : `Grade not set by the scan: choose it from the INC scale.${c.evidence ? ` Found: ${c.evidence}` : ""}`,
           }));
         if (!toAdd.length) {
           setScanMessage(`All detected candidates are already in the list below.${dupeNote}`);
           return p;
         }
         const startIdx = existing.length;
-        setJustAddedRows((s) => {
-          const next = new Set(s);
-          toAdd.forEach((_, i) => next.add(startIdx + i));
-          return next;
-        });
+        setJustAddedRows(() => new Set(toAdd.map((_, i) => startIdx + i)));
         setScanMessage(
           `Added ${toAdd.length} candidate event${toAdd.length > 1 ? "s" : ""} — review and edit before saving.${dupeNote}`,
         );
@@ -494,6 +513,7 @@ export default function AdverseEventsForm() {
       .then(async (res) => {
         const b = Array.isArray(res.data) ? res.data[0] : res.data;
         if (!b) return;
+        setStayEnd(b.discharge_date ? { date: dateOnly(b.discharge_date), died: !!b.died } : null);
         let resolvedSite = b.site_name || patientData?.site_name || patientData?.site || "";
         let mother = "";
         let maternalUid = "";
@@ -546,7 +566,13 @@ export default function AdverseEventsForm() {
       .then((res) => {
         setAeLoaded(true);
         // Backend returns null when no AE form has been saved yet
-        if (!res.data || !res.data.enrollment_id) { baseEventsRef.current = []; return; }
+        // Never saved: the question starts at NO (PI 2026-12-04); a saved
+        // form keeps its answer, even a blank one.
+        if (!res.data || !res.data.enrollment_id) {
+          baseEventsRef.current = [];
+          setFormData((p) => (p.has_adverse_event ? p : { ...p, has_adverse_event: "No" }));
+          return;
+        }
         baseEventsRef.current = res.data.events || [];
         const mapped = mapApiToForm(res.data);
         syncTick(mapped);
@@ -561,7 +587,11 @@ export default function AdverseEventsForm() {
       })
       .catch((err) => {
         // 404 = never saved (older servers); treat as empty form
-        if (err?.response?.status === 404) { setAeLoaded(true); return; }
+        if (err?.response?.status === 404) {
+          setAeLoaded(true);
+          setFormData((p) => (p.has_adverse_event ? p : { ...p, has_adverse_event: "No" }));
+          return;
+        }
         console.error("Failed to load AE form", err);
       });
   }, [routeId, patientData, location.state]);
@@ -584,7 +614,7 @@ export default function AdverseEventsForm() {
       return false;
     }
     const badDates = (formData.has_adverse_event === "Yes" ? formData.events || [] : [])
-      .map((r, i) => (aeDateProblem(r) ? `${i + 1} (${aeDateProblem(r).toLowerCase()})` : "")).filter(Boolean);
+      .map((r, i) => (aeDateProblem(r, stayEnd) ? `${i + 1} (${aeDateProblem(r, stayEnd).toLowerCase()})` : "")).filter(Boolean);
     if (badDates.length) {
       setSaveMessage(`❌ Check the dates of event ${badDates.join(", ")}`);
       setTimeout(() => setSaveMessage(""), 5000);
@@ -737,8 +767,8 @@ export default function AdverseEventsForm() {
               <thead>
                 <tr>
                   <th>#</th>
-                  <th>Description of adverse event</th>
-                  <th>Definition number</th>
+                  <th>Name of adverse event</th>
+                  <th>Definition number (S.No / code)</th>
                   <th>Start date</th>
                   <th>End date</th>
                   <th>Severity grade (full description)</th>
@@ -767,21 +797,23 @@ export default function AdverseEventsForm() {
                         <ExpandableText
                           value={row.description}
                           onChange={(v) => updateRow(idx, "description", v)}
-                          placeholder="Event description"
-                          title={`Event #${idx + 1} — Description`}
+                          placeholder="Name of the AE (INC scale)"
+                          title={`Event #${idx + 1} — Name`}
                         />
+                        {row.scan_note && <div className="ae-grade-mismatch">{row.scan_note}</div>}
                       </td>
                       <td style={{ minWidth: 90 }}>
                         <input
                           value={row.definition_no}
                           onChange={(e) => updateRow(idx, "definition_no", e.target.value)}
-                          placeholder="No."
+                          placeholder="S.No (code)"
                         />
                       </td>
                       <td style={{ minWidth: 130 }}>
                         <DateField
                           value={row.start_date}
                           onChange={(v) => updateRow(idx, "start_date", v)}
+                          maxDate={stayEnd?.date || ""}
                         />
                       </td>
                       <td style={{ minWidth: 130 }}>
@@ -789,9 +821,10 @@ export default function AdverseEventsForm() {
                           value={row.end_date}
                           onChange={(v) => updateRow(idx, "end_date", v)}
                           minDate={row.start_date}
+                          maxDate={stayEnd?.date || ""}
                         />
-                        {aeDateProblem(row) && (
-                          <div className="ae-grade-mismatch">{aeDateProblem(row)}</div>
+                        {aeDateProblem(row, stayEnd) && (
+                          <div className="ae-grade-mismatch">{aeDateProblem(row, stayEnd)}</div>
                         )}
                       </td>
                       <td className="ae-desc-col">
