@@ -40,8 +40,9 @@ const STATE_TEXT = {
   no_discharge_date: "Enter the discharge date first",
 };
 
+// PI 2026-12-05: a later check-up is booked at the previous one's assessment
 const lockedText = (r) =>
-  `Complete ${r.locked_reason || "the prior"} wk PMA assessment first`;
+  `Not needed now: book it at the ${r.locked_reason || "previous"} wk assessment`;
 
 const toItem = (r) => {
   let nicu_status = r.nicu_status || "";
