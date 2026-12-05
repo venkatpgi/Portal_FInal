@@ -123,13 +123,13 @@ def suggest_nec(
         if unstaged and not suspected:
             notes.append(f"NEC recorded ({unstaged[0]['source']}) but the stage is not recorded: please answer yourself")
         else:
-            j_clear = [n for n in negatives if n["source"].startswith("Form J") and n["until"] and n["until"] >= target_date]
+            j_clear = [n for n in negatives if n["source"].startswith("Form K") and n["until"] and n["until"] >= target_date]
             if in_nicu_through and in_nicu_through >= target_date:
                 covered_by = f"in the NICU through {checkpoint} weeks PMA with no NEC ≥ IIA"
             elif j_clear:
                 covered_by = f"{j_clear[0]['source']} records no NEC"
             elif outcome in WENT_HOME and discharge_date and discharge_date < target_date:
-                covered_by = f"no NEC ≥ IIA by leaving ({outcome}, {_fmt(discharge_date)}); a later Form J visit overrides this"
+                covered_by = f"no NEC ≥ IIA by leaving ({outcome}, {_fmt(discharge_date)}); a later Form K visit overrides this"
         if covered_by:
             out["nec_stage"] = "No"
             notes.append(covered_by)
@@ -137,10 +137,10 @@ def suggest_nec(
             if today and today < target_date:
                 notes.append(f"{checkpoint} weeks PMA is {_fmt(target_date)}")
             elif outcome == BACK_REFERRED and discharge_date and discharge_date < target_date:
-                notes.append(f"Back referred on {_fmt(discharge_date)}: waiting for the Form J {checkpoint}-week visit")
+                notes.append(f"Back referred on {_fmt(discharge_date)}: waiting for the Form K {checkpoint}-week visit")
             else:
                 last = _fmt(in_nicu_through) if in_nicu_through else "none"
-                notes.append(f"NICU record covers up to {last}: needs the daily logs / Form H discharge up to {_fmt(target_date)}, or the Form J {checkpoint}-week visit")
+                notes.append(f"NICU record covers up to {last}: needs the daily logs / Form H discharge up to {_fmt(target_date)}, or the Form K {checkpoint}-week visit")
 
     # Disagreement: a period one source calls < IIA (or no NEC) that another
     # source records as >= IIA.

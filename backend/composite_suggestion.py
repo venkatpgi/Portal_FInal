@@ -42,7 +42,7 @@ def death_component(label: str, target: Optional[date], death_date: Optional[dat
         return comp(label, "No", alive_source, f"known alive on {_fmt(alive_until)}")
     seen = f"last known alive {_fmt(alive_until)} ({alive_source})" if alive_until else "no record of the baby after birth"
     return comp(label, None, detail=(f"{seen}: needs the baby known alive on/after {_fmt(target)} "
-                                      "(NICU daily logs while admitted, or a Form J visit after discharge)"))
+                                      "(NICU daily logs while admitted, or a Form K visit after discharge)"))
 
 
 def combine(components: Iterable[dict]) -> dict:
@@ -81,13 +81,13 @@ def bpd_from_form_i(grade: Optional[str]) -> Optional[str]:
 
 def mri_suggestion(selected_for_mri: Optional[bool], overall_mri: Optional[str]) -> dict:
     if selected_for_mri is False:
-        return {"value": "NA", "status": "suggested", "note": "Not in the MRI subset (Form K)"}
+        return {"value": "NA", "status": "suggested", "note": "Not in the MRI subset (Form L)"}
     if selected_for_mri is True and overall_mri in ("Abnormal", "Normal"):
         return {"value": "Yes" if overall_mri == "Abnormal" else "No", "status": "suggested",
-                "note": f"Form K overall MRI: {overall_mri}"}
+                "note": f"Form L overall MRI: {overall_mri}"}
     if selected_for_mri is True:
-        return {"value": None, "status": "pending", "note": "Selected for MRI; Form K overall result not entered yet"}
-    return {"value": None, "status": "pending", "note": "Form K not filled yet"}
+        return {"value": None, "status": "pending", "note": "Selected for MRI; Form L overall result not entered yet"}
+    return {"value": None, "status": "pending", "note": "Form L not filled yet"}
 
 
 def form_g_item18(treatment_required_any: bool, screening_completed: Optional[date],
@@ -95,7 +95,7 @@ def form_g_item18(treatment_required_any: bool, screening_completed: Optional[da
     """Form G item 18: Yes when treatment required in either eye (Form G) or
     treated per Form J; No only when screening is completed with none."""
     if treatment_required_any or form_j_treated:
-        src = "Form G treatment required" if treatment_required_any else "Form J treatment recorded"
+        src = "Form G treatment required" if treatment_required_any else "Form K treatment recorded"
         return {"value": "Yes", "status": "suggested", "note": src}
     if screening_completed:
         return {"value": "No", "status": "suggested",

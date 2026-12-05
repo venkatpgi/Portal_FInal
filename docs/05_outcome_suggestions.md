@@ -1,6 +1,6 @@
 # 05 — Outcome suggestions (BPD, ROP, NEC, brain injury, composites, death)
 
-These drive the **trial outcomes** (Form I checkpoints, Form L composites).
+These drive the **trial outcomes** (Form I checkpoints, Form M composites).
 Each rule set is a small pure module with tests, so it can be checked in
 isolation:
 
@@ -11,7 +11,7 @@ isolation:
 | NEC ≥ IIA by checkpoint | `nec_suggestion.py` (`test_nec_suggestion.py`) | inside `pma-assessment-prefill` | Form I — fill-if-blank + note |
 | NEC max stage | `nec_suggestion.highest_stage` | `GET /neonatal-morbidities/nec-stage-suggestion/{id}` | Form H H3 — Apply |
 | Brain injury by checkpoint | `brain_injury_suggestion.py` (`test_brain_injury_suggestion.py`) | inside `pma-assessment-prefill` | Form I — fill-if-blank + note |
-| Composites + MRI + Form G item 18 | `composite_suggestion.py` (`test_composite_suggestion.py`) | `GET /composite-suggestion/{id}` | Form L L.3, Form G item 18 — Apply |
+| Composites + MRI + Form G item 18 | `composite_suggestion.py` (`test_composite_suggestion.py`) | `GET /composite-suggestion/{id}` | Form M L.3, Form G item 18 — Apply |
 
 **Common principles (PI, 27–30 Sept 2026):**
 - Checkpoint date = DOB + (weeks × 7 − GA-at-birth days) (`main._pma_target_date`),
@@ -33,16 +33,16 @@ isolation:
   SIMV/A-C/PSV/HFOV → Grade 3.
 - **Still in the NICU**: Helper 2 on that day (± 1 day if missing), read with
   the DMS overlay.
-- **Went home before 36+0** (Discharged / on request / LAMA): Form J 36-week
+- **Went home before 36+0** (Discharged / on request / LAMA): Form K 36-week
   visit if present, else **status at leaving** (last Helper 2 day up to the
   discharge date).
-- **Back referred**: Form J 36-week visit only.
+- **Back referred**: Form K 36-week visit only.
 - O₂ with no support mode → flag, no grade. NC with no flow → BPD Yes, grade
   left to the clinician.
 
 ## ROP by 36 / 40 / 44 wk (Form I "ROP", "treated", date)
-- Sources: Form G visits (per eye), Form J visits (dated at their week),
-  Form H summary (valid to discharge), Helper 5 daily flags.
+- Sources: Form G visits (per eye), Form K visits (dated at their week),
+  Form H summary (valid to discharge), Helper 4 daily flags.
 - **Yes** = stage ≥ 1 in either eye seen on/before the checkpoint.
 - **No** only with an eye exam on/after the checkpoint showing no ROP up to
   then, or Form G screening **completed** (final screening date) with no ROP.
@@ -50,22 +50,22 @@ isolation:
   (ROP can appear after discharge).
 - **Treated** = treatment dated on/before the checkpoint.
 - **ROP requiring treatment** (composite component) = treatment **required**
-  in either eye (Form G / Form J), even if not given.
+  in either eye (Form G / Form K), even if not given.
 
 ## NEC ≥ IIA by 36 / 40 / 44 wk
-- Sources: Helper 4 daily confirmed stage (first day ≥ IIA), Form H stage /
-  date / surgery, Form J visits.
+- Sources: Helper 3 daily confirmed stage (first day ≥ IIA), Form H stage /
+  date / surgery, Form K visits.
 - **Yes** = stage ≥ IIA on/before the checkpoint (date = first ≥ IIA).
 - **Stage IA/IB (suspected) never counts** toward ≥ IIA or the composite, but
   is shown in the note, and suggested for Form H's max-stage field.
-- **No** when: still in the NICU at the checkpoint; or a Form J visit on/after
+- **No** when: still in the NICU at the checkpoint; or a Form K visit on/after
   it says no NEC; or **went home (Discharged / on request / LAMA) without NEC**
-  (status at leaving) — a later Form J NEC overrides.
+  (status at leaving) — a later Form K NEC overrides.
 - NEC recorded with **no stage** → no suggestion.
 
 ## Brain injury by 36 / 40 / 44 wk (IVH ≥ III; cPVL ≥ II)
 - Sources: Form F scans (point-in-time), Form H grades (**whole-stay summary** —
-  can give Yes or a disagreement, never a "No"), Form J visits.
+  can give Yes or a disagreement, never a "No"), Form K visits.
 - **Yes** = severe grade dated on/before the checkpoint (undated Form H severe
   grade counts "by discharge", with a prompt to enter the date).
 - **IVH "No"** = any scan from **Day 7** of life with no grade III/IV.
@@ -81,14 +81,14 @@ Two places decide death, with slightly different sources:
 
 | Where | Death date from | "Alive" (for a No) from |
 |---|---|---|
-| Form I death36/40/44 (`get_pma_assessment_prefill`) | Helper 5 "did not survive" | daily logs up to the checkpoint, or Form H discharge date on/after it |
-| Form L composites (`get_composite_suggestion`) | Helper 5, Form H outcome Died, **Form J death** | daily logs, Form H discharge alive, **Form J visit with death = No** |
+| Form I death36/40/44 (`get_pma_assessment_prefill`) | Helper 4 "did not survive" | daily logs up to the checkpoint, or Form H discharge date on/after it |
+| Form M composites (`get_composite_suggestion`) | Helper 4, Form H outcome Died, **Form K death** | daily logs, Form H discharge alive, **Form K visit with death = No** |
 
 Form I's windows are **incremental** (birth–36, 36–40, 40–44); the composite
 uses "by 36" / "by 44". Known gap: Form I's own death prefill does not yet
-read Form J deaths.
+read Form K deaths.
 
-## Form L composites (L.3) and MRI; Form G item 18
+## Form M composites (L.3) and MRI; Form G item 18
 - **Composite 1** = death by 36 wk **or** BPD (any Jensen grade) at 36 wk.
 - **Composite 2** = death by 44 wk **or** BPD **or** ROP requiring treatment
   **or** NEC ≥ IIA **or** brain injury, all by 44 wk.
@@ -97,7 +97,7 @@ read Form J deaths.
 - **Yes** as soon as any component is Yes; **No** only when every component
   is a known No; otherwise no suggestion + the unknown components listed.
 - **Death "No" needs the baby known alive** at the checkpoint.
-- **12b MRI**: Form K not selected → NA; Abnormal → Yes; Normal → No.
+- **12b MRI**: Form L not selected → NA; Abnormal → Yes; Normal → No.
 - **Form G item 18**: Yes if treatment required in either eye (Form G) or a
-  Form J treatment; No only once screening is completed with none.
+  Form K treatment; No only once screening is completed with none.
 - All applied only by pressing **Apply**.

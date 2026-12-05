@@ -577,18 +577,24 @@
   color: #94a3b8;
 }
 
-/* 5.2.A — same shell as other flowsheets; only width + mode column tweaks */
+/* 5.2.A — the row stays inside the page. Column widths are set later,
+   after the shared flowsheet table rules. */
 
 .mml-flowsheet-table-wrap--wide {
-  overflow-x: auto;
+  overflow-x: hidden;
+}
+
+.mml-flowsheet-table--resp th,
+.mml-flowsheet-table--resp td {
+  overflow: visible;
 }
 
 .mml-flowsheet-table--resp .mml-flowsheet-slot {
   text-align: left;
   padding-left: 8px;
-  white-space: normal;
+  white-space: nowrap;
   line-height: 1.35;
-  max-width: 7.5rem;
+  max-width: none;
 }
 
 .mml-flowsheet-table--resp th:first-child,
@@ -599,12 +605,14 @@
 .mml-flowsheet-table--resp .mml-resp-flowsheet-mode {
   text-align: left;
   white-space: normal;
+  min-width: 0;
 }
 
 .mml-flowsheet-table--resp .mml-resp-flowsheet-mode .rcn-pills {
   flex-wrap: wrap;
   gap: 4px;
-  max-width: 12rem;
+  width: 100%;
+  max-width: 100%;
   justify-content: flex-start;
 }
 
@@ -2167,6 +2175,162 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Respiratory row fits the page: schedule, eight modes, CPAP, MAP, FiO₂. */
+.mml-flowsheet-table-wrap.mml-flowsheet-table-wrap--wide {
+  overflow-x: hidden;
+}
+
+.mml-flowsheet-table.mml-flowsheet-table--resp {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+}
+
+.mml-resp-col-slot { width: 17%; }
+.mml-resp-col-mode { width: 42%; }
+.mml-resp-col-num { width: 12%; }
+.mml-resp-col-act { width: 5%; }
+
+.mml-flowsheet-table.mml-flowsheet-table--resp td.mml-flowsheet-slot {
+  white-space: normal;
+  line-height: 1.3;
+}
+
+.mml-flowsheet-table.mml-flowsheet-table--resp th,
+.mml-flowsheet-table.mml-flowsheet-table--resp td {
+  overflow: hidden;
+  text-overflow: unset;
+  max-width: none;
+  box-sizing: border-box;
+}
+
+.mml-flowsheet-table.mml-flowsheet-table--resp td.mml-resp-flowsheet-mode,
+.mml-flowsheet-table.mml-flowsheet-table--resp td.mml-flowsheet-placeholder-label {
+  white-space: normal;
+  text-align: left;
+  vertical-align: middle;
+  overflow: visible;
+}
+
+.mml-flowsheet-table.mml-flowsheet-table--resp td.mml-resp-flowsheet-mode {
+  min-width: 0;
+}
+
+.mml-flowsheet-table.mml-flowsheet-table--resp .mml-flowsheet-num-input {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  height: 32px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.mml-flowsheet-table.mml-flowsheet-table--resp .mml-resp-flowsheet-mode .rcn-pills {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  width: 100%;
+  max-width: 100%;
+  justify-content: stretch;
+  gap: 4px;
+}
+
+.mml-flowsheet-table.mml-flowsheet-table--resp .mml-resp-flowsheet-mode .rcn-pill {
+  width: 100%;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: 4px 2px;
+  font-size: 11px;
+}
+
+.mml-flowsheet-table.mml-flowsheet-table--resp td.mml-flowsheet-placeholder-label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.mml-resp-hour-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.mml-resp-copy-prev {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  white-space: normal;
+  text-align: left;
+}
+
+.mml-resp-copy-prev {
+  border: none;
+  background: #087E8B;
+  color: #fff;
+  box-shadow: 0 1px 2px rgba(8, 126, 139, 0.28);
+}
+
+.mml-resp-copy-prev-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+}
+
+.mml-resp-copy-prev-text small {
+  font-size: 9px;
+  font-weight: 600;
+  opacity: 0.88;
+}
+
+.mml-resp-copy-prev:hover:not(:disabled) {
+  background: #066570;
+}
+
+.mml-resp-copy-prev:disabled {
+  background: #e2e8f0;
+  color: #94a3b8;
+  border-color: transparent;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.mml-resp-undo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #0f172a;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.mml-resp-undo button {
+  border: none;
+  background: #fff;
+  color: #0f172a;
+  border-radius: 6px;
+  font-weight: 800;
+  font-size: 12px;
+  padding: 5px 10px;
+  cursor: pointer;
 }
 
 .mml-flowsheet-table th {

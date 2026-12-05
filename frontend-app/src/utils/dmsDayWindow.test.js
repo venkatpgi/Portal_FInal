@@ -1,4 +1,6 @@
 import {
+  alignEntryDateToSheet,
+  mergeHydratedEntries,
   describeDmsSheetWindowBanner,
   dmsExpectedSlots,
   dmsSlotCalendarDate,
@@ -67,6 +69,8 @@ test("birth-date pre-08:00 scheduled slots before TOB are before birth", () => {
   expect(flowsheetSlotIsBeforeBirth(dob, "06:00", min, dob, "07:00")).toBe(true);
   expect(flowsheetSlotIsBeforeBirth(dob, "08:00", min, dob, "07:00")).toBe(false);
   expect(flowsheetSlotIsBeforeBirth(dob, "06:00", min, dob, "07:00")).toBe(true);
+  expect(flowsheetSlotIsBeforeBirth(dob, "06:00", min, dob, "2026-01-01T07:00:00")).toBe(true);
+  expect(flowsheetSlotIsBeforeBirth(dob, "06:00", min, null, null)).toBe(true);
 });
 
 test("sheet window banner: real start and end (10 Jan 08:00 to 11 Jan 08:00)", () => {
@@ -85,4 +89,45 @@ test("night first sheet (born 03:00): slots before birth are before birth", () =
   expect(flowsheetSlotIsBeforeBirth("2026-11-29", "20:00", null, dob, "03:00")).toBe(true);
   expect(flowsheetSlotIsBeforeBirth("2026-11-29", "02:00", null, dob, "03:00")).toBe(true);
   expect(flowsheetSlotIsBeforeBirth("2026-11-29", "04:00", null, dob, "03:00")).toBe(false);
+});
+
+test("a corrected 8–9 AM hour on this sheet wins over the copy on the next day", () => {
+  const merged = mergeHydratedEntries(
+    "2026-12-02",
+    {
+      resp_a_hourly: [{
+        id: "hour-8",
+        date: "2026-12-02",
+        time: "08:00",
+        slot_time: "08:00",
+        respiratory_modes: ["NC", "HFNC", "NIPPV", "SIMV"],
+        max_map_cpap: "10",
+        max_fio2: "25",
+      }],
+    },
+    {
+      resp_a_hourly: [{
+        id: "hour-8",
+        date: "2026-12-02",
+        time: "08:00",
+        slot_time: "08:00",
+        respiratory_modes: ["NC", "HFNC", "NIPPV", "SIMV", "AC"],
+        max_map_cpap: "35",
+        max_fio2: "30",
+      }],
+    },
+    "2026-12-03",
+    "2026-12-01",
+    "13:12",
+  );
+  expect(merged.resp_a_hourly).toHaveLength(1);
+  expect(merged.resp_a_hourly[0].max_map_cpap).toBe("10");
+  expect(merged.resp_a_hourly[0].respiratory_modes).toEqual(["NC", "HFNC", "NIPPV", "SIMV"]);
+});
+
+test("3:29 PM typed on the 1 Dec sheet is stored as 1 Dec, not today", () => {
+  const row = { date: "2026-12-03", time: "15:29", vi: "20" };
+  const aligned = alignEntryDateToSheet(row, "2026-12-01", "2026-11-20", "10:00");
+  expect(aligned.date).toBe("2026-12-01");
+  expect(aligned.time).toBe("15:29");
 });

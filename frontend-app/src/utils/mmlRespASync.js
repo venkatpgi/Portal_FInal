@@ -126,7 +126,24 @@ export function parseRespAEntries(payload, recordDate = null, ctx = {}) {
  * Daily maxima for Helper 2 #3–#5 from hourly 5.2.A readings.
  * CPAP/MAP field mapping matches Helper 2 (primary = MAP or single value).
  */
+/** The helper-day sheet is listed first. A later copy of the same reading
+ *  (left on the next calendar record) must not bring the old mode or MAP back. */
+export function dedupeMmlRowsByEntryId(rows) {
+  const seen = new Set();
+  const out = [];
+  (rows || []).forEach((row) => {
+    const id = row?.id != null ? String(row.id).trim() : "";
+    if (id) {
+      if (seen.has(id)) return;
+      seen.add(id);
+    }
+    out.push(row);
+  });
+  return out;
+}
+
 export function computeRespAAutofillFromMml(rows, fmtNum) {
+  rows = dedupeMmlRowsByEntryId(rows);
   const cpapVals = [];
   const mapVals = [];
   const fio2Vals = [];

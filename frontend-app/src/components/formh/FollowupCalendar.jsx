@@ -1,3 +1,4 @@
+import PortalDateInput from "../PortalDateInput";
 // Follow-up calendar (Form H H12.6, PI 2026-11-19). When the baby leaves
 // alive, book a date with the family for each Form I checkpoint still to
 // come (36 / 40 / 44 wk PMA, window ± 2 days), or record why no date could
@@ -304,8 +305,7 @@ export default function FollowupCalendar({ enrollmentId, outcome, dischargeDate,
                         <div className="fu-cal-book-grid">
                           <div className="fu-cal-book-block">
                             <span className="fu-cal-field-label">Booked date</span>
-                            <input
-                              type="date"
+                            <PortalDateInput
                               className="fu-cal-date-input"
                               aria-label={`${r.checkpoint} wk booked date`}
                               value={it.booked_date}

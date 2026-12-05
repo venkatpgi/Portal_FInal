@@ -113,7 +113,8 @@
   font-size: 12px;
 }
 
-.cq-report-controls input[type="date"] {
+.cq-report-controls input[type="date"],
+.cq-report-controls input.portal-date-input {
   border: 1px solid #bae6fd;
   border-radius: 6px;
   font-size: 12px;

@@ -62,9 +62,8 @@ const SECTIONS = [
     items: [
       { id: 'minimal_monitoring',   label: 'Helper 1', sub: 'Daily Monitoring Sheet (DMS)', path: '/minimal-monitoring',      Icon: Activity   },
       { id: 'vs6_1',                label: 'Helper 2', sub: 'Resp / CV / Neuro',   path: '/vs6-1',                   Icon: HeartPulse },
-      { id: 'fio2_auc',             label: 'Helper 3', sub: 'FiO₂ Logging',        path: '/fio2-auc',                Icon: FileHeart  },
-      { id: 'infect_gi_hema',       label: 'Helper 4', sub: 'Infect / GI / Hema',  path: '/infect-gi-hema-log',      Icon: Microscope },
-      { id: 'metab_renal_vasc_eye', label: 'Helper 5', sub: 'Metab / Renal / Eye', path: '/metab-renal-vasc-eye-log',Icon: TestTube2  },
+      { id: 'infect_gi_hema',       label: 'Helper 3', sub: 'Infect / GI / Hema',  path: '/infect-gi-hema-log',      Icon: Microscope },
+      { id: 'metab_renal_vasc_eye', label: 'Helper 4', sub: 'Metab / Renal / Eye', path: '/metab-renal-vasc-eye-log',Icon: TestTube2  },
     ],
   },
   {
@@ -74,26 +73,27 @@ const SECTIONS = [
       { id: 'form_f', label: 'Form F', sub: 'Cranial Ultrasonography', path: '/form-f', Icon: Activity    },
       { id: 'form_g', label: 'Form G', sub: 'ROP Screening Record',    path: '/form-g', Icon: Eye         },
       { id: 'form_h', label: 'Form H', sub: 'Neonatal Morbidities',    path: '/form-h', Icon: Stethoscope },
-      { id: 'form_h12', label: 'Hospital Course', sub: '', path: '/form-h12', Icon: ClipboardList },
+      { id: 'form_h12', label: 'Form H12', sub: 'Hospital Course', path: '/form-h12', Icon: ClipboardList },
     ],
   },
   {
     key: 'outcomes',
     title: 'Outcome Forms',
     items: [
-      { id: 'form_i', label: 'Form I', sub: 'Study Outcome Assessment',   path: '/form-i', Icon: TrendingUp },
-      { id: 'form_j', label: 'Form J', sub: 'External Hospital Outcomes', path: '/form-j', Icon: Building2  },
-      { id: 'form_k', label: 'Form K', sub: 'MRI Brain Assessment',       path: '/form-k', Icon: Cpu        },
-      { id: 'form_l', label: 'Form L', sub: 'Blender Data & Summary',     path: '/form-l', Icon: BarChart3  },
+      { id: 'form_i',     label: 'Form I', sub: 'Study Outcome Assessment',   path: '/form-i',   Icon: TrendingUp },
+      { id: 'fio2_auc',   label: 'Form J', sub: 'Oxygen Related Outcomes',    path: '/fio2-auc', Icon: FileHeart  },
+      { id: 'form_j',     label: 'Form K', sub: 'External Hospital Outcomes', path: '/form-j',   Icon: Building2  },
+      { id: 'form_k',     label: 'Form L', sub: 'MRI Brain Assessment',       path: '/form-k',   Icon: Cpu        },
+      { id: 'form_l',     label: 'Form M', sub: 'Blender Data',     path: '/form-l',   Icon: BarChart3  },
     ],
   },
   {
     key: 'safety',
     title: 'Safety',
     items: [
-      { id: 'adverse_events', label: 'AE',     sub: 'Adverse Events', path: '/adverse-events', Icon: ClipboardList },
-      { id: 'form_y_sae',     label: 'Form Y', sub: 'SAE Reporting',  path: '/form-y-sae',     Icon: ShieldAlert   },
-      { id: 'sae_list',       label: 'SAE',     sub: 'SAE Listing',    path: '/sae-list',       Icon: FileText      },
+      { id: 'adverse_events', label: 'AE List',    sub: 'Adverse Events', path: '/adverse-events', Icon: ClipboardList },
+      { id: 'form_y_sae',     label: 'SAE Report', sub: 'Form Y',         path: '/form-y-sae',     Icon: ShieldAlert   },
+      { id: 'sae_list',       label: 'SAE List',   sub: 'SAE Listing',    path: '/sae-list',       Icon: FileText      },
     ],
   },
 ];
@@ -102,7 +102,9 @@ const SECTIONS = [
 // mandatory — it gets no green tick and isn't counted (PI decision
 // 2026-09-26). Its sidebar row shows a neutral "Today: logged / not yet
 // logged" note instead; completeness is judged in the helper forms.
-const NO_TICK_ITEMS = new Set(['minimal_monitoring', 'form_h12']);
+const NO_TICK_ITEMS = new Set(['minimal_monitoring', 'form_h12', 'form_l']);
+// Form M (blender summary) is not filled by any site.
+const FROZEN_FORMS = new Set(['form_l']);
 const TOTAL_FORMS = SECTIONS.reduce((n, s) => n + s.items.filter(i => !NO_TICK_ITEMS.has(i.id)).length, 0);
 const DMS_META_KEYS = new Set(['id', 'date', 'time', 'slot_time']);
 const sheetHasReading = (sheet) => {
@@ -649,8 +651,9 @@ export default function Sidebar({ currentForm }) {
                       ? completedForms.includes('form_h')
                       : completedForms.includes(form.id)
                   );
-                  const unlocked  = isUnlocked(form.id);
-                  const locked    = !unlocked;
+                  const frozen   = FROZEN_FORMS.has(form.id);
+                  const unlocked  = !frozen && isUnlocked(form.id);
+                  const locked    = frozen || !unlocked;
                   const isCurrent = currentForm === form.id;
                   const { Icon }  = form;
                   const path      = getPath(form);
@@ -664,6 +667,11 @@ export default function Sidebar({ currentForm }) {
                   return (
                     <NavLink key={form.id} to={locked || missingPatientId ? '#' : path}
                       onClick={e => {
+                        if (frozen) {
+                          e.preventDefault();
+                          alert('Form M is frozen. No site is filling Blender Data.');
+                          return;
+                        }
                         if (missingScreening) {
                           e.preventDefault();
                           alert(
@@ -732,6 +740,8 @@ export default function Sidebar({ currentForm }) {
                       <div className="item-right">
                         {completed ? (
                           <span className="item-badge done">✓</span>
+                        ) : frozen ? (
+                          <span className="item-badge frozen">Frozen</span>
                         ) : locked ? (
                           <Lock size={10} strokeWidth={2.5} className="item-lock-icon" />
                         ) : isCurrent ? (

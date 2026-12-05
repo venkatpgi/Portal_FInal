@@ -7,6 +7,7 @@ import "./styles/global.css";
 import "./styles/FormComponents.css";
 import "./ScreeningForm.css";
 import "./styles/FormIStudyOutcomes.css";
+import "./styles/FormL.css";
 import FormNavBar from "./components/FormNavBar";
 import { usePatient } from "./context/PatientContext";
 import { useFormProgress } from "./context/FormProgressContext";
@@ -19,6 +20,7 @@ import { resolveEffectiveGestation } from "./utils/gestation";
 import { ageUpdates, deathDetailUpdates } from "./utils/deathDetails";
 import {
   Wind, Skull, CalendarClock, CalendarCheck, CalendarRange, ClipboardList, Home, Clock,
+  BarChart2,
 } from "lucide-react";
 
 // FIX (focus-loss bug): RYesNo/RSelect/RNum/RText/Mini*/CrfRow/CrfTable/
@@ -78,6 +80,45 @@ function AutoFilledBadge({ name }) {
 
 // ── Hoisted field components (see comment above FormIDataContext for why
 // these live here instead of inside FormI()) ──────────────────────────────
+function CompositeYesNo({ value, onChange, allowNA = false }) {
+  const opts = allowNA ? ["Yes", "No", "NA"] : ["Yes", "No"];
+  return (
+    <div className={`fl-yn${allowNA ? " with-na" : ""}`}>
+      {opts.map((opt) => (
+        <button
+          key={opt}
+          type="button"
+          className={`${opt === "Yes" ? "yes" : opt === "No" ? "no" : "na"}${value === opt ? " active" : ""}`}
+          onClick={() => onChange(opt)}
+        >
+          {opt === "NA" ? "N/A" : opt.toUpperCase()}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function CompositeSuggest({ sgt, current, onApply }) {
+  if (!sgt || !sgt.note) return null;
+  const label = sgt.value === "NA" ? "N/A" : sgt.value;
+  const differs = !!(sgt.value && current && current !== sgt.value);
+  return (
+    <div className={`fl-suggest${sgt.value ? "" : " fl-suggest--pending"}`}>
+      {sgt.value ? (
+        <>
+          <strong>Suggested: {label}</strong> — {sgt.note}.{" "}
+          {current !== sgt.value && (
+            <button type="button" className="fl-suggest-apply" onClick={() => onApply(sgt.value)}>Apply suggestion</button>
+          )}
+          {differs && <div className="fl-suggest-differs">Your saved answer differs from this suggestion — check which is right.</div>}
+        </>
+      ) : (
+        <>No suggestion yet — {sgt.note}.</>
+      )}
+    </div>
+  );
+}
+
 function RYesNo({ name, required }) {
   const { formData, setFormData, clearAutoFilled } = useContext(FormIDataContext);
   const value = formData[name];
@@ -502,6 +543,7 @@ export default function FormI() {
   // by field name so a future domain can reuse the same state/components).
   const [autoFilledFields, setAutoFilledFields] = useState({});
   const [staleFields, setStaleFields] = useState({});
+  const [compositeSgt, setCompositeSgt] = useState(null);
   const [resusPrefill, setResusPrefill] = useState(null);
   const [overallPrefill, setOverallPrefill] = useState(null);
   const [postResusPrefill, setPostResusPrefill] = useState(null);
@@ -530,6 +572,7 @@ export default function FormI() {
     i4: useRef(null),
     i5: useRef(null),
     i6: useRef(null),
+    i7: useRef(null),
   };
   const goToSection = (key) => {
     setOpenSection(key);
@@ -661,6 +704,11 @@ export default function FormI() {
     mortality_after_discharge_date: "",
     mortality_after_discharge_time: "",
     mortality_after_discharge_age_days: "",
+
+    // I.7 Final composite outcome summary
+    composite_outcome_1: "",
+    composite_outcome_2: "",
+    mri_abnormality: "",
 
     // Free-text Additional information per CRF row number
     crf_additional_notes: {},
@@ -831,6 +879,9 @@ export default function FormI() {
           mortality_after_discharge_date: existing.mortality_after_discharge_date || "",
           mortality_after_discharge_time: existing.mortality_after_discharge_time || "",
           mortality_after_discharge_age_days: existing.mortality_after_discharge_age_days ?? "",
+          composite_outcome_1: existing.composite_outcome_1 || "",
+          composite_outcome_2: existing.composite_outcome_2 || "",
+          mri_abnormality: existing.mri_abnormality || "",
 
           crf_additional_notes:
             existing.crf_additional_notes && typeof existing.crf_additional_notes === "object"
@@ -872,6 +923,16 @@ export default function FormI() {
       .then((r) => setAssessors(withMannatLast(Array.isArray(r.data) ? r.data : [])))
       .catch(() => setAssessors([]));
   }, [siteName, patientData?.site_name, patientData?.site]);
+
+  useEffect(() => {
+    const eid = formData.enrollment_id;
+    if (!eid) return undefined;
+    let cancelled = false;
+    api.get(`/composite-suggestion/${eid}`)
+      .then((res) => { if (!cancelled) setCompositeSgt(res?.data || null); })
+      .catch(() => { if (!cancelled) setCompositeSgt(null); });
+    return () => { cancelled = true; };
+  }, [formData.enrollment_id]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -1538,6 +1599,9 @@ export default function FormI() {
     mortality_after_discharge_date: emptyToNull(formData.mortality_after_discharge_date),
     mortality_after_discharge_time: emptyToNull(formData.mortality_after_discharge_time),
     mortality_after_discharge_age_days: numOrNull(formData.mortality_after_discharge_age_days),
+    composite_outcome_1: emptyToNull(formData.composite_outcome_1),
+    composite_outcome_2: emptyToNull(formData.composite_outcome_2),
+    mri_abnormality: emptyToNull(formData.mri_abnormality),
 
     crf_additional_notes: formData.crf_additional_notes && typeof formData.crf_additional_notes === "object"
       ? formData.crf_additional_notes
@@ -1625,7 +1689,7 @@ export default function FormI() {
       await api.post("/study-outcomes/", buildPayload());
       syncFormITick();
       alert("✅ Form I submitted successfully");
-      navigate(`/form-j/${formData.enrollment_id}`);
+      navigate(`/fio2-auc/${formData.enrollment_id}`);
     } catch (err) {
       console.error(err.response?.data || err);
       alert("❌ Error submitting Form I");
@@ -1641,7 +1705,7 @@ export default function FormI() {
     navigate(dest, { state: { enrollmentId: eid } });
   };
   const handleNavNext = () => {
-    navigate(`/form-j/${formData.enrollment_id}`, { state: { enrollmentId: formData.enrollment_id } });
+    navigate(`/fio2-auc/${formData.enrollment_id}`, { state: { enrollmentId: formData.enrollment_id } });
   };
 
   /* ── Small reusable date/time/text controls ── */
@@ -1659,6 +1723,7 @@ export default function FormI() {
     { key: "i4", label: "I.4 40 wk PMA", icon: CalendarCheck },
     { key: "i5", label: "I.5 44 wk PMA", icon: CalendarRange },
     { key: "i6", label: "I.6 Overall", icon: Skull },
+    { key: "i7", label: "I.7 Composite", icon: BarChart2 },
   ];
 
   return (
@@ -1884,7 +1949,7 @@ export default function FormI() {
           {renderRopNote(36)}
           <div className="crf-encounter-row">
             <Mini label="22. Method of Encounter">
-              <RSelect name="encounter36_method" options={["Direct", "Telephonic"]} />
+              <RSelect name="encounter36_method" options={["Direct", "Telephonic", "External Hospital"]} />
             </Mini>
             {formData.encounter36_method === "Telephonic" && (
               <>
@@ -2002,7 +2067,7 @@ export default function FormI() {
                 staleFields.rop40_treated && "ROP treated",
                 staleFields.abnormal_mri_tea && "Abnormal MRI Brain at TEA",
               ].filter(Boolean).join(", ")}.
-              This can happen if this form was answered before Form H, the daily logs, or Form K were finalized.
+              This can happen if this form was answered before Form H, the daily logs, or Form L were finalized.
               Use "Force refill" above if the source data is correct.
             </div>
           )}
@@ -2011,7 +2076,7 @@ export default function FormI() {
           {renderRopNote(40)}
           <div className="crf-encounter-row">
             <Mini label="42. Method of Encounter">
-              <RSelect name="encounter40_method" options={["Direct", "Telephonic"]} />
+              <RSelect name="encounter40_method" options={["Direct", "Telephonic", "External Hospital"]} />
             </Mini>
             {formData.encounter40_method === "Telephonic" && (
               <>
@@ -2069,7 +2134,7 @@ export default function FormI() {
               result={<RSelect name="abnormal_mri_tea" options={["Yes", "No", "Not done"]} />}
               showInfo
               info={<>
-                <span className="crf-note">Check MRI form (Form K) for more details</span>
+                <span className="crf-note">Check MRI form (Form L) for more details</span>
                 <AddlInfoText fieldNum={58} />
               </>} />
           </CrfTable>
@@ -2122,7 +2187,7 @@ export default function FormI() {
           {renderRopNote(44)}
           <div className="crf-encounter-row">
             <Mini label="59. Method of Encounter">
-              <RSelect name="encounter44_method" options={["Direct", "Telephonic"]} />
+              <RSelect name="encounter44_method" options={["Direct", "Telephonic", "External Hospital"]} />
             </Mini>
             {formData.encounter44_method === "Telephonic" && (
               <>
@@ -2237,6 +2302,38 @@ export default function FormI() {
           </CrfTable>
         </div>
 
+        {/* ================= I.7 COMPOSITE ================= */}
+        <div className="form-section soft-blue" ref={sectionRefs.i7}>
+          <h3><BarChart2 size={17} className="sec-icon" /> <span className="sec-num">I.7</span> Final composite outcome summary</h3>
+          <div className="fl-outcome">
+            <div className="fl-outcome-label">
+              <div className="fl-outcome-sub">84. Composite outcome 1</div>
+              Death or BPD (Jensen 2019) at 36 weeks PMA
+            </div>
+            <CompositeYesNo value={formData.composite_outcome_1} onChange={(v) => handleChange({ target: { name: "composite_outcome_1", value: v } })} />
+            <CompositeSuggest sgt={compositeSgt?.composite_1} current={formData.composite_outcome_1}
+              onApply={(v) => handleChange({ target: { name: "composite_outcome_1", value: v } })} />
+          </div>
+          <div className="fl-outcome">
+            <div className="fl-outcome-label">
+              <div className="fl-outcome-sub">85 (a) Composite outcome 2</div>
+              Death or BPD or ROP-Rx or NEC or Brain Injury (IVH or cPVL) at 44 weeks
+            </div>
+            <CompositeYesNo value={formData.composite_outcome_2} onChange={(v) => handleChange({ target: { name: "composite_outcome_2", value: v } })} />
+            <CompositeSuggest sgt={compositeSgt?.composite_2} current={formData.composite_outcome_2}
+              onApply={(v) => handleChange({ target: { name: "composite_outcome_2", value: v } })} />
+          </div>
+          <div className="fl-outcome">
+            <div className="fl-outcome-label">
+              <div className="fl-outcome-sub">85 (b) MRI brain abnormality</div>
+              MRI brain abnormality (25% subset)
+            </div>
+            <CompositeYesNo value={formData.mri_abnormality} allowNA onChange={(v) => handleChange({ target: { name: "mri_abnormality", value: v } })} />
+            <CompositeSuggest sgt={compositeSgt?.mri_abnormality} current={formData.mri_abnormality}
+              onApply={(v) => handleChange({ target: { name: "mri_abnormality", value: v } })} />
+          </div>
+        </div>
+
         {/* ================= COMPLETION ================= */}
         <div className="form-section soft-blue">
           <h3>COMPLETION</h3>
@@ -2295,7 +2392,7 @@ export default function FormI() {
         onSave={saveFormI}
         onNext={handleNavNext}
         backLabel="Neonatal Morbidities"
-        nextLabel="Composite Outcome"
+        nextLabel="Form J"
         step={9} totalSteps={17}
         isSaved={isSaved}
       />

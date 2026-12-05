@@ -1160,7 +1160,8 @@ font-size:14px;
 }
 
 /* Date input */
-.usg-table input[type="date"] {
+.usg-table input[type="date"],
+.usg-table input.portal-date-input {
   padding: 6px;
 }
 

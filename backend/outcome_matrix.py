@@ -301,7 +301,7 @@ def row_for(baby: dict, comp: dict, visits: dict, today: date, form_l=None, sugg
         saved = getattr(form_l, key, None) if form_l is not None else None
         if saved in ("yes", "no"):
             return cell("Yes" if saved == "yes" else "No", target=None, today=today, died=False, recorded=True,
-                        note="Form L")
+                        note="Form M")
         return cell(c.get("value"), target=t36 if key == "composite_1" else t44, today=today, died=False,
                     recorded=recorded, note=c.get("note") or "")
 
@@ -318,7 +318,7 @@ def row_for(baby: dict, comp: dict, visits: dict, today: date, form_l=None, sugg
         "composite_2": composite("composite_2", ("death44", "bpd", "rop", "nec", "brain")),
     }
     if cells["k_mri"]["state"] == "overdue" and mri.get("value") is None:
-        cells["k_mri"] = {"state": "pending", "text": "Form K not filled", "source": "", "note": mri.get("note") or ""}
+        cells["k_mri"] = {"state": "pending", "text": "Form L not filled", "source": "", "note": mri.get("note") or ""}
     for wk in (36, 40, 44):
         cells[f"visit{wk}"] = visit_cell(visits.get(wk))
     sugg = sugg or {}

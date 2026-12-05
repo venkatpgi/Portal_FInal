@@ -401,9 +401,9 @@ export default function SeriousAdverseEventsList() {
       <div className="form-header-action-row">
         <div className="form-header-title-area">
           <div className="form-breadcrumb">
-            <Home size={12} /> HELPER · SAE LISTING
+            <Home size={12} /> SAE LIST
           </div>
-          <h1 className="form-main-title">Serious Adverse Events</h1>
+          <h1 className="form-main-title">SAE Listing</h1>
           <p className="form-main-subtitle">
             List of serious adverse events with 24-hour and detailed notification dates
           </p>
@@ -631,7 +631,7 @@ export default function SeriousAdverseEventsList() {
       )}
 
       <FormNavBar
-        backLabel="AE Form"
+        backLabel="AE List"
         nextLabel="Done"
         step={3}
         totalSteps={3}

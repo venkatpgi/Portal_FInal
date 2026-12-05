@@ -36,12 +36,12 @@ const FORM_LABELS = [
   { key: "form_g",              short: "G",   label: "ROP Screening"     },
   { key: "form_h",              short: "H",   label: "Morbidities"       },
   { key: "form_i",              short: "I",   label: "Outcomes"          },
-  { key: "form_j",              short: "J",   label: "External Hospital Outcomes" },
-  { key: "fio2_auc",            short: "F2",  label: "FiO₂ AUC"         },
+  { key: "fio2_auc",            short: "J",   label: "Oxygen Related Outcomes" },
+  { key: "form_j",              short: "K",   label: "External Hospital Outcomes" },
   { key: "vs6_1",               short: "RC",  label: "Resp/CV/Neuro"    },
   { key: "infect_gi_hema",      short: "IG",  label: "Infect/GI/Hema"   },
   { key: "metab_renal_vasc_eye",short: "MR",  label: "Metab/Renal/Eye"  },
-  { key: "form_y_sae",          short: "Y",   label: "SAE Form"          },
+  { key: "form_y_sae",          short: "Y",   label: "SAE Report"        },
 ];
 
 const ROUTE_MAP = {
@@ -178,7 +178,7 @@ function getNextAction(entry, enrollStatus) {
   }
   if (enrollStatus.resus_failure) {
     if (!enrollStatus.form_c) return { label: "Open Form C", variant: "primary", key: "form_c" };
-    return { label: "Open Hospital Course", variant: "primary", key: "form_h12" };
+    return { label: "Open Form H12", variant: "primary", key: "form_h12" };
   }
   if (!enrollStatus.form_c)                  return { label: "Open Form C",  variant: "primary", key: "form_c" };
   if (!enrollStatus.form_d)                  return { label: "Open Form D",  variant: "primary", key: "form_d" };

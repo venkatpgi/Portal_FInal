@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import PortalDateInput from "./components/PortalDateInput";
 
 import { useParams, useNavigate } from "react-router-dom";
 import "./ScreeningForm.css"; // reuse same CSS for consistent look
@@ -326,8 +327,7 @@ function EditScreening() {
 
         <div className="form-group">
           <label>Expected Delivery Date</label>
-          <input
-            type="date"
+          <PortalDateInput
             name="expected_delivery_date"
             value={formData.expected_delivery_date || ""}
             onChange={handleChange}

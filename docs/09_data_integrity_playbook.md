@@ -93,12 +93,13 @@ again, independent of what these two specific test records turn out to be.
 Work upstream (README "How to use"):
 1. Is the field typed, derived or suggested? (chapters 02–05)
 2. **Answered before the source existed?** Fill-if-blank never overwrites — look
-   for the amber "source now disagrees" warning; use Force refill / Apply.
+   for the amber "source now disagrees" warning (Form H: the "Answers differ"
+   card, Change to / Keep); use Force refill / Apply.
 3. **DMS read-time overlay**: Helpers 2 and 5 show DMS values that are **not
    saved in the helper row** (chapter 03 §3a). A blank database column with a
    value on screen is normal.
-4. **Different source rules**: Form I's death prefill ignores Form J deaths;
-   the Form L composite reads them (chapter 05).
+4. **Different source rules**: Form I's death prefill ignores Form K deaths;
+   the Form M composite reads them (chapter 05).
 5. Check the **effective gestation** and **Day 1 Date** (§4–5) — both move
    dates.
 
@@ -163,12 +164,12 @@ babies (`01-D-901`..`908`, scripted via direct ORM inserts, not through the
 UI) covering known trap conditions: PMA-at-birth boundary, a Helper-2 flag
 with no graded scan, Form-H-vs-Form-F/Helper-4 disagreement, a suspected
 but unstaged NEC/ROP, early death, discharged/Back-referred before a
-checkpoint with no Form J, a fully-populated admission across every
+checkpoint with no Form K, a fully-populated admission across every
 auto-fill domain, and AE threshold boundary values. Confirmed several
 designs work correctly (pending-flag messaging, sources-disagree
 detection, Form-H-only AE policy even under disagreement, incremental
 death windows, Grade 5 never auto-assigned) and found one real bug (fixed
-same day): `_rop_checkpoint_suggestion`'s Helper 5 fallback used
+same day): `_rop_checkpoint_suggestion`'s Helper 4 fallback used
 `stage_rank(l.rop_stage) or 1`, silently defaulting an unstaged "ROP
 detected" tick to Stage 1 instead of flagging it for the clinician the way
 NEC's parallel code already did — `rop_suggestion.suggest_rop` now has the
@@ -190,6 +191,6 @@ future change to the suggestion/detection functions in `main.py`,
 - Mobile app fix (`Portal_app1` PR #1) is **open, not yet merged/build-tested**
   by Harsh — until then the mobile Form B buttons on his deployed app build
   still don't check consent.
-- DMS → Helper 4 transfusion "set by DMS" marker isn't saved (PR #49 comment).
-- Helper 5 "N days with no data entered" warning ignores the discharge day.
-- Form I death prefill doesn't read Form J deaths.
+- DMS → Helper 3 transfusion "set by DMS" marker isn't saved (PR #49 comment).
+- Helper 4 "N days with no data entered" warning ignores the discharge day.
+- Form I death prefill doesn't read Form K deaths.

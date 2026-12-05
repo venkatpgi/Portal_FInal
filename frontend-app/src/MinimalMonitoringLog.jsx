@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
-  ArrowLeft, ChevronRight, Plus, Save, Trash2, CheckCircle2, Pencil,
-  Heart, Wind, Beaker, Utensils, Brain, Droplet, Clock, Info, Scale, Activity,
+  ArrowLeft, ChevronRight, Plus, Save, Trash2, CheckCircle2, Pencil, Copy,
+  Heart, Wind, Beaker, Utensils, Brain, Droplet, Clock, Info, Scale,
   History,
 } from "lucide-react";
 import api from "./api/axios";
@@ -25,14 +25,21 @@ import {
   isDateTimeInFuture,
   mmlMinAllowedTimeForSheetDate,
   mmlMaxCalendarDate,
+  normalizeClockTimeHm,
 } from "./utils/datetime";
 import { buildMmlStampTimeWarnings, mmlStampTimeErrorMessage } from "./utils/mmlStampValidation";
 import {
-  readRememberedMmlSheetDate,
   rememberMmlSheetDate,
   markMmlRespDirtyForHelper,
 } from "./utils/helperSession";
 import { getMapCpapMode, validateMapCpap } from "./utils/mapCpapMode";
+import {
+  RESP_MODE_OPTIONS,
+  earlierRespHourSource,
+  respHourCopyFromPrevious,
+  respHourCopySummary,
+  respHourHasCopyableData,
+} from "./utils/respHourCopy";
 import { birthMoment, dayOfLifeSpan, dayOfLifeSwitchOn, describeDayOfLife } from "./utils/dayOfLife";
 import {
   describeDmsSheetWindowBanner,
@@ -49,6 +56,9 @@ import {
   DMS_FLOWSHEET_DAY_LABEL,
   DMS_RESP_FLOWSHEET_DAY_LABEL,
   dmsCalendarDateForStamp,
+  alignEntryDateToSheet,
+  collectEntryIds,
+  idsInSheetWindow,
   minutesOnNicuDayTimeline,
   NICU_COVERAGE_HOUR_MARKS,
   addDaysYmd,
@@ -62,14 +72,14 @@ import { computeRespAAutofillFromMml } from "./utils/mmlRespASync";
 import MmlTableViewModal from "./MmlTableViewModal";
 import "./styles/RespCVNeuro.css";
 import "./styles/MinimalMonitoring.css";
+import PortalDateInput from "./components/PortalDateInput";
 
 /** Server still uses NICU_DAY_GRACE_HOUR for legacy GET/PUT .../today only. */
 
-// Vitals is its own module (PI 2026-11-06). Temperature is 5.1.B on its own
-// flowsheet; both 5.1.A (BP) and 5.1.B still store on cv_a (do not rename).
+// One 5.1 heading (table view + PI): vitals flowsheets + cv_b/c/d event blocks.
+// Temperature is 5.1.B on its own flowsheet; 5.1.A and 5.1.B still store on cv_a.
 const SECTION_META = {
-  vitals: { code: "5.1", title: "Vitals", icon: Activity },
-  cardiovascular: { code: "5.1", title: "Cardiovascular", icon: Heart },
+  cardiovascular: { code: "5.1", title: "Vitals & cardiovascular", icon: Heart },
   respiratory: { code: "5.2", title: "Respiratory", icon: Wind },
   metabolic: { code: "5.3", title: "Metabolic", icon: Beaker },
   gastrointestinal: { code: "5.4", title: "Gastrointestinal", icon: Utensils },
@@ -81,7 +91,7 @@ const SECTION_META = {
 const SECTION_KEYS = Object.keys(SECTION_META);
 
 const BLOCK_TO_SECTION = {
-  cv_a: "vitals", cv_a_temp: "vitals",
+  cv_a: "cardiovascular", cv_a_temp: "cardiovascular",
   cv_b: "cardiovascular", cv_c: "cardiovascular", cv_d: "cardiovascular",
   resp_a: "respiratory", resp_a_hourly: "respiratory",
   resp_b: "respiratory", resp_c: "respiratory", resp_d: "respiratory",
@@ -97,8 +107,7 @@ const BLOCK_TO_SECTION = {
  *  second-level "choose a field" list (e.g. Metabolic → Glucose / Lab
  *  Reports / Electrolyte abnormality). */
 const BLOCKS_BY_SECTION = {
-  vitals: ["cv_a", "cv_a_temp"],
-  cardiovascular: ["cv_b", "cv_c", "cv_d"],
+  cardiovascular: ["cv_a", "cv_a_temp", "cv_b", "cv_c", "cv_d"],
   respiratory: ["resp_a", "resp_b", "resp_c", "resp_d"],
   metabolic: ["met_a", "met_b"],
   gastrointestinal: ["gi_a", "gi_b"],
@@ -123,7 +132,7 @@ const BLOCK_META = {
   resp_a: {
     code: "5.2.A",
     label: "Respiratory Support",
-    desc: "Hourly sheet: mode, CPAP/MAP, max FiO₂ (like feeds; FiO₂ syncs to Helper 3)",
+    desc: "Hourly sheet: mode, CPAP/MAP, max FiO₂ (like feeds; FiO₂ syncs to Form J)",
   },
   resp_a_hourly: {
     code: "5.2.A",
@@ -145,7 +154,7 @@ const BLOCK_META = {
   heme_a: { code: "5.6.A", label: "Transfusion", desc: "Products, count, PRBC volume" },
   growth_a: {
     code: "5.7.A", label: "Weight",
-    desc: "Daily weight — logged on a chosen cadence, feeds Helper 4's ml/kg/day feed calculation",
+    desc: "Daily weight — logged on a chosen cadence, feeds Helper 3's ml/kg/day feed calculation",
   },
 };
 
@@ -515,6 +524,52 @@ function entriesForPersist(entries) {
   return out;
 }
 
+/** A reading whose clock time still fails the sheet rules stays on the server
+ *  as it is. The rest of the sheet, including a corrected 8–9 AM hour, saves. */
+function omitRowsWithStampWarnings(entries, warnings) {
+  const drop = new Map();
+  Object.keys(warnings || {}).forEach((key) => {
+    const [block, idx] = String(key).split(".");
+    const n = Number(idx);
+    if (!block || Number.isNaN(n)) return;
+    if (!drop.has(block)) drop.set(block, new Set());
+    drop.get(block).add(n);
+  });
+  if (!drop.size) return { entries, heldIds: new Set() };
+  const heldIds = new Set();
+  const next = { ...entries };
+  drop.forEach((idxs, block) => {
+    next[block] = (entries[block] || []).filter((e, i) => {
+      if (!idxs.has(i)) return true;
+      if (e?.id) heldIds.add(String(e.id));
+      return false;
+    });
+  });
+  return { entries: next, heldIds };
+}
+
+/** Stored date follows the date box: clock time on this sheet, not "today". */
+function alignEntriesToSheet(entries, sheetDateYmd, dobYmd, tobHm) {
+  if (!entries || !sheetDateYmd) return entries;
+  let changed = false;
+  const next = { ...entries };
+  Object.keys(next).forEach((block) => {
+    const list = next[block];
+    if (!Array.isArray(list)) return;
+    let blockChanged = false;
+    const copy = list.map((e) => {
+      const aligned = alignEntryDateToSheet(e, sheetDateYmd, dobYmd, tobHm);
+      if (aligned !== e) blockChanged = true;
+      return aligned;
+    });
+    if (blockChanged) {
+      next[block] = copy;
+      changed = true;
+    }
+  });
+  return changed ? next : entries;
+}
+
 /** Save used to append a blank draft (parked the filled row in history).
  *  Keep the filled row on the form; "Log another reading" still appends. */
 function commitFilledDraftRows(entries, _sheetDateYmd) {
@@ -528,12 +583,35 @@ function ensureTrailingDraftRows(entries, sheetDateYmd) {
   Object.keys(emptyEntries()).forEach(blockKey => {
     let list = [...(next[blockKey] || [])];
     if (list.length === 0) {
-      next[blockKey] = [...emptyEntries()[blockKey]];
+      const template = emptyEntries()[blockKey]?.[0];
+      if (!template) {
+        next[blockKey] = [];
+      } else {
+        const fieldDefaults = { ...template };
+        delete fieldDefaults.id;
+        delete fieldDefaults.date;
+        delete fieldDefaults.time;
+        const row = freshEntry(fieldDefaults, sheetDateYmd);
+        const date = sheetDateYmd && row.time
+          ? dmsCalendarDateForStamp(sheetDateYmd, row.time)
+          : row.date;
+        next[blockKey] = [{ ...row, date }];
+      }
       changed = true;
       return;
     }
     const last = list[list.length - 1];
-    if (!hasEntryData(last)) return;
+    if (!hasEntryData(last)) {
+      if (sheetDateYmd && last?.time) {
+        const date = dmsCalendarDateForStamp(sheetDateYmd, last.time);
+        if (date && last.date !== date) {
+          list[list.length - 1] = { ...last, date };
+          next[blockKey] = list;
+          changed = true;
+        }
+      }
+      return;
+    }
     const template = emptyEntries()[blockKey]?.[0];
     if (!template) return;
     const fieldDefaults = { ...template };
@@ -890,12 +968,13 @@ function PillMulti({ options, value = [], onChange, disabled }) {
   );
 }
 
-function PillSingle({ options, value, onChange, disabled }) {
+// labels: optional {value: shown text}; the saved value stays the short code.
+function PillSingle({ options, value, onChange, disabled, labels }) {
   return (
     <div className="rcn-pills mml-pills-compact">
       {options.map(opt => (
         <button key={opt} type="button" className={`rcn-pill${value === opt ? " rcn-pill--on" : ""}`}
-          onClick={() => !disabled && onChange(value === opt ? "" : opt)} disabled={disabled}>{opt}</button>
+          onClick={() => !disabled && onChange(value === opt ? "" : opt)} disabled={disabled}>{labels?.[opt] ?? opt}</button>
       ))}
     </div>
   );
@@ -1504,7 +1583,7 @@ function GiFeedFlowsheet({
                   <td>
                     <input type="time" className="mml-flowsheet-time-input" value={e.time || ""}
                       max={timeMax} disabled={disabled}
-                      onChange={ev => onChangeField(e.id, "time", mmlClampTimeForSheetDate(sheetDate, ev.target.value))} />
+                      onChange={ev => onChangeField(e.id, "time", ev.target.value)} />
                   </td>
                   <td>
                     <div className="mml-gi-status-toggle">
@@ -1576,8 +1655,6 @@ function GiFeedFlowsheet({
   );
 }
 
-const RESP_MODE_OPTIONS = ["NC", "HFNC", "CPAP", "NIPPV", "SIMV", "A/C", "PSV", "HFOV"];
-
 function applyRespHourlyModeFields(entry, nextModes) {
   const prevMode = getMapCpapMode(entry?.respiratory_modes || []);
   const nextMode = getMapCpapMode(nextModes);
@@ -1609,6 +1686,9 @@ function RespiratorySupportFlowsheet({
   })();
   const valueKeys = ["respiratory_modes", "max_map_cpap", "max_map_cpap_secondary", "max_fio2"];
   const slotLabel = (slot) => formatDmsSlotRange(slot, 1);
+  const undoTimer = useRef(null);
+  const [undo, setUndo] = useState(null);
+  useEffect(() => () => clearTimeout(undoTimer.current), []);
   const rows = withDolDivider(
     buildFlowsheetRows(
       entries, 1, isToday, nowMinutes, minTimeHm, valueKeys, null, showAllSavedRows, sheetDate,
@@ -1616,6 +1696,61 @@ function RespiratorySupportFlowsheet({
     ),
     dolSwitch,
   );
+
+  const entryBySlot = (slot) =>
+    (entries || []).find((e) => (e.slot_time || e.time) === slot);
+
+  const writePatch = (id, patch) => {
+    Object.entries(patch).forEach(([key, value]) => onChangeField(id, key, value));
+  };
+
+  const armUndo = (message, steps) => {
+    clearTimeout(undoTimer.current);
+    setUndo({ message, steps });
+    undoTimer.current = setTimeout(() => setUndo(null), 8000);
+  };
+
+  const snapshotFields = (entry) => ({
+    respiratory_modes: Array.isArray(entry?.respiratory_modes) ? [...entry.respiratory_modes] : [],
+    max_map_cpap: entry?.max_map_cpap ?? "",
+    max_map_cpap_secondary: entry?.max_map_cpap_secondary ?? "",
+    max_fio2: entry?.max_fio2 ?? "",
+  });
+
+  const copyIntoRow = (row, patch) => {
+    const before = row.entry ? snapshotFields(row.entry) : null;
+    if (row.entry) writePatch(row.entry.id, patch);
+    else onAdd(row.slot, patch);
+    return { slot: row.slot, created: !row.entry, before };
+  };
+
+  const performUndo = (record) => {
+    clearTimeout(undoTimer.current);
+    setUndo(null);
+    for (const step of [...record.steps].reverse()) {
+      const current = entryBySlot(step.slot);
+      if (!current) continue;
+      if (step.created) onRemove(current.id);
+      else writePatch(current.id, step.before);
+    }
+  };
+
+  const copyFromSource = (row, sourceRow) => {
+    if (disabled || !sourceRow) return;
+    const patch = respHourCopyFromPrevious(sourceRow.entry);
+    if (!patch) return;
+    if (!row.entry && !allowAdd) return;
+    const label = slotLabel(sourceRow.slot);
+    const summary = respHourCopySummary(sourceRow.entry);
+    if (respHourHasCopyableData(row.entry)) {
+      const ok = window.confirm(
+        `Replace this hour with ${label}?${summary ? `\n${summary}` : ""}`,
+      );
+      if (!ok) return;
+    }
+    const step = copyIntoRow(row, patch);
+    armUndo(`Copied ${label} into this hour`, [step]);
+  };
 
   return (
     <div className="mml-flowsheet mml-flowsheet--resp">
@@ -1625,12 +1760,27 @@ function RespiratorySupportFlowsheet({
           <span className="mml-flowsheet-freq-btn mml-flowsheet-freq-btn--on">1h</span>
         </div>
         <span className="mml-flowsheet-freq-note">
-          24 rows · {DMS_RESP_FLOWSHEET_DAY_LABEL} (NICU day) · max FiO₂ saves to Helper 3 FiO₂ AUC
+          24 rows · {DMS_RESP_FLOWSHEET_DAY_LABEL} (NICU day) · max FiO₂ saves to Form J Oxygen Related Outcomes
         </span>
       </div>
 
+      {undo && (
+        <div className="mml-resp-undo" role="status">
+          <span>{undo.message}</span>
+          <button type="button" onClick={() => performUndo(undo)}>Undo</button>
+        </div>
+      )}
+
       <div className="mml-flowsheet-table-wrap mml-flowsheet-table-wrap--wide">
         <table className="mml-flowsheet-table mml-flowsheet-table--resp">
+          <colgroup>
+            <col className="mml-resp-col-slot" />
+            <col className="mml-resp-col-mode" />
+            <col className="mml-resp-col-num" />
+            <col className="mml-resp-col-num" />
+            <col className="mml-resp-col-num" />
+            <col className="mml-resp-col-act" />
+          </colgroup>
           <thead>
             <tr>
               <th>Sched.</th>
@@ -1643,6 +1793,9 @@ function RespiratorySupportFlowsheet({
           </thead>
           <tbody>
             {rows.map((row, i) => {
+              const sourceHour = earlierRespHourSource(rows, i);
+              const sourceSummary = respHourCopySummary(sourceHour?.entry);
+              const showCopy = String(row.slot || "").slice(0, 5) !== "08:00";
               if (row.kind === "dol") return <DolDividerRow key={`dol-${i}`} row={row} colSpan={6} />;
               if (row.kind === "upcoming" || row.kind === "before-birth") {
                 return (
@@ -1662,7 +1815,25 @@ function RespiratorySupportFlowsheet({
                     onClick={() => !disabled && allowAdd && onAdd(row.slot)}>
                     <td className="mml-flowsheet-slot">{slotLabel(row.slot)}</td>
                     <td colSpan={4} className="mml-flowsheet-placeholder-label">
-                      {disabled || !allowAdd ? "Not logged" : "Not logged — tap to add"}
+                      <span>{disabled || !allowAdd ? "Not logged" : "Not logged — tap to add"}</span>
+                      {showCopy && (
+                        <button
+                          type="button"
+                          className="mml-resp-copy-prev"
+                          disabled={disabled || !allowAdd || !sourceHour}
+                          title={sourceHour ? `Copy ${sourceSummary || "the previous hour"}` : "No previous hour on this sheet"}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            copyFromSource(row, sourceHour);
+                          }}
+                        >
+                          <Copy size={11} strokeWidth={2.4} />
+                          <span className="mml-resp-copy-prev-text">
+                            <span>{sourceHour ? `Same as ${slotLabel(sourceHour.slot)}` : "Same as previous hour"}</span>
+                            {sourceSummary ? <small>{sourceSummary}</small> : null}
+                          </span>
+                        </button>
+                      )}
                     </td>
                     <td />
                   </tr>
@@ -1691,6 +1862,23 @@ function RespiratorySupportFlowsheet({
                         });
                       }}
                     />
+                    {showCopy && (
+                      <div className="mml-resp-hour-actions">
+                        <button
+                          type="button"
+                          className="mml-resp-copy-prev"
+                          disabled={disabled || !sourceHour}
+                          title={sourceHour ? `Copy ${sourceSummary || "the previous hour"}` : "No previous hour on this sheet"}
+                          onClick={() => copyFromSource(row, sourceHour)}
+                        >
+                          <Copy size={11} strokeWidth={2.4} />
+                          <span className="mml-resp-copy-prev-text">
+                            <span>{sourceHour ? `Same as ${slotLabel(sourceHour.slot)}` : "Same as previous hour"}</span>
+                            {sourceSummary ? <small>{sourceSummary}</small> : null}
+                          </span>
+                        </button>
+                      </div>
+                    )}
                   </td>
                   <td>
                     {!isNA && (isBoth || mapMode === "CPAP") ? (
@@ -1864,7 +2052,6 @@ function ScheduledFlowsheet({
   const groups = columnGroups(columns);
   const hasGroups = groups.some(g => g.label);
   const timeMax = mmlMaxAllowedTimeForSheetDate(sheetDate);
-  const timeMin = minTimeHm || "08:00";
 
   return (
     <div className="mml-flowsheet">
@@ -1941,12 +2128,8 @@ function ScheduledFlowsheet({
                   <td className="mml-flowsheet-slot">{row.slot ? slotLabel(row.slot) : "—"}</td>
                   <td>
                     <input type="time" className="mml-flowsheet-time-input" value={e.time || ""}
-                      min={timeMin} max={timeMax} disabled={disabled}
-                      onChange={ev => {
-                        let t = mmlClampTimeForSheetDate(sheetDate, ev.target.value);
-                        if (t && timeMin && t < timeMin) t = timeMin;
-                        onChangeField(e.id, "time", t);
-                      }} />
+                      max={timeMax} disabled={disabled}
+                      onChange={ev => onChangeField(e.id, "time", ev.target.value)} />
                   </td>
                   {columns.map(col => (
                     <td key={col.key}>
@@ -2088,8 +2271,7 @@ function EntryBlock({
                 <span>Date</span>
                 <FieldValidationInfo hint={MML_DATE_STAMP_HINT} />
               </span>
-              <input
-                type="date"
+              <PortalDateInput
                 className={`rcn-text-input mml-date-input${fieldErr(draftIdx, "date") ? " rcn-text-input--error" : ""}`}
                 value={entryDate}
                 max={maxSheetDate}
@@ -2394,6 +2576,10 @@ export default function MinimalMonitoringLog() {
   // Row ids removed on this screen since the sheet was loaded — see
   // mergeServerOnlyEntries.
   const deletedIdsRef = useRef(new Set());
+  // Readings merged in from the next calendar record. A correction is stored
+  // on this sheet; those ids are then removed from the next record so the
+  // old 8–9 AM copy cannot come back or stay in Helper 2.
+  const nextSheetIdsRef = useRef(new Set());
   const sheetDateRef = useRef(sheetDate);
   entriesRef.current = entries;
   sheetDateRef.current = sheetDate;
@@ -2427,9 +2613,11 @@ export default function MinimalMonitoringLog() {
       const last = list[list.length - 1];
       if (last && hasEntryData(last)) {
         const base = emptyEntries()[key][0];
+        const time = nowTime(new Date());
+        const date = sheetDate ? dmsCalendarDateForStamp(sheetDate, time) : sheetDate;
         return {
           ...prev,
-          [key]: [...list, { ...base, id: uid(), date: sheetDate, time: nowTime(new Date()) }],
+          [key]: [...list, { ...base, id: uid(), date, time }],
         };
       }
       return prev;
@@ -2491,10 +2679,15 @@ export default function MinimalMonitoringLog() {
     }),
     [entries, birth, dobYmd, tobHm, sheetDate],
   );
-  const entryBlockErrors = useMemo(
-    () => ({ ...liveFieldWarnings, ...errors }),
-    [liveFieldWarnings, errors],
-  );
+  const entryBlockErrors = useMemo(() => {
+    const merged = { ...errors, ...liveFieldWarnings };
+    Object.keys(merged).forEach((key) => {
+      if (!key.endsWith(".time") && !key.endsWith(".time_range")) return;
+      if (liveFieldWarnings[key]) return;
+      if (String(errors[key] || "").includes("outside this sheet")) delete merged[key];
+    });
+    return merged;
+  }, [liveFieldWarnings, errors]);
   const drugErrors = entryBlockErrors;
 
   const setEntryStampError = useCallback((block, idx, key, msg) => {
@@ -2515,6 +2708,9 @@ export default function MinimalMonitoringLog() {
       const list = [...(prev[block] || [])];
       let row = { ...list[idx], [key]: value };
       if (block === "resp_c") row = applyRespCEpisodeConstraints(row);
+      if (sheetDate && key !== "date") {
+        row = alignEntryDateToSheet(row, sheetDate, dobYmd, tobHm);
+      }
       list[idx] = row;
       return { ...prev, [block]: list };
     });
@@ -2581,6 +2777,10 @@ export default function MinimalMonitoringLog() {
         // nurse flips back to EF later.
         if (block === "gi_a" && key === "status" && value !== "EF") {
           return { ...e, status: value, milk_type: "", volume_ml: "" };
+        }
+        if (key === "time" && sheetDate && value) {
+          const date = dmsCalendarDateForStamp(sheetDate, value);
+          return { ...e, time: value, date: date || e.date };
         }
         return { ...e, [key]: value };
       }),
@@ -2700,7 +2900,7 @@ export default function MinimalMonitoringLog() {
         const birth = await api.get(`/birth-resuscitation/${enrollmentId}`);
         const b = birth?.data || {};
         setDobYmd(b.date_of_birth ? String(b.date_of_birth).slice(0, 10) : "");
-        setTobHm(b.time_of_birth ? String(b.time_of_birth).slice(0, 5) : "");
+        setTobHm(normalizeClockTimeHm(b.time_of_birth));
         setStayEnd(b.discharge_date
           ? { date: String(b.discharge_date).slice(0, 10), died: !!b.died, time: b.death_time || "" } : null);
         setPatientInfo(prev => ({
@@ -2774,11 +2974,15 @@ export default function MinimalMonitoringLog() {
       const recordDate = data.record_date || ymd;
       setSheetDate(recordDate);
       const hydratedRaw = hydrateEntries(data);
+      const hydratedNext = resNext?.data ? hydrateEntries(resNext.data) : {};
+      nextSheetIdsRef.current = new Set(
+        idsInSheetWindow(recordDate, hydratedNext, nextYmd, dobYmd, tobHm),
+      );
       const hydrated = ensureTrailingDraftRows(
         mergeHydratedEntries(
           recordDate,
           hydratedRaw,
-          resNext?.data ? hydrateEntries(resNext.data) : {},
+          hydratedNext,
           nextYmd,
           dobYmd,
           tobHm,
@@ -2894,14 +3098,15 @@ export default function MinimalMonitoringLog() {
     (async () => {
       const list = await loadSheetDates();
       if (cancelled) return;
-      // Reopen a remembered sheet only if it still takes new readings: an
-      // earlier sheet opened for a correction should not greet the next shift.
+      // Always open the current sheet (PI 2026-12-04): a sheet runs 08:00 ->
+      // 07:59 next morning, so before 08:00 it is yesterday's date, from
+      // 08:00 today's. A sheet opened earlier for a correction (remembered
+      // in this tab) no longer greets the next visit; the date picker
+      // still reaches the earlier sheets.
       const open = list.filter(d => d.mode === "open");
-      let ymd = readRememberedMmlSheetDate(enrollmentId);
-      if (!open.some(d => d.date === ymd)) {
-        const def = mmlDefaultSheetDate();
-        ymd = (open.find(d => d.date === def) || open[0] || list.find(d => d.mode !== "closed") || list[0]).date;
-      }
+      const def = mmlDefaultSheetDate();
+      const ymd = (list.find(d => d.date === def && d.mode !== "closed")
+        || open[0] || list.find(d => d.mode !== "closed") || list[0])?.date || def;
       loadSheetForDate(ymd);
     })();
     return () => { cancelled = true; };
@@ -3035,6 +3240,13 @@ export default function MinimalMonitoringLog() {
     let snapshot = entriesSnapshot ?? entriesRef.current;
     if (commitDrafts && dirtyRef.current) {
       snapshot = commitFilledDraftRows(snapshot, dateYmd);
+    }
+    const aligned = alignEntriesToSheet(snapshot, dateYmd, dobYmd, tobHm);
+    if (aligned !== snapshot) {
+      snapshot = aligned;
+      entriesRef.current = snapshot;
+      setEntries(snapshot);
+    } else if (commitDrafts && dirtyRef.current) {
       entriesRef.current = snapshot;
       setEntries(snapshot);
     }
@@ -3044,20 +3256,43 @@ export default function MinimalMonitoringLog() {
       tobHm,
       sheetDate: dateYmd,
     });
-    if (Object.keys(stampIssues).length) {
-      setErrors(prev => ({ ...prev, ...stampIssues }));
-      const first = stampIssues[Object.keys(stampIssues)[0]];
-      const banner = first || "Fix reading times before saving (cannot be before birth).";
-      setMessage(silent ? `Not saved — ${banner}` : banner);
-      setTimeout(() => setMessage(""), silent ? 6000 : 7000);
-      return false;
-    }
+    const stampNote = stampIssues[Object.keys(stampIssues)[0]] || "";
+    if (stampNote) setErrors(prev => ({ ...prev, ...stampIssues }));
+    // One reading with a bad time must not throw away the hour the nurse just
+    // corrected. That reading is left as it is on the server.
+    const { entries: toSave, heldIds } = omitRowsWithStampWarnings(snapshot, stampIssues);
+    const savedIds = collectEntryIds(toSave);
+    const deleteFromNext = [];
+    nextSheetIdsRef.current.forEach((id) => {
+      if (heldIds.has(id)) return;
+      if (savedIds.has(id) || deletedIdsRef.current.has(id)) deleteFromNext.push(id);
+    });
     setSaving(true);
     try {
       const res = await api.put(
         `/minimal-monitoring/${enrollmentId}/on/${dateYmd}`,
-        buildPayload(snapshot),
+        buildPayload(toSave),
       );
+      if (deleteFromNext.length) {
+        const nextYmd = addDaysYmd(dateYmd, 1);
+        try {
+          await api.put(
+            `/minimal-monitoring/${enrollmentId}/on/${nextYmd}`,
+            {
+              enrollment_id: enrollmentId,
+              record_date: nextYmd,
+              entries_json: "{}",
+              deleted_entry_ids: deleteFromNext,
+              saved_at: new Date().toISOString(),
+              saved_by: user?.name || user?.username || "Site User",
+              submission_status: "draft",
+            },
+          );
+          deleteFromNext.forEach((id) => nextSheetIdsRef.current.delete(id));
+        } catch (_) {
+          // The correction is already on this sheet. Helper 2 reads that copy.
+        }
+      }
       const savedDate = res?.data?.record_date || dateYmd;
       setSheetDate(savedDate);
       sheetDateRef.current = savedDate;
@@ -3075,11 +3310,14 @@ export default function MinimalMonitoringLog() {
       // No green tick for the DMS (PI decision 2026-09-26): it's a scratchpad
       // with nothing mandatory. The sidebar shows a "Today: logged / not yet
       // logged" note instead, refreshed by the portal-mml-saved event below.
-      if (!silent) {
-        setMessage(allowNew
-          ? `Sheet saved (${formatDateToDDMMYYYY(sheetDate)}). This reading stays on the form — use Log another reading to start a new one.`
-          : `Sheet saved (${formatDateToDDMMYYYY(sheetDate)}).`);
-        setTimeout(() => setMessage(""), 5000);
+      if (!silent || stampNote) {
+        const saved = `Sheet saved (${formatDateToDDMMYYYY(sheetDate)}).`;
+        setMessage(stampNote
+          ? `${saved} ${stampNote}`
+          : (allowNew
+            ? `${saved} This reading stays on the form — use Log another reading to start a new one.`
+            : saved));
+        setTimeout(() => setMessage(""), stampNote ? 7000 : 5000);
       }
       markMmlRespDirtyForHelper(enrollmentId, savedDate);
       window.dispatchEvent(
@@ -3109,8 +3347,10 @@ export default function MinimalMonitoringLog() {
   const handleSave = async () => {
     const next = buildValidationErrors();
     setErrors(next);
-    const here = Object.keys(next).filter(k => activeBlock && k.startsWith(`${activeBlock}.`));
-    const blocking = activeBlock ? here : Object.keys(next);
+    const isSoftRange = (k) => /double-check/i.test(String(next[k] || ""));
+    const hardKeys = Object.keys(next).filter(k => !isSoftRange(k));
+    const here = hardKeys.filter(k => activeBlock && k.startsWith(`${activeBlock}.`));
+    const blocking = activeBlock ? here : hardKeys;
     if (blocking.length > 0) {
       const detail = next[blocking[0]];
       setMessage(detail
@@ -3122,7 +3362,7 @@ export default function MinimalMonitoringLog() {
     const committed = commitFilledDraftRows(entries, sheetDate);
     setEntries(committed);
     const ok = await persist({ silent: false, runValidate: false, entriesSnapshot: committed });
-    const elsewhere = Object.keys(next);
+    const elsewhere = hardKeys;
     if (ok && elsewhere.length > 0) {
       setMessage(`Sheet saved. Still to finish in ${blockNameOf(elsewhere[0])}: ${next[elsewhere[0]]}`);
       setTimeout(() => setMessage(""), 6000);
@@ -3287,6 +3527,7 @@ export default function MinimalMonitoringLog() {
               <>
                 <Item n={1} label="Agent for Medical Rx of PDA">
                   <PillSingle options={["Indo", "Ibu", "PCM"]}
+                    labels={{ Indo: "Indomethacin", Ibu: "Ibuprofen", PCM: "Paracetamol" }}
                     value={listFirst(e.pda_agent)}
                     onChange={v => setEntryField("cv_d", i, "pda_agent", asSingleList(v))}
                     disabled={!isEditable} />
@@ -3306,11 +3547,12 @@ export default function MinimalMonitoringLog() {
           <RespiratorySupportFlowsheet
             entries={entries.resp_a_hourly}
             onChangeField={(id, k, v) => setFlowsheetEntryField("resp_a_hourly", id, k, v)}
-            onAdd={slot => addFlowsheetEntry("resp_a_hourly", slot, {
+            onAdd={(slot, extra) => addFlowsheetEntry("resp_a_hourly", slot, {
               respiratory_modes: [],
               max_map_cpap: "",
               max_map_cpap_secondary: "",
               max_fio2: "",
+              ...(extra || {}),
             })}
             onRemove={id => removeFlowsheetEntry("resp_a_hourly", id)}
             disabled={!isEditable}
@@ -3743,7 +3985,7 @@ export default function MinimalMonitoringLog() {
                 </select>
               </label>
               <label>{endForm.outcome === "Died" ? "Date of death" : "Date"}
-                <input type="date" value={endForm.date} max={realCalendarDateYmd()}
+                <PortalDateInput value={endForm.date} max={realCalendarDateYmd()}
                   onChange={e => setEndForm(f => ({ ...f, date: e.target.value }))} />
               </label>
               {endForm.outcome === "Died" && (
@@ -3825,7 +4067,7 @@ export default function MinimalMonitoringLog() {
                 </div>
                 <p className="mml-fields-list-hint">
                   {activeBlock === "resp_a" || activeBlock === "resp_a_hourly"
-                    ? "One hourly sheet for the day: tap a row, set mode, CPAP/MAP, and max FiO₂ for that hour. Saving syncs FiO₂ to Helper 3 AUC."
+                    ? "One hourly sheet for the day: tap a row, set mode, CPAP/MAP, and max FiO₂ for that hour. Saving syncs FiO₂ to Form J."
                     : "Date is fixed to the sheet date above; time follows the sheet rules. Click Save to add readings to the table below."}
                 </p>
                 {storedBlocks(activeBlock).some(b => !blockHasData(entries, b)) && (() => {

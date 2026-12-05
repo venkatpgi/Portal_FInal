@@ -1,3 +1,4 @@
+import PortalDateInput from "./PortalDateInput";
 // Ready-made reports (PI 2026-11-06): one click, preview on the page or
 // download as PDF / CSV. Built by backend/ready_reports.py; the page only
 // draws what the server sends (tables, and bar charts as plain CSS bars).
@@ -133,11 +134,11 @@ export default function ReadyReports({ global, userSite }) {
         ) : <p className="rb-note">Site: {formatSiteName(userSite)}</p>}
         <label className="rb-field">
           <span>From</span>
-          <input type="date" value={from} onChange={e => { setFrom(e.target.value); setShown(null); }} />
+          <PortalDateInput value={from} onChange={e => { setFrom(e.target.value); setShown(null); }} />
         </label>
         <label className="rb-field">
           <span>to</span>
-          <input type="date" value={to} onChange={e => { setTo(e.target.value); setShown(null); }} />
+          <PortalDateInput value={to} onChange={e => { setTo(e.target.value); setShown(null); }} />
         </label>
         <button type="button" className="rb-btn" onClick={lastMonth}>Last month</button>
       </div>

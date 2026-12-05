@@ -15,6 +15,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from audit_service import record_audit
@@ -127,7 +128,15 @@ def for_record(
         site = current_user.site_name
     else:
         return []
-    qy = db.query(DataQuery).filter(DataQuery.status.in_(OPEN_STATES), DataQuery.record_key.in_(keys))
+    # Form H mismatches are stored as "{enrollment id}|{field}" so each answer
+    # is its own query, and still show on that baby's form.
+    match = []
+    for key in keys:
+        safe = key.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        match.append(DataQuery.record_key == key)
+        match.append(DataQuery.record_key.like(safe + "|%", escape="\\"))
+        match.append(DataQuery.record_key.like(safe + "/%", escape="\\"))
+    qy = db.query(DataQuery).filter(DataQuery.status.in_(OPEN_STATES), or_(*match))
     if site is not None:
         qy = qy.filter(DataQuery.site_name == site)
     now = datetime.utcnow()

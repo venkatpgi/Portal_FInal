@@ -309,6 +309,14 @@ function summaryOf(events) {
   };
 }
 
+// PI 2026-12-04: an SAE is usually a grade 4 / 5 AE; lower or ungraded AEs
+// stay pickable (a seriousness criterion can make them serious) but are
+// listed apart and warned about.
+const aeGradeNum = (g) => Number(String(g ?? "").match(/[1-5]/)?.[0] || 0);
+const lowGradeNote = (g) => (aeGradeNum(g) >= 4 ? ""
+  : `${aeGradeNum(g) ? `Grade ${aeGradeNum(g)}` : "Not graded"} on the AE list: an SAE is usually grade 4 or 5. `
+    + "Keep it only if it meets a seriousness criterion.");
+
 const daysApart = (a, b) => Math.abs((new Date(a) - new Date(b)) / 86400000);
 
 function BLANK(enrollmentId = "") {
@@ -1169,9 +1177,9 @@ export default function FormY_SAE() {
       <div className="form-header-action-row">
         <div className="form-header-title-area">
           <div className="form-breadcrumb">
-            <Home size={12} /> FORM Y
+            <Home size={12} /> SAE REPORT
           </div>
-          <h1 className="form-main-title">Serious Adverse Event (SAE) Reporting</h1>
+          <h1 className="form-main-title">Form Y</h1>
           <p className="form-main-subtitle">
             Report within 24 hours of awareness of the event · Initial / Follow-up / Final
           </p>
@@ -1302,22 +1310,31 @@ export default function FormY_SAE() {
         {aeRows.length > 0 && (
           <div className="fy-ae-pick">
             <div className="fy-ae-pick-title">Pick from the AE list (tick to add, untick to remove)</div>
-            {aeRows.map((e, i) => {
-              if (isDeathTerm(e.description)) return null;     // the death is ticked on the SAE that caused it
-              const key = aeKey(e, i);
-              const on = (formData.events || []).some((x) => x.ae_row_id === key);
-              const near = !on && (formData.events || []).some((x) => x.onset_date && e.start_date
-                && daysApart(x.onset_date, dateOnly(e.start_date)) <= 3);
+            {[true, false].map((serious) => {
+              const group = aeRows.map((e, i) => ({ e, i }))
+                .filter(({ e }) => !isDeathTerm(e.description) && (aeGradeNum(e.grade) >= 4) === serious);
+              if (!group.length) return null;
               return (
-                <label key={key} className={`fy-ae-pick-row${on ? " on" : ""}`}>
-                  <input type="checkbox" checked={on} onChange={() => toggleAe(e, i)} />
-                  <span>
-                    {e.description || e.definition_no}
-                    {e.grade ? ` — Grade ${e.grade}` : ""}
-                    {e.start_date ? ` (from ${showYmd(dateOnly(e.start_date))})` : ""}
-                  </span>
-                  {near && <span className="fy-ae-pick-near">started within 3 days of an SAE here</span>}
-                </label>
+                <div key={String(serious)} className={serious ? undefined : "fy-ae-pick-low"}>
+                  {!serious && <div className="fy-ae-pick-sub">Grade 1–3 or not graded (not usually an SAE)</div>}
+                  {group.map(({ e, i }) => {
+                    const key = aeKey(e, i);
+                    const on = (formData.events || []).some((x) => x.ae_row_id === key);
+                    const near = !on && (formData.events || []).some((x) => x.onset_date && e.start_date
+                      && daysApart(x.onset_date, dateOnly(e.start_date)) <= 3);
+                    return (
+                      <label key={key} className={`fy-ae-pick-row${on ? " on" : ""}`}>
+                        <input type="checkbox" checked={on} onChange={() => toggleAe(e, i)} />
+                        <span>
+                          {e.description || e.definition_no}
+                          {e.grade ? ` — Grade ${e.grade}` : " — not graded"}
+                          {e.start_date ? ` (from ${showYmd(dateOnly(e.start_date))})` : ""}
+                        </span>
+                        {near && <span className="fy-ae-pick-near">started within 3 days of an SAE here</span>}
+                      </label>
+                    );
+                  })}
+                </div>
               );
             })}
           </div>
@@ -1445,6 +1462,9 @@ export default function FormY_SAE() {
                 </div>
               </div>
               {causalityOff && <small className="fy-hint">{causalityHint}</small>}
+              {ev.linked_ae && lowGradeNote(ev.linked_ae.grade) && (
+                <div className="fy-linked-ae-warn">{lowGradeNote(ev.linked_ae.grade)}</div>
+              )}
               {ev.linked_ae && !now && aeRows.length > 0 && (
                 <div className="fy-linked-ae-warn">This AE is no longer in the AE list as linked (edited or removed). The report keeps the copy saved here.</div>
               )}
@@ -1503,7 +1523,7 @@ export default function FormY_SAE() {
               start={formData.onset_date}
               problem={fyProblem(formData, "date_of_death", lim)
                 || (formData.date_of_death && lim?.died && lim.end && formData.date_of_death.slice(0, 10) !== lim.end
-                  ? `Form H / Helper 5 record the death on ${showYmd(lim.end)}: check which is right` : "")}
+                  ? `Form H / Helper 4 record the death on ${showYmd(lim.end)}: check which is right` : "")}
             />
           </div>
           <div className="form-group" style={{ marginTop: 12 }}>
@@ -1529,13 +1549,21 @@ export default function FormY_SAE() {
                 }}
               >
                 <option value="">Select a recorded AE to copy its term / grade / dates…</option>
-                {aeRows.map((e, i) => (
-                  <option key={i} value={i}>
-                    {(e.description || e.definition_no)}
-                    {e.grade ? ` — Grade ${e.grade}` : ""}
-                    {e.start_date ? ` (${dateOnly(e.start_date)})` : ""}
-                  </option>
-                ))}
+                {[true, false].map((serious) => {
+                  const group = aeRows.map((e, i) => ({ e, i }))
+                    .filter(({ e }) => (aeGradeNum(e.grade) >= 4) === serious);
+                  return group.length ? (
+                    <optgroup key={String(serious)} label={serious ? "Grade 4–5" : "Grade 1–3 or not graded (not usually an SAE)"}>
+                      {group.map(({ e, i }) => (
+                        <option key={i} value={i}>
+                          {(e.description || e.definition_no)}
+                          {e.grade ? ` — Grade ${e.grade}` : " — not graded"}
+                          {e.start_date ? ` (${dateOnly(e.start_date)})` : ""}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ) : null;
+                })}
               </select>
               <small className="fy-hint">
                 Only fills fields that are still blank — your edits are never overwritten.
@@ -1554,6 +1582,7 @@ export default function FormY_SAE() {
               {snap.grade ? ` — Grade ${snap.grade}` : ""}
               {snap.start_date ? ` (from ${snap.start_date})` : ""}.{" "}
               <button type="button" className="fy-link-btn" onClick={() => set("linked_ae", null)}>Unlink</button>
+              {lowGradeNote(snap.grade) && <div className="fy-linked-ae-warn">{lowGradeNote(snap.grade)}</div>}
               {!now && aeRows.length > 0 && (
                 <div className="fy-linked-ae-warn">This AE is no longer in the AE list as linked (edited or removed). The report keeps the copy saved here.</div>
               )}
@@ -1749,7 +1778,7 @@ export default function FormY_SAE() {
               start={formData.onset_date}
               problem={fyProblem(formData, "date_of_death", lim)
                 || (formData.date_of_death && lim?.died && lim.end && formData.date_of_death.slice(0, 10) !== lim.end
-                  ? `Form H / Helper 5 record the death on ${showYmd(lim.end)}: check which is right` : "")}
+                  ? `Form H / Helper 4 record the death on ${showYmd(lim.end)}: check which is right` : "")}
             />
           </div>
         )}
@@ -1947,7 +1976,7 @@ export default function FormY_SAE() {
       )}
 
       <FormNavBar
-        backLabel="AE Form"
+        backLabel="AE List"
         nextLabel="SAE List"
         step={1}
         totalSteps={3}

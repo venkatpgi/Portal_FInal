@@ -1,7 +1,18 @@
 # PORTAL eCRF — logic, calculations and form linkage reference
 
+> **Form names (PI 2026-12-04, Harsh `ba406b2`):** the portal renamed several forms; these docs
+> use the new names. Old → new: Helper 3 FiO₂ Logging → **Form J – Oxygen Related Outcomes**;
+> Helper 4 Infect / GI / Hema → **Helper 3**; Helper 5 Metab / Renal / Eye → **Helper 4**;
+> Form J External Hospital Outcomes → **Form K**; Form K MRI Brain → **Form L**; Form L Blender
+> Data & Summary → **Form M – Blender Data** (frozen); Hospital Course → **Form H12 – Hospital Course** (items
+> H12.1–H12.6; PI 2026-12-04, not "H1", which is Form H's Neurological section); AE → **AE List**; Form Y → **SAE Report**; SAE → **SAE List**;
+> DMS → **Helper 1 – Daily Monitoring Sheet**. Helper 2 and Forms A–I are unchanged. Database
+> tables and web addresses keep their old names (e.g. `/form-k` is the MRI form). File names of
+> these chapters (e.g. `04_forms_F_to_L.md`) are unchanged.
+
+
 This folder documents **how every form's data is derived, checked and passed on**,
-from Form A (screening) to Form L (summary), the daily logs, AE/SAE and the
+from Form A (screening) to Form M (summary), the daily logs, AE/SAE and the
 screening logs. It exists for one purpose: **when a number looks wrong, find
 where it came from and why.**
 
@@ -101,7 +112,7 @@ is used. Day-by-day logs are not offered.
   contact / phone / mobile / address / email / uid / aadhaar / signature /
   image / photo / pincode / landmark / cr, admission numbers, the
   `pii_service` field lists; and, for blinding, Form I `fio2_0..fio2_10`,
-  Form K and Form L. Columns come only from this fixed list (no SQL from the
+  Form L and Form M. Columns come only from this fixed list (no SQL from the
   browser); an unknown column is a 422.
 - Each download is an audit row: action `EXPORT`, table `report`, with the
   columns, filters and row count. Saved reports are kept in the browser only.
@@ -158,7 +169,7 @@ nothing by arm. Definitions follow CONSORT (`routers/dashboard.py`):
 - **At a glance**: per site, screened / excluded / not approached / refused /
   eligible (Box 5) / consented / randomised babies / randomised in error
   (not counted as randomised); Form I status at 36 / 40 /
-  44 wk (`followup_by_baby`, as Boxes 9-11); outcomes from the Form L
+  44 wk (`followup_by_baby`, as Boxes 9-11); outcomes from the Form M
   composite suggestion (`components`): death by 36 / 44 wk, BPD, ROP-Rx, NEC
   ≥ IIA, brain injury, composites 1 and 2 (Yes of known). Reason for loss to
   follow-up: Form I `ltfu36/40/44_reason` (PI 2026-11-06).
@@ -241,10 +252,10 @@ stay ended in the last 7 days. IDs only, never by arm; a nil report is
 produced. Three columns:
 
 - **Enrollment ID.**
-- **Area admitted:** Location on the latest Helper 5 day that has one, with
+- **Area admitted:** Location on the latest Helper 4 day that has one, with
   that day of life; "Not recorded" if none. After the stay ends: "Discharged
   <date>" or "Died <date>" (end of stay as in the site summary: Form H, or
-  Helper 5 survived the day).
+  Helper 4 survived the day).
 - **Morbidities till date:** every AE term from the AE form and the AE
   detectors, worst grade, plus severe Form F scans not yet in Form H. Items
   not on the AE form are marked "auto-detected".
@@ -261,7 +272,7 @@ GA when saved (`gestation_rand_*`), else screening; Form D NBS when it
 differs from that baseline by more than 14 days (`gestation_at_birth.py`) — and the
 allowed **window is the date ± 2 days**. A checkpoint is done when Form I has
 the method of encounter, a death at that checkpoint, or a reason for loss to
-follow-up; a death on or before it (Form H, Helper 5 or Form I) or "Consent
+follow-up; a death on or before it (Form H, Helper 4 or Form I) or "Consent
 withdrawn" ends the list. Randomised babies born since the trial start.
 - **Coming up:** window open, or the date within **14 days** for a baby who
   has gone home (stay ended, alive), **7 days** in the NICU. Shown in the site
@@ -356,20 +367,21 @@ https://claude.ai/artifact/MSSUiC1sRbvQMqN2V6fNmZ ):
 | W2 Grade going up | a term's grade is higher than at the last live send (grades kept in the audit row, table `site_summary`) |
 | W3 Severe brain scan not in Form H | `detect_pending_cranial_usg_findings` (IVH III/IV, cPVL ≥ II) |
 | W4 Proven infection | culture-positive sepsis or meningitis starting in the last 7 days |
-| W5 Suspected NEC | Helper 4 NEC suspected / stage I in the last 7 days and no stage IIA+ anywhere |
+| W5 Suspected NEC | Helper 3 NEC suspected / stage I in the last 7 days and no stage IIA+ anywhere |
 | W6 Grade 2 band | last 3 days: Na 120–129 or 151–160, K 6.5–8.0, AKI stage ≥ 2; last 7 days: glucose 20–40 on ≥ 2 days or any < 20 |
 | W7 Escalating support | invasive ventilation (intubated or SIMV/AC/PSV/HFOV) or inotropes started in the last 3 days (previous day logged without it) |
 | W8 Acute event | Helper 2 pneumothorax, pulmonary haemorrhage, shock, clinical / EEG seizure in the last 7 days |
-| W9 Death without SAE report | died (Form H outcome or Helper 5) and no Form Y report with a diagnosis that records the death (Death ticked or outcome Fatal; PI 2026-10-31) |
+| W9 Death without SAE report | died (Form H outcome or Helper 4) and no Form Y report with a diagnosis that records the death (Death ticked or outcome Fatal; PI 2026-10-31) |
 | W10 SAE deadline | SAE list row: 24-h notification blank after the start day; the "14 days" date blank within 3 days of, or past, start + 14 days |
 | W11 Converted to SAE, no report | AE row answered Converted to SAE = Yes with no Form Y for that term (urgent item) |
+| W12 Grade 4-5 AE marked not an SAE | AE row grade 4 or 5 answered Converted to SAE = No: confirm it meets no seriousness criterion (PI 2026-12-04) |
 | A1 Review AE grade (advisory, PI 2026-11-04) | AE form row with grade 1–2 or no grade and "Converted to SAE" blank: "review and confirm the AE grade" (blank: "grade not recorded"). Own "Advisory" list and tile; not on the watch list, not in the daily email |
 | M1 / M7 / M8 | existing Dashboard tasks: daily logs ≥ 2 days missing, Form C missing, delivered without Form B |
 | M2 Cranial USG | a Form F schedule window (< 28 wk or < 1000 g: Day 1–3, 4–7, 10–14, 28, 36 and 40 wk PMA; else Day 4–7, 10–14, 28, 40 wk PMA) ended 2 days ago with no scan in it (± tolerance), skipping windows after the stay ended |
 | M3 | Helper 2 IVH / cPVL flag and no Form F scan |
 | M4 ROP | no real Form G visit by DOL 30 (national ROP operational guidelines, RBSK / NPCB); auto-suggested visit unfilled. Left the NICU before a screen: only in the first summary after the stay ended (PI 2026-11-25), then the outpatient screen is on the Follow-up list until Form G records one |
 | M5 | Form I 36 / 40 / 44 wk checkpoint window (date ± 2 days, PI 2026-11-17) closed with no encounter method, death or loss-to-follow-up reason recorded |
-| M6 | Form H incomplete 48 h after discharge / death (**not Form I** (PI 2026-11-25: filled at the 36 / 40 / 44 wk checkpoints, M5 and the Follow-up list) and **not Form L**: it is filled after unblinding) |
+| M6 | Form H incomplete 48 h after discharge / death (**not Form I** (PI 2026-11-25: filled at the 36 / 40 / 44 wk checkpoints, M5 and the Follow-up list) and **not Form M**: it is filled after unblinding) |
 | M9 | one item per suggested AE (from data already entered: daily-log values over a grade threshold, transfusions, Form D / H diagnoses) whose term is not a row in the Adverse Events table, with its evidence; cleared by adding the row or by the Site PI / a Site Scientist / the Project Scientist / the Global PI marking it "Not an AE" with a reason (`ae_dismissals`, `POST /adverse-events/suggestions/{id}/dismiss`, undo possible; a dismissed term is also left out of the AE scan, W1 and the reports) |
 | M10 | red data queries (count per site) |
 
@@ -406,8 +418,8 @@ unlocks, data queries and emails were audited.
 | **NICU working day** | The current NICU day, where **before 08:00 counts as the previous day** (`frontend utils/datetime.nicuDayNumberFromDay1`, `backend form_completion.nicu_day_today`). Clinical time is **IST** (`backend clinical_time.py`); the server clock is UTC. |
 | **PMA checkpoint** | Date the baby reaches 36+0 / 40+0 / 44+0 weeks PMA = DOB + (weeks×7 − GA-at-birth days) (`main._pma_target_date`). **GA-at-birth** = randomization GA on Form B when present, else screening GA; use Form D NBS only when \|NBS − baseline\| > 14 days (`gestation_at_birth.py`, web `utils/gestation.js`, mobile `form_f_logic.dart`). |
 | **DMS** | Daily Monitoring Sheet (`minimal_monitoring_day_logs`), the bedside scratchpad — was "Helper 1". |
-| **Helper 2 / 3 / 4 / 5** | Resp-CV-Neuro daily log / FiO₂ AUC / Infect-GI-Hema daily log / Metab-Renal-Vasc-Eye daily log. **Some backend names still use older numbering** — e.g. `mml_helper5_autofill.py` is Helper 5 today; always check the route, not the name. |
-| **Suggestion** | A value the system proposes from other forms. Either fills a blank field (Form H / Form I prefill) or waits for an **Apply** click (BPD, NEC stage, Form L composites, Form G item 18). Never overwrites a saved answer except via an explicit "Force refill". |
+| **Helper 2 / 3 / 4 / 5** | Resp-CV-Neuro daily log / FiO₂ AUC / Infect-GI-Hema daily log / Metab-Renal-Vasc-Eye daily log. **Some backend names still use older numbering** — e.g. `mml_helper5_autofill.py` is Helper 4 today; always check the route, not the name. |
+| **Suggestion** | A value the system proposes from other forms. Either fills a blank field (Form H / Form I prefill) or waits for an **Apply** click (BPD, NEC stage, Form M composites, Form G item 18). Never overwrites a saved answer except via an explicit "Force refill". |
 
 ## How to use this when data looks wrong
 
@@ -424,7 +436,7 @@ Left panel / top menu **Follow-up list** (`/follow-up`, `FollowupList.jsx`,
 `GET /followup-list/timeline`, `backend/followup_timeline.py`), for all site
 staff (own site) and the central team; the baby's name only with PII rights.
 **One card per randomised baby**, most urgent first: GA, date of birth, now
-(DOL and PMA, or died), where (Helper 5 location / discharged), next due item,
+(DOL and PMA, or died), where (Helper 4 location / discharged), next due item,
 then its time points worked out from DOB, GA and PMA, in date order, with what
 to document, the date / window and the status:
 
@@ -436,7 +448,7 @@ to document, the date / window and the status:
 | DOL 30 | by DOL 30 | Form G first ROP screen |
 | 36 wk PMA | ± 2 days | Form I visit: death, BPD, NEC, IVH / cPVL, ROP |
 | Discharge | when it happens | Form H; Form I overall; final cranial USG if before the 40 wk window; follow-up booked; Form B designated gender if sex at birth is DSD (also on the death row; PI 2026-11-26) |
-| 40 wk PMA (TEA) | ± 2 days | Form I visit; Form K MRI (subset); final cranial USG (40 ± 1 wk) if still admitted |
+| 40 wk PMA (TEA) | ± 2 days | Form I visit; Form L MRI (subset); final cranial USG (40 ± 1 wk) if still admitted |
 | 44 wk PMA | ± 2 days | Form I visit incl. death after discharge |
 
 Status: Done, Booked (Form H calendar), due in N days, due now, Overdue / Scan
@@ -457,8 +469,8 @@ calendar. The old row-per-assessment API (`GET /followup-list`,
 
 ## Census location (PI 2026-11-25)
 
-Site summary census and tiles say **Admitted** with the latest Helper 5 Location
-(e.g. "Admitted: Nursery (Helper 5, DOL 39)"), the same source as the twice-daily
+Site summary census and tiles say **Admitted** with the latest Helper 4 Location
+(e.g. "Admitted: Nursery (Helper 4, DOL 39)"), the same source as the twice-daily
 report, instead of "In NICU" for every admitted baby.
 
 ## Form Y withdrawn: entered in error (PI 2026-11-25)
@@ -516,7 +528,7 @@ per randomised baby born since the trial start.
   (visit, death 40–44, NEC, IVH, cPVL, ROP, treated) → overall (support days,
   sepsis, death in hospital / after discharge) and composites 1 and 2. A
   "Key outcomes (summary)" view keeps death, BPD, NEC, brain injury, ROP
-  treated, MRI and the composites (Form L composite rules). The "Outcomes"
+  treated, MRI and the composites (Form M composite rules). The "Outcomes"
   drop-down shows one section or all.
 - **Values:** Form I's saved answer; where blank, the same fill-in Form I uses
   (`main._form_i_suggestions`: Form B for I.1, post-resus / resp / infection /

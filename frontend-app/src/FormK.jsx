@@ -402,7 +402,7 @@ export default function FormK() {
       setFormData(saved);
       syncTick(saved);
       setIsSaved(true);
-      setSaveMessage("✅ Form K saved");
+      setSaveMessage("✅ Form L saved");
       setTimeout(() => setSaveMessage(""), 3000);
       return true;
     } catch (err) {
@@ -427,7 +427,7 @@ export default function FormK() {
     >
       <div className="form-header-action-row">
         <div className="form-header-title-area">
-          <div className="form-breadcrumb"><Home size={12} /> FORM K</div>
+          <div className="form-breadcrumb"><Home size={12} /> FORM L</div>
           <h2 className="form-main-title">MRI Brain Assessment</h2>
           <p className="form-main-subtitle">MRI Brain at 40 ± 2 weeks PMA (25% Subset)</p>
         </div>
@@ -670,8 +670,8 @@ export default function FormK() {
           const ok = await saveForm();
           if (ok) navigate(`/form-l/${formData.enrollment_id}`, { state: { enrollmentId: formData.enrollment_id } });
         }}
-        backLabel="Form J"
-        nextLabel="Form L"
+        backLabel="Form K"
+        nextLabel="Form M"
         step={11}
         totalSteps={12}
         isSaved={isSaved}

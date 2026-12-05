@@ -1,3 +1,4 @@
+import PortalDateInput from "./components/PortalDateInput";
 // Report builder (PI 2026-10-24): pick columns from any form, filter, preview,
 // download CSV. The server (backend/routers/reports.py) decides which columns
 // exist -- never names, CR / UID numbers, phone, address or signatures, and
@@ -243,11 +244,11 @@ export default function ReportBuilder() {
             <div className="rb-dates">
               <label className="rb-field">
                 <span>Screened from</span>
-                <input type="date" value={filters.screened_from} onChange={e => setFilter("screened_from", e.target.value)} />
+                <PortalDateInput value={filters.screened_from} onChange={e => setFilter("screened_from", e.target.value)} />
               </label>
               <label className="rb-field">
                 <span>to</span>
-                <input type="date" value={filters.screened_to} onChange={e => setFilter("screened_to", e.target.value)} />
+                <PortalDateInput value={filters.screened_to} onChange={e => setFilter("screened_to", e.target.value)} />
               </label>
             </div>
             <label className="rb-check">

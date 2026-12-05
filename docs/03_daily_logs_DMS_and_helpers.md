@@ -13,9 +13,9 @@ helpers (and, separately, Form H — chapter 04).
 | DMS sheet date | new readings: the **current sheet** (today's from 08:00, yesterday's before 08:00; always open, PI 2026-11-03) **and the 5 sheets before it** (PI 2026-12-01, `dms_sheets.OPEN_PAST_SHEETS`), each unless that day's Helper 2 / 4 / 5 is locked or it is before the first sheet / after the end of stay. Older sheets, from the first sheet to the end of stay, open for **corrections only** (edit or remove a saved reading; a save that adds one is refused, 422) until any of that day's Helper 2 / 4 / 5 days is locked (then view only, 403; an active Override & Unlock reopens it) (PI 2026-11-03) | `main._mml_sheet_date`, `dms_sheets.py` (`GET /minimal-monitoring/{id}/sheet-dates`: open / correction / closed + reason) |
 | Day of life | from Form B date **and time** of birth: birth to < 24 h = Day 1 of life. Display only: the DMS shows it under the sheet date with a divider row in the hourly tables where it changes; Helpers 2–5 show DOL and **PMA** (effective GA at birth + DOL, Form F formula) under the active Helper day via `DayOfLifeNote` (PI 2026-11-03) | `utils/dayOfLife.js`, `utils/pma.js`, `components/helper/DayOfLifeNote.jsx` |
 | Helper "today" | the working day; future days are not editable; past days stay editable until someone presses Lock (any site staff, day 100% filled) | helper pages (`useNicuWorkingDay`) |
-| End-of-stay lock | DMS and Helpers 2, 4, 5 take **nothing after the end of stay**: the earliest of the Form H discharge date and the first Helper 5 "did not survive" day (PI 2026-10-31). That day itself stays open. Enforced on the server (422), so an old tablet app cannot get round it; helper pages and the DMS go read-only. `GET /birth-resuscitation/{id}` returns the end as `discharge_date`, plus `died`. Form H outcome Died with no date locks nothing | `stay_end.py`, `get_birth_resuscitation`, helper `setDischargeDay`, DMS `stayClosed` |
+| End-of-stay lock | DMS and Helpers 2, 4, 5 take **nothing after the end of stay**: the earliest of the Form H discharge date and the first Helper 4 "did not survive" day (PI 2026-10-31). That day itself stays open. Enforced on the server (422), so an old tablet app cannot get round it; helper pages and the DMS go read-only. `GET /birth-resuscitation/{id}` returns the end as `discharge_date`, plus `died`. Form H outcome Died with no date locks nothing | `stay_end.py`, `get_birth_resuscitation`, helper `setDischargeDay`, DMS `stayClosed` |
 
-**Recording the end of stay (PI 2026-10-31).** "Survived the day" comes late in the day's work, so the DMS has **Record death or discharge** at the top (`POST /enrollment/{id}/end-of-stay`, any site staff): outcome, date, and time for a death. It saves to Form H at once, creating the record if needed, and the logs close. A wrong entry is corrected on Form H. On the day of death the DMS refuses new readings timed after the time of death, and Helper 5 shows "Survived the day" as No until saved. Helper days stay open on the day of death. Entries that got in first raise the data query `LOG_AFTER_STAY_END`; saving "did not survive" warns about later days. A Helper day with nothing entered is refused (422), so no blank row is created.
+**Recording the end of stay (PI 2026-10-31).** "Survived the day" comes late in the day's work, so the DMS has **Record death or discharge** at the top (`POST /enrollment/{id}/end-of-stay`, any site staff): outcome, date, and time for a death. It saves to Form H at once, creating the record if needed, and the logs close. A wrong entry is corrected on Form H. On the day of death the DMS refuses new readings timed after the time of death, and Helper 4 shows "Survived the day" as No until saved. Helper days stay open on the day of death. Entries that got in first raise the data query `LOG_AFTER_STAY_END`; saving "did not survive" warns about later days. A Helper day with nothing entered is refused (422), so no blank row is created.
 
 > **Two different "Day 1" anchors exist.** The DMS read-time overlays use the
 > **date of birth** (Form B). The DMS transfusion write-through (§3) and Form I's
@@ -27,24 +27,24 @@ helpers (and, separately, Form H — chapter 04).
 | Block | Content | Feeds |
 |---|---|---|
 | 5.1.A Blood pressure | SBP, DBP, MAP (hourly flowsheet; stored `cv_a`) | Form H lowest SBP/DBP/MAP |
-| 5.1.B Temperature | skin/axillary temp (same cadence / ranges / before-birth as 5.1.A; still `cv_a.axillary_temp`) | Helper 5 temperature (#15) |
+| 5.1.B Temperature | skin/axillary temp (same cadence / ranges / before-birth as 5.1.A; still `cv_a.axillary_temp`) | Helper 4 temperature (#15) |
 | 5.1.C Fluid bolus | volume (`cv_b`) | Helper 2 fluid bolus given; Form H fluid bolus count |
 | 5.1.D Vasoactive drugs | agent, dose (`cv_c`) | Helper 2 vasoactive support + drug names (Epinephrine→Adrenaline, Norepinephrine→Noradrenaline, `VASOACTIVE_DRUG_NAME_ALIASES`) |
-| 5.1.E PDA medical Rx | agent, dose (`cv_d`) | Helper 2 PDA medical Rx |
+| 5.1.E PDA medical Rx | agent, dose (`cv_d`) | Helper 2 PDA medical Rx; Form H HS-PDA Yes, medical Rx, agents, courses, cumulative dose |
 | 5.2.A Respiratory support | time range, modes, max MAP/CPAP, max FiO₂ | Helper 2 #1–5 |
-| 5.2.A Hourly max FiO₂ | 1-hour flowsheet (`resp_a_hourly`: slot + max FiO₂) | **Helper 3 FiO₂ AUC** write-through on DMS save + manual prefill (prefers hourly over time-range 5.2.A) |
-| 5.2.B Blood gas | pH, PaO₂, PaCO₂ | Helper 2 #8–10 (day's range); **pH → Helper 5 #6** (ph_readings + metabolic acidosis) |
+| 5.2.A Hourly max FiO₂ | 1-hour flowsheet (`resp_a_hourly`: slot + max FiO₂) | **Form J FiO₂ AUC** write-through on DMS save + manual prefill (prefers hourly over time-range 5.2.A) |
+| 5.2.B Blood gas | pH, PaO₂, PaCO₂ | Helper 2 #8–10 (day's range); **pH → Helper 4 #6** (ph_readings + metabolic acidosis) |
 | 5.2.C Apnea / desaturation | episode counts | Helper 2 #13–15 (day totals) |
 | 5.2.D Postnatal steroids | agent, dose | Helper 2 postnatal steroids |
-| 5.3.A Glucose | spot glucose (flowsheet) | Helper 5 #1/#4 lowest/highest; Form H hypo/hyperglycaemia |
+| 5.3.A Glucose | spot glucose (flowsheet) | Helper 4 #1/#4 lowest/highest; Form H hypo/hyperglycaemia |
 | 5.3.B ALP, total Ca, P | lab values | Form H osteopenia labs (ALP peak, lowest Ca/P) |
-| 5.4.A Feed volume | EF/NPO, milk type, volume (hourly flowsheet) | Helper 4 NPO, enteral feeds, feed type, cumulative volume, ml/kg/day |
+| 5.4.A Feed volume | EF/NPO, milk type, volume (hourly flowsheet) | Helper 3 NPO, enteral feeds, feed type, cumulative volume, ml/kg/day |
 | 5.4.B Direct bilirubin | value | Form H |
 | 5.5 Neurological | ventriculomegaly, Doppler | Form H |
-| 5.6.A Transfusion | products, count, PRBC volume | Helper 4 PRBC / platelet / FFP-cryo (#28–30) |
-| 5.7.A Weight | grams, 12- or 24-hourly | Helper 4 ml/kg/day; **day-on-day weight-change warning** (§5) |
+| 5.6.A Transfusion | products, count, PRBC volume | Helper 3 PRBC / platelet / FFP-cryo (#28–30) |
+| 5.7.A Weight | grams, 12- or 24-hourly | Helper 3 ml/kg/day; **day-on-day weight-change warning** (§5) |
 
-(5.3.C electrolyte block was retired 19-09-2026 — Helper 5's own Na/K/Ca
+(5.3.C electrolyte block was retired 19-09-2026 — Helper 4's own Na/K/Ca
 readings feed Form H.)
 
 **Not required today** (PI 2026-10-20): every block with no reading that day
@@ -59,7 +59,7 @@ a time but no `slot_time`; the web files it under the slot its time falls in
 (`buildFlowsheetRows`), so it no longer shows as an extra row with its slot
 still flagged missing.
 
-**Helper 5 reading times** (pH / Na / K / iCa readings JSON): the tablet's
+**Helper 4 reading times** (pH / Na / K / iCa readings JSON): the tablet's
 time was free text until 2026-10-21 (now a 24 h picker); the web normalises
 "7:30", "7.30", "7:30 pm" to HH:MM on load (`normalizeReadingTime`), since a
 time input shows anything else as blank.
@@ -99,7 +99,7 @@ database row may show blank while the page shows a value.
     support / modes / intubation / supplemental O₂ mirror **off**. When 5.2.B
     or 5.2.C have no data, blood gas and episode totals mirror **cleared**
     (unless Not Recorded / Not Done).
-- **Helper 5** (`main._overlay_helper5_from_mml`, module `mml_helper5_autofill.py`):
+- **Helper 4** (`main._overlay_helper5_from_mml`, module `mml_helper5_autofill.py`):
   - lowest glucose = min of readings **< 45 mg/dL**; highest = max of
     readings **> 125 mg/dL**; axillary temperature = min of readings
     < 36.5 °C, else max of readings > 37.5 °C.
@@ -111,9 +111,9 @@ database row may show blank while the page shows a value.
   sheet (readings logged before the 08:00 rollover).
 
 ### (b) Page-side autofill — the page fills its own fields, then saves
-- **Helper 4** (`InfectGIHemaLog.jsx`):
+- **Helper 3** (`InfectGIHemaLog.jsx`):
   - `applyFeedVolumeFromMml`: cumulative volume = sum of EF-row volumes;
-    any EF volume sets **NPO = No** and **Enteral feeds = Yes** (fill-if-blank).
+    feeds with no NPO hour set **NPO = No** and **Enteral feeds = Yes**; NPO hours and no feed set **NPO = Yes**; a sheet with both is left blank (fill-if-blank).
   - `applyFeedTypeFromMml`: feed types = distinct EF milk types (FM/EBM/PDHM).
   - `applyFeedVolumeCalcFromWeight`: **feed volume (ml/kg/day) =
     cumulative volume ÷ weight**, where weight = the latest DMS weight on or
@@ -122,26 +122,26 @@ database row may show blank while the page shows a value.
   - `applyTransfusionFlagsFromMml`: 5.6.A products → #28–30 Yes. A nurse's
     own Yes/No stays; the DMS only clears a Yes it set **in this page session**
     (the marker isn't saved — see PR #49 comment).
-- **Helper 5** `applyGlucoseAutofill` mirrors the server overlay on the page.
-- **FiO₂ AUC**: DMS hourly `resp_a_hourly` (else 5.2.A time ranges) → Helper 3
+- **Helper 4** `applyGlucoseAutofill` mirrors the server overlay on the page.
+- **FiO₂ AUC**: DMS hourly `resp_a_hourly` (else 5.2.A time ranges) → Form J
   (FiO₂, hours) at the 12 h boundary (`mmlRespASync.buildFio2AucRowsFromMmlPayload`).
   Fill-if-blank only. Window **start times** (each Helper day): Form B **TOB** and
   TOB+12 h when still blank; `00:00` / `12:00` only if TOB missing (`fio2StartTimes.js`).
   If the nurse typed one window's start, a blank other window starts 12 h from it
   (windows never overlap), on the web and in the DMS sync (`mml_fio2_auc_sync.py`).
-  Auto on Helper 3 load, after DMS save (`portal-mml-saved` / write-through), and
+  Auto on Form J load, after DMS save (`portal-mml-saved` / write-through), and
   via **Prefill from DMS**. No assumed room air for empty hours.
 
 ### (c) Write-through on DMS save — actually saved into the helper
 - `main._sync_helper3_transfusions_from_minimal_monitoring`: after a DMS save,
-  sets Helper 4 transfusion fields to **True** for products in 5.6.A (never
+  sets Helper 3 transfusion fields to **True** for products in 5.6.A (never
   False; skips locked days unless an override is active). Uses **Form E Day 1
   Date** to find the helper day (none if Day 1 Date is blank).
 - `mml_fio2_auc_sync.sync_fio2_auc_from_minimal_monitoring`: after a DMS save,
-  merges hourly `resp_a_hourly` (or else 5.2.A time ranges) into Helper 3
+  merges hourly `resp_a_hourly` (or else 5.2.A time ranges) into Form J
   `fio2_logs` for the NICU day keyed off **Form B date of birth** (day 1 =
   DOB calendar day). Fill-if-blank; refreshes windows that are blank or only
-  tagged `source: "dms"`; never overwrites nurse-entered Helper 3 values.
+  tagged `source: "dms"`; never overwrites nurse-entered Form J values.
 
 ## 4. Completion % (the day badges and ticks)
 
@@ -167,7 +167,7 @@ Helpers 2 and 5 are scored **after** the DMS overlay (§3a), so a day can reach
   (`MinimalMonitoringLog.jsx weightChangeWarning`).
 
 
-**Urine output, Helper 5 item 13 (PI 2026-11-11).** Nurses type the **ml** passed in each window (8am–2pm 6 h, 2pm–8pm 6 h, 8pm–8am 12 h). The screen shows each window as ml/kg/hr using the latest DMS weight on or before that day, or the birth weight while the DMS weight is still below it. The total is ml/kg/hr over the windows that have a value, and the server works it out again on every save (`value_ranges.check_urine_save`). Until 11 Nov the screen labelled the windows ml/kg/hr and the total was their sum; the stored values were millilitres all along (median 2.5 ml/kg/hr when read as ml).
+**Urine output, Helper 4 item 13 (PI 2026-11-11).** Nurses type the **ml** passed in each window (8am–2pm 6 h, 2pm–8pm 6 h, 8pm–8am 12 h). The screen shows each window as ml/kg/hr using the latest DMS weight on or before that day, or the birth weight while the DMS weight is still below it. The total is ml/kg/hr over the windows that have a value, and the server works it out again on every save (`value_ranges.check_urine_save`). Until 11 Nov the screen labelled the windows ml/kg/hr and the total was their sum; the stored values were millilitres all along (median 2.5 ml/kg/hr when read as ml).
 - Above **15 ml/kg/hr**: refused on save (422) when that window's value is being typed or changed. A value saved earlier never blocks saving the rest of the day.
 - Above **6** or below **0.5 ml/kg/hr**: saved, with a warning under the box; data query `URINE_OUT_OF_RANGE` (one per window; facts carry the ml, so a later weight does not reopen a confirmed value).
 - A window left blank without "Not Recorded / Not Done": data query `URINE_WINDOW_MISSING` (one per baby, listing the days), raised 24 h after the day's last window ends.
@@ -188,7 +188,7 @@ Helpers 2 and 5 are scored **after** the DMS overlay (§3a), so a day can reach
 
 ## Location / area of the baby (PI 2026-11-04)
 
-Helper 5 "4.6 Location", Form E "Area of admission" and Form D "Transferred
+Helper 4 "4.6 Location", Form E "Area of admission" and Form D "Transferred
 out on 1st day: Location" use one list (`utils/helperLocation.js`): **DR,
 NICU, HDU, Nursery, Transitional nursery, KMC nursery**. Form D has no DR.
 Every site stores the same generic area so sites compare like with like. A
@@ -204,7 +204,7 @@ other saved value (e.g. "Other") stays as an extra button.
 A saved Helper 2 / 4 / 5 day that is not locked opens in view mode with
 "Edit Day N"; a locked day with a live Override & Unlock opens in edit mode.
 DMS values that fill in on their own (Helper 2 fluid bolus and blood gases;
-Helper 4 NPO / feeds / feed type / volumes / transfusions; Helper 5 glucose)
+Helper 3 NPO / feeds / feed type / volumes / transfusions; Helper 4 glucose)
 are saved quietly when they change on such a day, so the stored day matches
 the screen. Locked days are never changed. A day without DMS feed readings
 is not filled (a blank DMS volume is no reading, not 0 ml).

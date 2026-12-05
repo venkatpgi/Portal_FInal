@@ -8,6 +8,7 @@ import {
   ArrowLeft, ArrowRight, Save,
 } from "lucide-react";
 import SaveSuccessModal from "./components/SaveSuccessModal";
+import PortalDateInput from "./components/PortalDateInput";
 
 import { useFormProgress } from "./context/FormProgressContext";
 import { toDateOnlyValue } from "./utils/datetime";
@@ -175,7 +176,7 @@ function EyePanel({
           <div className="rop-treatment-row2">
             <div className="rop-field">
               <label className="rop-label">{offset + 6}. Treatment Date</label>
-              <input type="date" className="rop-input" value={formData[dateField] || ""}
+              <PortalDateInput className="rop-input" value={formData[dateField] || ""}
                 onChange={(e) => onField(dateField, e.target.value)}
                 max={toDateOnlyValue(new Date())} />
             </div>
@@ -740,8 +741,7 @@ export default function FormG() {
                     >
                       <td className="rop-table-num">{s.screening_no}</td>
                       <td>
-                        <input
-                          type="date"
+                        <PortalDateInput
                           className="rop-in-date"
                           value={s.date}
                           onChange={(e) => handleScreeningChange(i, "date", e.target.value)}
@@ -937,7 +937,7 @@ export default function FormG() {
                 <div className="rop-row2">
                   <div className="rop-field">
                     <label className="rop-label">19. Final Screening Date</label>
-                    <input type="date" className="rop-input" name="final_screening_date"
+                    <PortalDateInput className="rop-input" name="final_screening_date"
                       value={formData.final_screening_date} onChange={handleChange}
                       max={toDateOnlyValue(new Date())} />
                   </div>
@@ -1018,7 +1018,7 @@ export default function FormG() {
               </div>
               <div className="rop-field">
                 <label className="rop-label">Date</label>
-                <input type="date" className="rop-input" name="completion_date" value={formData.completion_date || ""} onChange={handleChange}
+                <PortalDateInput className="rop-input" name="completion_date" value={formData.completion_date || ""} onChange={handleChange}
                   min={formData.dob || undefined} max={toDateOnlyValue(new Date())} />
               </div>
             </div>

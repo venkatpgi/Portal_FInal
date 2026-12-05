@@ -17,6 +17,7 @@ import SaveSuccessModal from "./components/SaveSuccessModal";
 import { useRegisterActiveFormSession } from "./context/ActiveFormSessionContext";
 import { resolveEffectiveGestation } from "./utils/gestation";
 import { realCalendarDateYmd, formatDateToDDMMYYYY } from "./utils/datetime";
+import PortalDateInput from "./components/PortalDateInput";
 
 /* ══════════════════════════════════════════════════════
    CONSTANTS
@@ -176,8 +177,7 @@ function ScanFormModal({ scan, scanNumber, dob, gaWeeks, gaDays, scheduleKey, on
           <div className="cu-modal-row2">
             <div className="cu-field">
               <label className="cu-label">Scan Date <span className="cu-req">*</span></label>
-              <input
-                type="date"
+              <PortalDateInput
                 className={`cu-input${dateError ? " cu-input--error" : ""}`}
                 value={form.scanDate}
                 onChange={e => { set("scanDate", e.target.value); setDateError(""); }}
@@ -878,7 +878,7 @@ export default function FormF() {
                 {complications.phvd === true && (
                   <div className="cu-complication-nested">
                     <label className="cu-label">5 (a) Date</label>
-                    <input type="date" className="cu-input cu-input--sm"
+                    <PortalDateInput className="cu-input cu-input--sm"
                       value={complications.phvdDate}
                       onChange={e => setComp("phvdDate", e.target.value)}
                       disabled={!isFieldEditable} />
@@ -897,7 +897,7 @@ export default function FormF() {
                 {complications.vpShunt === true && (
                   <div className="cu-complication-nested">
                     <label className="cu-label">6 (a) Date</label>
-                    <input type="date" className="cu-input cu-input--sm"
+                    <PortalDateInput className="cu-input cu-input--sm"
                       value={complications.vpShuntDate}
                       onChange={e => setComp("vpShuntDate", e.target.value)}
                       disabled={!isFieldEditable} />
@@ -982,7 +982,7 @@ export default function FormF() {
               </div>
               <div className="cu-field">
                 <label className="cu-label">Date</label>
-                <input type="date" className="cu-input" value={completion.completionDate}
+                <PortalDateInput className="cu-input" value={completion.completionDate}
                   onChange={e => setCompletionField("completionDate", e.target.value)}
                   min={patientInfo.dob || undefined}
                   max={realCalendarDateYmd()}

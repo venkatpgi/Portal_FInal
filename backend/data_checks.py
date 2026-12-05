@@ -338,7 +338,7 @@ def check_urine_out_of_range(ctx):
             word = {"impossible": "impossible", "high": "high", "low": "low"}[f["level"]]
             out.append(finding(
                 r["site_name"], "helper5_day", f"{r['enrollment_id']}/D{r['nicu_day']}/{f['label']}",
-                f"Urine output {word}: Helper 5 day {r['nicu_day']} {f['label']}",
+                f"Urine output {word}: Helper 4 day {r['nicu_day']} {f['label']}",
                 f"{r['enrollment_id']} day {r['nicu_day']}, {f['label']}: {vr.fmt(f['ml'])} ml = "
                 f"{vr.fmt(f['rate'])} ml/kg/hr (weight {vr.fmt(kg)} kg). Expected {vr.fmt(vr.URINE_LOW_BELOW)}"
                 f"-{vr.fmt(vr.URINE_HIGH_ABOVE)} ml/kg/hr. Check the bedside chart: correct the ml, or confirm "
@@ -367,7 +367,7 @@ def check_urine_window_missing(ctx):
         days.sort()
         text_days = "; ".join(f"day {d} ({'all' if len(g) == 3 else ', '.join(g)})" for d, g, _o, _s in days)
         out.append(finding(
-            days[0][3], "enrollment", eid, "Urine output windows blank (Helper 5)",
+            days[0][3], "enrollment", eid, "Urine output windows blank (Helper 4)",
             f"{eid}: urine output not entered for {text_days}. Enter the ml from the bedside chart, or tick "
             "\"Not Recorded / Not Done\".",
             {"missing": [[d, g] for d, g, _o, _s in days]}, days[0][2]))
@@ -500,7 +500,7 @@ def check_form_h_outcome_no_date(ctx):
         if r["last_dms"]:
             seen.append(f"DMS to {str(r['last_dms'])[:10]}")
         if r["last_h5"]:
-            seen.append(f"Helper 5 to day {r['last_h5']}")
+            seen.append(f"Helper 4 to day {r['last_h5']}")
         still = f" Daily logs continue ({', '.join(seen)})." if seen else ""
         out.append(finding(ctx["site_of_eid"].get(r["enrollment_id"]), "enrollment", r["enrollment_id"],
                            "Form H outcome without a date",
@@ -550,6 +550,13 @@ def check_followup_booked_missed(ctx):
     return out
 
 
+def check_form_h_source_mismatch(ctx):
+    """A Form H answer the nurse saved still differs from the helper or Form F / G.
+    One query per field. Gone once the two answers match."""
+    from form_h_source_mismatch import findings
+    return findings(ctx["db"], ctx["now"], ctx["site_of_eid"])
+
+
 def check_followup_booking_outside(ctx):
     """A booked date no longer fits (discharge date, birth date or GA corrected)."""
     out = []
@@ -587,6 +594,8 @@ CHECKS = [
     Check("DISCHARGE_WEIGHT_LOW", "Plausible values", "Form H discharge weight below birth weight after 21 days", check_discharge_weight),
     Check("DMS_BP_ORDER", "Plausible values", "DMS diastolic not below systolic, or mean outside them", check_dms_bp_order),
     Check("DMS_WEIGHT_JUMP", "Plausible values", "DMS weight change over 10% from the previous weight", check_dms_weight_jump),
+    Check("FORM_H_SOURCE_MISMATCH", "Form H",
+          "Saved Form H answer differs from the helper or Form F / Form G", check_form_h_source_mismatch),
     Check("FORM_H_OUTCOME_NO_DATE", "Clinical consistency", "Form H outcome entered without a discharge date",
           check_form_h_outcome_no_date),
     Check("FOLLOWUP_NOT_BOOKED", "Follow-up", "Baby left alive with a Form I checkpoint not booked",
@@ -629,8 +638,8 @@ def _entries_after_stay(db) -> list:
         if not end or end["day"] is None:
             continue
         items = []
-        for label, table in (("Helper 2", "resp_cv_neuro_day_logs"), ("Helper 4", "infect_gi_hema_day_logs"),
-                             ("Helper 5", "metab_renal_vasc_eye_day_logs")):
+        for label, table in (("Helper 2", "resp_cv_neuro_day_logs"), ("Helper 3", "infect_gi_hema_day_logs"),
+                             ("Helper 4", "metab_renal_vasc_eye_day_logs")):
             days = [r[0] for r in db.execute(text(f"SELECT nicu_day FROM {table} WHERE enrollment_id = :e "
                                                   "AND nicu_day > :d ORDER BY nicu_day"),
                                              {"e": eid, "d": end["day"]})]
@@ -760,6 +769,7 @@ def _context(db, now: datetime, today: date) -> dict:
             FROM nicu_admission n JOIN birth_resuscitation b ON b.enrollment_id = n.enrollment_id
             WHERE n.day1_date IS NOT NULL AND b.date_of_birth IS NOT NULL
         """)).all() if r[1] != _first_sheet(r[2], r[3])],
+        "db": db,
     }
 
 

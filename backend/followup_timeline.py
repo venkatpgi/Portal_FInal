@@ -218,13 +218,13 @@ def timeline(baby: dict, today: date, *, scan_dates: list, rop, mri, booked: dic
         if wk == 40:
             # MRI at term (Form K, subset) and the final cranial USG if still admitted
             if after_death(due):
-                items.append(na("Form K", "MRI at TEA (subset)", fk))
+                items.append(na("Form L", "MRI at TEA (subset)", fk))
             elif mri is None:
-                items.append(item("Form K", "MRI at TEA (subset): select or not", *timed(False, due, due + timedelta(days=14), today, missing_text="Form K not filled"), fk, due))
+                items.append(item("Form L", "MRI at TEA (subset): select or not", *timed(False, due, due + timedelta(days=14), today, missing_text="Form L not filled"), fk, due))
             elif mri.selected_for_mri is False:
-                items.append(item("Form K", "MRI at TEA", "na", "not in the MRI subset", fk))
+                items.append(item("Form L", "MRI at TEA", "na", "not in the MRI subset", fk))
             else:
-                items.append(item("Form K", "MRI at TEA", *timed(bool(mri.overall_mri), due, due + timedelta(days=14), today, missing_text="Result not entered"), fk, due))
+                items.append(item("Form L", "MRI at TEA", *timed(bool(mri.overall_mri), due, due + timedelta(days=14), today, missing_text="Result not entered"), fk, due))
             tea_first = 40 * 7 - ga + 1 - 7 if ga is not None else None
             if ga is not None and not (end and end < _dol_date(dob, tea_first)) and not after_death(due):
                 a, b = _dol_date(dob, tea_first), _dol_date(dob, tea_first + 14)

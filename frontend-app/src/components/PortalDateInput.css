@@ -1,0 +1,24 @@
+.portal-date,
+.portal-date .react-datepicker-wrapper,
+.portal-date .react-datepicker__input-container {
+  display: block;
+  width: 100%;
+}
+
+.portal-date .react-datepicker__input-container input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.react-datepicker-popper {
+  z-index: 40;
+}
+
+.portal-date--clip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  overflow: visible;
+}

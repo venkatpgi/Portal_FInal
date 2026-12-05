@@ -812,6 +812,10 @@ class NeonatalMorbidities(Base):
     age_full_feeds_summary = Column(Integer)
     bifidobacterium = Column(String)
     ebm_days = Column(Integer)
+    bm_days = Column(Integer)
+    # Form H "Answers differ" cards: answers kept on purpose, JSON
+    # {field: {"form_h": shown value, "source": shown value}} (PI 2026-12-03).
+    source_kept = Column(Text)
     fi_abdominal_distension = Column(Boolean)
     fi_altered_aspirates = Column(Boolean)
     fi_prefeed_aspirates = Column(Boolean)
@@ -834,6 +838,7 @@ class NeonatalMorbidities(Base):
     pn_cholestasis = Column(Boolean)
     pn_days_summary = Column(Integer)
     pn_electrolyte = Column(Boolean)
+    pn_pnald = Column(Boolean)  # 87: PNALD, replaces Cholestasis (PI 2026-12-04)
     pn_hypercapnia = Column(Boolean)
     pn_other = Column(Boolean)
     pn_other_text = Column(String)
@@ -903,6 +908,15 @@ class NeonatalMorbidities(Base):
     # New (item 130): cumulative dose (mg/kg) for the medical Rx agent —
     # no field for this existed.
     pda_cumulative_dose = Column(Float)
+    # Per-drug courses / cumulative dose (mg/kg) — items 129–130 split by
+    # agent. The combined pda_courses / pda_cumulative_dose above are kept
+    # only so older records still load.
+    pda_indo_courses = Column(Integer)
+    pda_indo_cumulative_dose = Column(Float)
+    pda_ibu_courses = Column(Integer)
+    pda_ibu_cumulative_dose = Column(Float)
+    pda_pcm_courses = Column(Integer)
+    pda_pcm_cumulative_dose = Column(Float)
     pda_echo = Column(Boolean)
     pda_hyperactive_precordium = Column(Boolean)
     pda_ibu = Column(Boolean)
@@ -1304,6 +1318,12 @@ class StudyOutcomes(Base):
     mortality_after_discharge_date = Column(Date)  # 85
     mortality_after_discharge_time = Column(String)  # 86
     mortality_after_discharge_age_days = Column(Float)  # 87
+
+    # I.7 Final composite outcome summary (moved from Form M / L.3).
+    # Stored as Yes / No / NA, same values the suggestion logic compares.
+    composite_outcome_1 = Column(String, nullable=True)
+    composite_outcome_2 = Column(String, nullable=True)
+    mri_abnormality = Column(String, nullable=True)
 
     # Free-text Additional information column notes keyed by CRF field number
     crf_additional_notes = Column(JSON, nullable=True)

@@ -1,6 +1,10 @@
 """DMS 5.2.A → Helper 2 respiratory autofill."""
 from mml_resp_a_autofill import (
     autofill_from_mml_rows,
+    autofill_list_field_from_mml_rows,
+    autofill_resp_b_from_mml_rows,
+    autofill_resp_c_from_mml_rows,
+    collect_pda_medical_from_mml_logs,
     compute_resp_a_autofill,
     overlay_resp_cv_day_from_autofill,
     parse_resp_a_entries,
@@ -164,3 +168,120 @@ def test_overlay_clears_presence_when_mml_empty():
     )
     assert record.vasoactive_support is False
     assert record.vasoactive_drugs == ""
+
+
+def test_collect_pda_medical_from_mml_cv_d():
+    import json
+
+    row = _Row(
+        record_date="2026-11-01",
+        entries_json=json.dumps({
+            "cv_d": [
+                {"pda_agent": ["Ibu"], "pda_dose": "5"},
+                {"pda_agent": ["Indo"], "pda_dose": "2.5"},
+            ],
+        }),
+    )
+    out = collect_pda_medical_from_mml_logs([row])
+    assert out["any"] is True
+    assert out["agents"] == {"Ibu", "Indo"}
+    assert out["cumulative_dose"] == 7.5
+    assert out["courses"] == "2"
+
+
+def test_stale_copy_on_next_calendar_day_does_not_keep_old_map_or_mode():
+    """The 8–9 AM correction is stored on the sheet. The same id left on the
+    next calendar record must not put AC or MAP 35 back into Helper 2."""
+    import json
+
+    hour = {
+        "id": "hour-8",
+        "date": "2026-12-02",
+        "time": "08:00",
+        "slot_time": "08:00",
+    }
+    sheet = _Row(
+        id=1,
+        record_date="2026-12-02",
+        entries_json=json.dumps({
+            "resp_a_hourly": [{
+                **hour,
+                "respiratory_modes": ["NC", "HFNC", "NIPPV", "SIMV"],
+                "max_map_cpap": "10",
+                "max_fio2": "25",
+            }],
+        }),
+    )
+    nxt = _Row(
+        id=2,
+        record_date="2026-12-03",
+        entries_json=json.dumps({
+            "resp_a_hourly": [{
+                **hour,
+                "respiratory_modes": ["NC", "HFNC", "NIPPV", "SIMV", "AC"],
+                "max_map_cpap": "35",
+                "max_fio2": "30",
+            }],
+        }),
+    )
+    agg = autofill_from_mml_rows(
+        sheet, nxt, helper_calendar_date="2026-12-02",
+        dob_ymd="2026-12-01", tob_hm="13:12",
+    )
+    assert set(agg["modes_union"]) == {"NC", "HFNC", "NIPPV", "SIMV"}
+    assert "AC" not in agg["modes_union"]
+    assert agg["map_cpap"] == "10"
+    assert agg["max_fio2"] == "25"
+
+
+def _hour_pair(block, corrected, stale):
+    import json
+    sheet = _Row(
+        id=1,
+        record_date="2026-12-02",
+        entries_json=json.dumps({block: [corrected]}),
+    )
+    nxt = _Row(
+        id=2,
+        record_date="2026-12-03",
+        entries_json=json.dumps({block: [stale]}),
+    )
+    return sheet, nxt
+
+
+def test_stale_copy_does_not_change_blood_gas_episodes_or_drugs():
+    base = {"id": "r1", "date": "2026-12-02", "time": "10:00"}
+    sheet, nxt = _hour_pair(
+        "resp_b",
+        {**base, "ph": "7.35", "pao2": "60", "paco2": "40"},
+        {**base, "ph": "6.90", "pao2": "20", "paco2": "80"},
+    )
+    gas = autofill_resp_b_from_mml_rows(
+        sheet, nxt, helper_calendar_date="2026-12-02",
+    )
+    assert gas["lowest_ph"] == "7.35"
+    assert gas["pao2_low"] == "60"
+    assert gas["paco2_high"] == "40"
+
+    sheet, nxt = _hour_pair(
+        "resp_c",
+        {**base, "apnea_episodes": "2"},
+        {**base, "apnea_episodes": "9"},
+    )
+    episodes = autofill_resp_c_from_mml_rows(
+        sheet, nxt, helper_calendar_date="2026-12-02",
+    )
+    assert episodes["apnea_count"] == "2"
+
+    sheet, nxt = _hour_pair(
+        "cv_c",
+        {**base, "vasoactive_drugs": ["Dopamine"]},
+        {**base, "vasoactive_drugs": ["Dopamine", "Adrenaline"]},
+    )
+    drugs = autofill_list_field_from_mml_rows(
+        sheet, nxt,
+        block_key="cv_c",
+        list_key="vasoactive_drugs",
+        helper_calendar_date="2026-12-02",
+    )
+    assert drugs["values"] == ["Dopamine"]

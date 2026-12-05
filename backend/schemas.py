@@ -1495,6 +1495,8 @@ class NeonatalMorbiditiesCreate(BaseModel):
     age_full_feeds_summary: Optional[int] = None
     bifidobacterium: Optional[str] = None
     ebm_days: Optional[int] = None
+    bm_days: Optional[int] = None
+    source_kept: Optional[str] = None  # JSON, Form H kept answers (PI 2026-12-03)
     fi_abdominal_distension: Optional[bool] = None
     fi_altered_aspirates: Optional[bool] = None
     fi_prefeed_aspirates: Optional[bool] = None
@@ -1515,6 +1517,7 @@ class NeonatalMorbiditiesCreate(BaseModel):
     pn_cholestasis: Optional[bool] = None
     pn_days_summary: Optional[int] = None
     pn_electrolyte: Optional[bool] = None
+    pn_pnald: Optional[bool] = None
     pn_hypercapnia: Optional[bool] = None
     pn_other: Optional[bool] = None
     pn_other_text: Optional[str] = None
@@ -1580,6 +1583,12 @@ class NeonatalMorbiditiesCreate(BaseModel):
     pda_clinical: Optional[bool] = None
     pda_courses: Optional[int] = None
     pda_cumulative_dose: Optional[float] = None
+    pda_indo_courses: Optional[int] = None
+    pda_indo_cumulative_dose: Optional[float] = None
+    pda_ibu_courses: Optional[int] = None
+    pda_ibu_cumulative_dose: Optional[float] = None
+    pda_pcm_courses: Optional[int] = None
+    pda_pcm_cumulative_dose: Optional[float] = None
     pda_echo: Optional[bool] = None
     pda_hyperactive_precordium: Optional[bool] = None
     pda_ibu: Optional[bool] = None
@@ -1937,6 +1946,11 @@ class StudyOutcomesCreate(BaseModel):
     mortality_after_discharge_date: Optional[date] = None
     mortality_after_discharge_time: Optional[str] = None
     mortality_after_discharge_age_days: Optional[float] = None
+
+    # I.7 Final composite outcome summary (Yes / No / NA).
+    composite_outcome_1: Optional[str] = None
+    composite_outcome_2: Optional[str] = None
+    mri_abnormality: Optional[str] = None
 
     # Free-text Additional information per CRF row number, e.g. {"1": "note", "7": "..."}
     crf_additional_notes: Optional[dict] = None

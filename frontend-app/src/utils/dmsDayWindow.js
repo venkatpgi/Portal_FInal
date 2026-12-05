@@ -1,6 +1,12 @@
 /** DMS sheet window: 08:00 on anchor YYYY-MM-DD → 08:00 next calendar day. */
 import { firstSheetDate } from "./sheetDay";
-import { formatTimeAmPm, NICU_DAY_GRACE_HOUR, parseDateOnly, toDateOnlyValue } from "./datetime";
+import {
+  formatTimeAmPm,
+  NICU_DAY_GRACE_HOUR,
+  normalizeClockTimeHm,
+  parseDateOnly,
+  toDateOnlyValue,
+} from "./datetime";
 
 export const DMS_DAY_START_HOUR = NICU_DAY_GRACE_HOUR;
 
@@ -46,8 +52,11 @@ const eightOnYmd = (ymd) =>
 // (option B, utils/sheetDay.js).
 export function dmsWindowStart(anchorYmd, dobYmd, tobHm) {
   if (!anchorYmd) return null;
-  if (dobYmd && tobHm && anchorYmd === firstSheetDate(dobYmd, tobHm)) {
-    const bt = combineDateAndHm(String(dobYmd).slice(0, 10), tobHm);
+  const anchor = toDateOnlyValue(parseDateOnly(anchorYmd)) || String(anchorYmd).slice(0, 10);
+  const tobHmNorm = normalizeClockTimeHm(tobHm);
+  if (dobYmd && tobHmNorm && anchor === firstSheetDate(dobYmd, tobHmNorm)) {
+    const dob = toDateOnlyValue(parseDateOnly(dobYmd)) || String(dobYmd).slice(0, 10);
+    const bt = combineDateAndHm(dob, tobHmNorm);
     if (bt) return bt;
   }
   return eightOnYmd(anchorYmd);
@@ -162,30 +171,37 @@ export function minutesFromWindowStart(anchorYmd, entryYmd, hm, dobYmd = null, t
  */
 export function flowsheetSlotIsBeforeBirth(anchorYmd, slotHm, minTimeHm, dobYmd = null, tobHm = null) {
   if (!anchorYmd || !slotHm) return false;
+  const anchor = toDateOnlyValue(parseDateOnly(anchorYmd)) || String(anchorYmd).slice(0, 10);
+  const dob = dobYmd
+    ? (toDateOnlyValue(parseDateOnly(dobYmd)) || String(dobYmd).slice(0, 10))
+    : null;
+  const tobHmNorm = normalizeClockTimeHm(tobHm) || null;
   // Any slot whose clock time falls before birth (incl. the night first sheet
   // of a baby born before 08:00, PI 2026-11-30).
-  if (dobYmd && tobHm) {
+  if (dob && tobHmNorm) {
     const slotDt = combineDateAndHm(dmsSlotCalendarDate(anchorYmd, slotHm), slotHm);
-    const birth = combineDateAndHm(String(dobYmd).slice(0, 10), tobHm);
+    const birth = combineDateAndHm(dob, tobHmNorm);
     if (slotDt && birth && slotDt < birth) return true;
   }
-  const dob = dobYmd ? String(dobYmd).slice(0, 10) : null;
-  const tob = tobHm ? String(tobHm).trim().match(/^(\d{1,2}):(\d{2})/) : null;
-  const tobHmNorm = tob ? `${String(tob[1]).padStart(2, "0")}:${tob[2]}` : null;
   const slotT = parseHm(slotHm);
   const tobT = tobHmNorm ? parseHm(tobHmNorm) : null;
-  if (dob && anchorYmd === dob && tobT && slotT && slotT.h < DMS_DAY_START_HOUR) {
+  const minT = minTimeHm ? parseHm(minTimeHm) : null;
+  // Birth-day sheet: pre-08:00 slots before earliest allowed stamp (TOB) are before birth.
+  if (minT && minT.h < DMS_DAY_START_HOUR && slotT && slotT.h < DMS_DAY_START_HOUR) {
+    if (slotT.minutes < minT.minutes) return true;
+  }
+  if (dob && anchor === dob && tobT && slotT && slotT.h < DMS_DAY_START_HOUR) {
     if (slotT.minutes < tobT.minutes) return true;
   }
   if (minTimeHm) {
     const slotYmd = dmsSlotCalendarDate(anchorYmd, slotHm);
     const slotPos = minutesFromWindowStart(anchorYmd, slotYmd, slotHm, dobYmd, tobHm);
-    const minYmd = dob && anchorYmd === dob ? dob : anchorYmd;
+    const minYmd = dob && anchor === dob ? dob : anchor;
     const minPos = minutesFromWindowStart(anchorYmd, minYmd, minTimeHm, dobYmd, tobHm);
     if (slotPos != null && minPos != null) return slotPos < minPos;
     const slotMin = slotT?.minutes;
-    const minMin = parseHm(minTimeHm)?.minutes;
-    if (slotMin != null && minMin != null && dob && anchorYmd === dob
+    const minMin = minT?.minutes ?? parseHm(minTimeHm)?.minutes;
+    if (slotMin != null && minMin != null && dob && anchor === dob
         && slotYmd === dob && slotMin < minMin) {
       return true;
     }
@@ -197,6 +213,30 @@ export function filterEntriesForDmsSheet(anchorYmd, entries, storedRecordDate, d
   return (entries || []).filter((e) =>
     entryInDmsWindow(anchorYmd, e, storedRecordDate, dobYmd, tobHm),
   );
+}
+
+/**
+ * A new reading on an older sheet is stamped with today's date and the
+ * current clock time, while the date box shows this sheet's calendar day
+ * for that clock time. Move the stored date onto the sheet when that
+ * clock time belongs here (3:29 PM on the 1 Dec sheet is 1 Dec, not today).
+ * A time that still falls outside (before birth) is left unchanged.
+ */
+export function alignEntryDateToSheet(entry, anchorYmd, dobYmd, tobHm) {
+  if (!entry || !anchorYmd) return entry;
+  const hm = entry.time || entry.slot_time;
+  if (!hm) return entry;
+  if (entryInDmsWindow(anchorYmd, entry, entry.date || anchorYmd, dobYmd, tobHm)) return entry;
+  if (dobYmd && tobHm && entry.date) {
+    const stamp = combineDateAndHm(entry.date, hm);
+    const born = combineDateAndHm(dobYmd, normalizeClockTimeHm(tobHm) || tobHm);
+    if (stamp && born && stamp < born) return entry;
+  }
+  const date = dmsCalendarDateForStamp(anchorYmd, hm);
+  if (!date || date === entry.date) return entry;
+  const moved = { ...entry, date };
+  if (!entryInDmsWindow(anchorYmd, moved, date, dobYmd, tobHm)) return entry;
+  return moved;
 }
 
 export function mergeSheetEntriesForAnchor(anchorYmd, primarySheet, nextDaySheet, dobYmd, tobHm) {
@@ -227,12 +267,7 @@ export function mergeSheetEntriesForAnchor(anchorYmd, primarySheet, nextDaySheet
       dobYmd,
       tobHm,
     );
-    const byId = new Map();
-    [...fromPrimary, ...fromNext].forEach((e) => {
-      const id = e?.id || JSON.stringify(e);
-      byId.set(id, e);
-    });
-    out[block] = [...byId.values()];
+    out[block] = preferSheetCopy(fromPrimary, fromNext);
   });
   return out;
 }
@@ -260,14 +295,42 @@ export function mergeHydratedEntries(anchorYmd, primaryEntries, nextDayEntries, 
       dobYmd,
       tobHm,
     );
-    const byId = new Map();
-    [...fromPrimary, ...fromNext].forEach((e) => {
-      const key = e?.id || `${e?.date}|${e?.time}|${e?.slot_time}`;
-      byId.set(key, e);
-    });
-    out[block] = [...byId.values()];
+    out[block] = preferSheetCopy(fromPrimary, fromNext);
   });
   return out;
+}
+
+/** Same entry id on the sheet record and the next calendar record: keep the
+ *  sheet record. A save writes the correction there; the next-day copy is the
+ *  older one and must not cover it when the sheet is opened again. */
+function preferSheetCopy(fromPrimary, fromNext) {
+  const byId = new Map();
+  [...(fromNext || []), ...(fromPrimary || [])].forEach((e) => {
+    const key = e?.id || `${e?.date}|${e?.time}|${e?.slot_time}`;
+    byId.set(key, e);
+  });
+  return [...byId.values()];
+}
+
+export function collectEntryIds(entries) {
+  const ids = new Set();
+  Object.values(entries || {}).forEach((list) => {
+    (Array.isArray(list) ? list : []).forEach((e) => {
+      if (e?.id) ids.add(String(e.id));
+    });
+  });
+  return ids;
+}
+
+/** Entry ids on `entries` that belong to this sheet window. */
+export function idsInSheetWindow(anchorYmd, entries, storedRecordDate, dobYmd, tobHm) {
+  const ids = [];
+  Object.values(entries || {}).forEach((list) => {
+    filterEntriesForDmsSheet(anchorYmd, list, storedRecordDate, dobYmd, tobHm).forEach((e) => {
+      if (e?.id) ids.push(String(e.id));
+    });
+  });
+  return ids;
 }
 
 export function splitEntriesForPersist(anchorYmd, mergedEntries, dobYmd, tobHm) {
@@ -320,7 +383,8 @@ export function describeDmsSheetWindowBanner(anchorYmd, dobYmd = null, tobHm = n
   const from = dmsWindowStart(anchorYmd, dobYmd, tobHm);
   const to = dmsWindowEnd(anchorYmd, dobYmd, tobHm);
   if (!from || !to) return null;
-  const first = Boolean(dobYmd && tobHm && anchorYmd === firstSheetDate(dobYmd, tobHm));
+  const tobNorm = tobHm ? normalizeClockTimeHm(tobHm) : "";
+  const first = Boolean(dobYmd && tobNorm && anchorYmd === firstSheetDate(dobYmd, tobNorm));
   return {
     primary: `This sheet: ${first ? "from birth " : ""}${formatDmsSheetWindowEndpoint(from)} → ${formatDmsSheetWindowEndpoint(to)} (IST)`,
     secondary: first

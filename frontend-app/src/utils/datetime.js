@@ -323,6 +323,14 @@ export function normalizeClockTimeHms(value) {
   return `${pad2(hh)}:${mm}:${ss}`;
 }
 
+/** API / form clock values → `HH:MM` (for TOB, MML mins, flowsheet rules). */
+export function normalizeClockTimeHm(value) {
+  const hms = normalizeClockTimeHms(value);
+  if (!hms) return "";
+  const m = hms.match(/^(\d{2}):(\d{2})/);
+  return m ? `${m[1]}:${m[2]}` : "";
+}
+
 /**
  * Normalize form/API datetime to `YYYY-MM-DDTHH:mm` (local), converting 12h times when present.
  * @param {string|Date|null|undefined} value
@@ -632,8 +640,11 @@ export function mmlDropdownDateOptions(now = new Date(), cutoffHour = MML_DROPDO
 
 /** Default selected sheet date when opening Helper Form 5. */
 export function mmlDefaultSheetDate(now = new Date(), cutoffHour = MML_DROPDOWN_CUTOFF_HOUR) {
+  // The sheet in progress (PI 2026-12-04): before 08:00 it is yesterday's
+  // (it runs to 07:59 today), from 08:00 today's; same as the server's
+  // _mml_sheet_date. It used to pick today's date before 08:00 too.
   const opts = mmlDropdownDateOptions(now, cutoffHour);
-  return opts[opts.length - 1].value;
+  return opts[0].value;
 }
 
 /**
@@ -667,11 +678,11 @@ export function mmlMaxTimeOnDmsNextMorning(anchorYmd, entryDateYmd, now = new Da
 export function mmlMinAllowedTimeForSheetDate(sheetDateYmd, dobYmd, tobHm) {
   const startHm = `${pad2(NICU_DAY_GRACE_HOUR)}:00`;
   if (!sheetDateYmd) return startHm;
-  if (!dobYmd || sheetDateYmd !== String(dobYmd).slice(0, 10)) return startHm;
-  const t = String(tobHm || "").match(/^(\d{1,2}):(\d{2})/);
-  if (!t) return startHm;
-  const tob = `${pad2(Number(t[1]))}:${t[2]}`;
-  return tob;
+  const dob = toDateOnlyValue(parseDateOnly(dobYmd) || dobYmd);
+  const sheet = toDateOnlyValue(parseDateOnly(sheetDateYmd) || sheetDateYmd);
+  if (!dob || sheet !== dob) return startHm;
+  const tob = normalizeClockTimeHm(tobHm);
+  return tob || startHm;
 }
 
 export function mmlClampTimeForSheetDate(sheetDateYmd, timeHm, now = new Date()) {
