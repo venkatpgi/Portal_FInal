@@ -210,8 +210,9 @@ export default function FollowupCalendar({ enrollmentId, outcome, dischargeDate,
         <p className="field-note">
           For each PMA checkpoint: mark <strong>Completed</strong> if Form I was done in the NICU before
           discharge; otherwise book the next visit (clinic Wed/Fri when set) inside the window
-          (± {cal?.window_days ?? 2} days) or record why no date could be fixed. Later checkpoints
-          unlock only after the previous one is completed. Form H cannot submit until all rows are done.
+          (± {cal?.window_days ?? 2} days) or record why no date could be fixed. Only the next
+          check-up needs a date now: 36 wk at discharge, 40 wk at the 36 wk assessment, 44 wk at the
+          40 wk assessment (come back here to book it). Form H cannot submit until the next one is booked.
         </p>
 
         {stale && (
