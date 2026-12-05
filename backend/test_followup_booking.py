@@ -299,12 +299,10 @@ def test_parent_slip_says_clinic_visit_or_telephone(db):
     pdf = fb.slip_pdf(cal, NS(place="Clinic", days_times="Mon", phone="0172"), None, "PGIMER")
     import base64
     text = pdf
-    for m in re.findall(rb"stream\r?\n(.*?)\r?\nendstream", pdf, re.S):
-        for raw in (m, m.strip()):
-            try:                      # ReportLab: ASCII85 then Flate
-                data = base64.a85decode(raw.rstrip(b"~>").strip()) if raw.rstrip().endswith(b"~>") else raw
-                text += zlib.decompress(data)
-                break
-            except Exception:
-                continue
+    for m in re.findall(rb"stream\r?\n(.*?)endstream", pdf, re.S):
+        raw = m.strip()
+        try:                          # ReportLab: ASCII85 then Flate
+            text += zlib.decompress(base64.a85decode(raw[:-2]) if raw.endswith(b"~>") else raw)
+        except Exception:
+            pass
     assert b"CLINIC VISIT" in text and b"TELEPHONE CALL" in text
