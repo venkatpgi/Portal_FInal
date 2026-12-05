@@ -1308,3 +1308,29 @@
 
 /* optional later booking (PI 2026-12-05) */
 .fu-cal-later { margin-top: 4px; font-size: 12px; color: #0f766e; font-weight: 600; line-height: 1.35; }
+
+/* "Save this module" bar under each Form H module (PI 2026-12-05) */
+.formh-modern .fh-module-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin: 18px 0 8px;
+  padding: 12px 14px;
+  border: 1.5px solid #c7d2fe;
+  border-radius: 10px;
+  background: #eef2ff;
+}
+.formh-modern .fh-module-save-btn {
+  padding: 9px 18px;
+  min-height: 40px;
+  border: none;
+  border-radius: 8px;
+  background: #4f46e5;
+  color: #fff;
+  font-weight: 600;
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+.formh-modern .fh-module-save-btn:hover { background: #4338ca; }
+.formh-modern .fh-module-save-note { font-size: 0.85rem; color: #475569; }
