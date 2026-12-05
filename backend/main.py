@@ -2858,7 +2858,6 @@ def get_neonatal_morbidities(
     )
 
 
-@app.get("/neonatal-morbidities/vascular-access-prefill/{enrollment_id}")
 def _evidence_yes(logs, helper, checks):
     """First helper day that makes a Form H answer Yes.
 
@@ -2886,6 +2885,7 @@ def _evidence_yes(logs, helper, checks):
     return out
 
 
+@app.get("/neonatal-morbidities/vascular-access-prefill/{enrollment_id}")
 def get_vascular_access_prefill(
     enrollment_id: str,
     db: Session = Depends(get_db),
@@ -5346,6 +5346,10 @@ def get_cranial_usg_prefill(
     pvl_l_grade, pvl_l_scan = best_side("cpvlGradeLeft")
 
     result = {"has_data": True, "scan_count": len(record.scan_entries)}
+    # A dated Form F scan whose grades all stayed "None" is a scan that found
+    # nothing, so IVH / cPVL Diagnosed is "No" (PI 2026-12-05). A later scan
+    # with a grade turns it to "Yes" and Form H shows an "Answers differ" card.
+    dated_scans = [s for s in record.scan_entries if (s or {}).get("scanDate")]
 
     ivh_r_found = ivh_r_grade != "None"
     ivh_l_found = ivh_l_grade != "None"
@@ -5363,6 +5367,8 @@ def get_cranial_usg_prefill(
         result["ivh_grade_left"] = ivh_l_grade
         result["ivh_date_left"] = (ivh_l_scan or {}).get("scanDate")
         result["ivh_age_days_left"] = scan_age_days(ivh_l_scan)
+    if not (ivh_r_found or ivh_l_found) and dated_scans:
+        result["ivh_present"] = "No"
 
     pvl_r_found = pvl_r_grade != "None"
     pvl_l_found = pvl_l_grade != "None"
@@ -5376,6 +5382,8 @@ def get_cranial_usg_prefill(
         result["pvl_grade_right"] = PVL_GRADE_TO_FORM_H.get(pvl_r_grade)
         result["pvl_date_right"] = (pvl_r_scan or {}).get("scanDate")
         result["pvl_age_days_right"] = scan_age_days(pvl_r_scan)
+    if not (pvl_r_found or pvl_l_found) and dated_scans:
+        result["pvl_present"] = "No"
     if pvl_l_found:
         result["pvl_grade_left"] = PVL_GRADE_TO_FORM_H.get(pvl_l_grade)
         result["pvl_date_left"] = (pvl_l_scan or {}).get("scanDate")

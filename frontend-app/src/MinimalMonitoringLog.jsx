@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
-  ArrowLeft, ChevronRight, Plus, Save, Trash2, CheckCircle2, Pencil, Copy,
+  ArrowLeft, ChevronRight, Plus, Save, Trash2, CheckCircle2, Pencil,
   Heart, Wind, Beaker, Utensils, Brain, Droplet, Clock, Info, Scale,
   History,
 } from "lucide-react";
@@ -35,10 +35,6 @@ import {
 import { getMapCpapMode, validateMapCpap } from "./utils/mapCpapMode";
 import {
   RESP_MODE_OPTIONS,
-  earlierRespHourSource,
-  respHourCopyFromPrevious,
-  respHourCopySummary,
-  respHourHasCopyableData,
 } from "./utils/respHourCopy";
 import { birthMoment, dayOfLifeSpan, dayOfLifeSwitchOn, describeDayOfLife } from "./utils/dayOfLife";
 import {
@@ -1686,9 +1682,6 @@ function RespiratorySupportFlowsheet({
   })();
   const valueKeys = ["respiratory_modes", "max_map_cpap", "max_map_cpap_secondary", "max_fio2"];
   const slotLabel = (slot) => formatDmsSlotRange(slot, 1);
-  const undoTimer = useRef(null);
-  const [undo, setUndo] = useState(null);
-  useEffect(() => () => clearTimeout(undoTimer.current), []);
   const rows = withDolDivider(
     buildFlowsheetRows(
       entries, 1, isToday, nowMinutes, minTimeHm, valueKeys, null, showAllSavedRows, sheetDate,
@@ -1696,61 +1689,6 @@ function RespiratorySupportFlowsheet({
     ),
     dolSwitch,
   );
-
-  const entryBySlot = (slot) =>
-    (entries || []).find((e) => (e.slot_time || e.time) === slot);
-
-  const writePatch = (id, patch) => {
-    Object.entries(patch).forEach(([key, value]) => onChangeField(id, key, value));
-  };
-
-  const armUndo = (message, steps) => {
-    clearTimeout(undoTimer.current);
-    setUndo({ message, steps });
-    undoTimer.current = setTimeout(() => setUndo(null), 8000);
-  };
-
-  const snapshotFields = (entry) => ({
-    respiratory_modes: Array.isArray(entry?.respiratory_modes) ? [...entry.respiratory_modes] : [],
-    max_map_cpap: entry?.max_map_cpap ?? "",
-    max_map_cpap_secondary: entry?.max_map_cpap_secondary ?? "",
-    max_fio2: entry?.max_fio2 ?? "",
-  });
-
-  const copyIntoRow = (row, patch) => {
-    const before = row.entry ? snapshotFields(row.entry) : null;
-    if (row.entry) writePatch(row.entry.id, patch);
-    else onAdd(row.slot, patch);
-    return { slot: row.slot, created: !row.entry, before };
-  };
-
-  const performUndo = (record) => {
-    clearTimeout(undoTimer.current);
-    setUndo(null);
-    for (const step of [...record.steps].reverse()) {
-      const current = entryBySlot(step.slot);
-      if (!current) continue;
-      if (step.created) onRemove(current.id);
-      else writePatch(current.id, step.before);
-    }
-  };
-
-  const copyFromSource = (row, sourceRow) => {
-    if (disabled || !sourceRow) return;
-    const patch = respHourCopyFromPrevious(sourceRow.entry);
-    if (!patch) return;
-    if (!row.entry && !allowAdd) return;
-    const label = slotLabel(sourceRow.slot);
-    const summary = respHourCopySummary(sourceRow.entry);
-    if (respHourHasCopyableData(row.entry)) {
-      const ok = window.confirm(
-        `Replace this hour with ${label}?${summary ? `\n${summary}` : ""}`,
-      );
-      if (!ok) return;
-    }
-    const step = copyIntoRow(row, patch);
-    armUndo(`Copied ${label} into this hour`, [step]);
-  };
 
   return (
     <div className="mml-flowsheet mml-flowsheet--resp">
@@ -1763,13 +1701,6 @@ function RespiratorySupportFlowsheet({
           24 rows · {DMS_RESP_FLOWSHEET_DAY_LABEL} (NICU day) · max FiO₂ saves to Form J Oxygen Related Outcomes
         </span>
       </div>
-
-      {undo && (
-        <div className="mml-resp-undo" role="status">
-          <span>{undo.message}</span>
-          <button type="button" onClick={() => performUndo(undo)}>Undo</button>
-        </div>
-      )}
 
       <div className="mml-flowsheet-table-wrap mml-flowsheet-table-wrap--wide">
         <table className="mml-flowsheet-table mml-flowsheet-table--resp">
@@ -1793,9 +1724,6 @@ function RespiratorySupportFlowsheet({
           </thead>
           <tbody>
             {rows.map((row, i) => {
-              const sourceHour = earlierRespHourSource(rows, i);
-              const sourceSummary = respHourCopySummary(sourceHour?.entry);
-              const showCopy = String(row.slot || "").slice(0, 5) !== "08:00";
               if (row.kind === "dol") return <DolDividerRow key={`dol-${i}`} row={row} colSpan={6} />;
               if (row.kind === "upcoming" || row.kind === "before-birth") {
                 return (
@@ -1816,24 +1744,6 @@ function RespiratorySupportFlowsheet({
                     <td className="mml-flowsheet-slot">{slotLabel(row.slot)}</td>
                     <td colSpan={4} className="mml-flowsheet-placeholder-label">
                       <span>{disabled || !allowAdd ? "Not logged" : "Not logged — tap to add"}</span>
-                      {showCopy && (
-                        <button
-                          type="button"
-                          className="mml-resp-copy-prev"
-                          disabled={disabled || !allowAdd || !sourceHour}
-                          title={sourceHour ? `Copy ${sourceSummary || "the previous hour"}` : "No previous hour on this sheet"}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            copyFromSource(row, sourceHour);
-                          }}
-                        >
-                          <Copy size={11} strokeWidth={2.4} />
-                          <span className="mml-resp-copy-prev-text">
-                            <span>{sourceHour ? `Same as ${slotLabel(sourceHour.slot)}` : "Same as previous hour"}</span>
-                            {sourceSummary ? <small>{sourceSummary}</small> : null}
-                          </span>
-                        </button>
-                      )}
                     </td>
                     <td />
                   </tr>
@@ -1862,23 +1772,6 @@ function RespiratorySupportFlowsheet({
                         });
                       }}
                     />
-                    {showCopy && (
-                      <div className="mml-resp-hour-actions">
-                        <button
-                          type="button"
-                          className="mml-resp-copy-prev"
-                          disabled={disabled || !sourceHour}
-                          title={sourceHour ? `Copy ${sourceSummary || "the previous hour"}` : "No previous hour on this sheet"}
-                          onClick={() => copyFromSource(row, sourceHour)}
-                        >
-                          <Copy size={11} strokeWidth={2.4} />
-                          <span className="mml-resp-copy-prev-text">
-                            <span>{sourceHour ? `Same as ${slotLabel(sourceHour.slot)}` : "Same as previous hour"}</span>
-                            {sourceSummary ? <small>{sourceSummary}</small> : null}
-                          </span>
-                        </button>
-                      </div>
-                    )}
                   </td>
                   <td>
                     {!isNA && (isBoth || mapMode === "CPAP") ? (

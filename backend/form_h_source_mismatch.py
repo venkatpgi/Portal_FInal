@@ -24,7 +24,10 @@ FIELDS = [
     (["hypoglycemia_rx", "hyperglycemia", "hyperglycemia_rx", "metabolic_acidosis",
       "hyponatremia", "hypernatremia", "hypokalemia", "hyperkalemia",
       "hypocalcemia", "hypercalcemia", "osteopenia"], "Helper 4"),
-    (["pda_medical_rx", "pda_indo", "pda_ibu", "pda_pcm", "pda_courses", "pda_cumulative_dose",
+    # Combined pda_courses / pda_cumulative_dose are legacy columns with no
+    # Form H question any more (per-agent fields replaced them), so a query
+    # on them could not be fixed in Form H (PI 2026-12-05).
+    (["pda_medical_rx", "pda_indo", "pda_ibu", "pda_pcm",
       "pda_indo_courses", "pda_indo_cumulative_dose", "pda_ibu_courses", "pda_ibu_cumulative_dose",
       "pda_pcm_courses", "pda_pcm_cumulative_dose",
       "shock", "fluid_bolus", "inotropes",
