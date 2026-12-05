@@ -1782,6 +1782,17 @@ class NeonatalMorbiditiesOut(NeonatalMorbiditiesCreate):
     id: int
     created_at: datetime
 
+    # Four Yes/No columns were first created as BOOLEAN by
+    # migrate_neonatal_morbidities.py, so a saved "Yes" comes back as True and
+    # the whole record failed to load (01-C-099, PI 2026-12-05). Read a
+    # true/false back as "Yes"/"No". FORM_H_YES_NO_TEXT_PATCHES fixes the columns.
+    @field_validator("nec_resection", "nec_stoma", "aki_dialysis", "aki_oliguria", mode="before")
+    @classmethod
+    def _bool_to_yes_no(cls, v):
+        if isinstance(v, bool):
+            return "Yes" if v else "No"
+        return v
+
     class Config:
         from_attributes = True
 

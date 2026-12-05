@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { flushSync } from "react-dom";
 import { useLocation, useNavigate} from "react-router-dom";
 import api from "./api/axios";
 import { useFormProgress } from "./context/FormProgressContext";
@@ -1804,17 +1805,20 @@ const validateRespSupport = (name, value, updatedForm = formData) => {
   let error = "";
 
   switch (name) {
-    // REQUIRED SELECTS
-    case "cpap_used":
-    case "nippv_used":
-    case "imv_used":
+    // REQUIRED SELECTS (real field names, PI 2026-12-05: the *_used names
+    // are no longer on the form, so these checks never ran)
+    case "nasal_cannula":
+    case "cpap":
+    case "nippv":
+    case "hfnc":
+    case "invasive_ventilation":
     case "postnatal_steroids":
       if (!value) error = "Required";
       break;
 
     // DAYS VALIDATION
     case "cpap_days":
-      if (updatedForm.cpap_used === "Yes") {
+      if (updatedForm.cpap === "Yes") {
         if (!value) error = "Required";
         else if (!/^\d*\.?\d+$/.test(String(value))) error = "Only numbers";
         else if (value < 0 || value > 365) error = "0–365 only";
@@ -1822,7 +1826,7 @@ const validateRespSupport = (name, value, updatedForm = formData) => {
       break;
 
     case "nippv_days":
-      if (updatedForm.nippv_used === "Yes") {
+      if (updatedForm.nippv === "Yes") {
         if (!value) error = "Required";
         else if (!/^\d+$/.test(value)) error = "Only numbers";
         else if (value < 0 || value > 365) error = "0–365 only";
@@ -1830,7 +1834,7 @@ const validateRespSupport = (name, value, updatedForm = formData) => {
       break;
 
     case "imv_days":
-      if (updatedForm.imv_used === "Yes") {
+      if (updatedForm.invasive_ventilation === "Yes") {
         if (!value) error = "Required";
         else if (!/^\d+$/.test(value)) error = "Only numbers";
         else if (value < 0 || value > 365) error = "0–365 only";
@@ -2406,6 +2410,13 @@ const sourceKept = (data, field, row = formData) => {
   return !!k && k.form_h === showAnswer(row?.[field]) && k.source === showAnswer(data?.[field]);
 };
 
+// Autofill updates run at once (PI 2026-12-05). React 18 runs a setState
+// updater later, so the filled / stale lists built inside it were still
+// empty when read: no "from daily logs" tags and unreliable "Answers
+// differ" cards. flushSync applies the update now, still from the newest
+// answers, so both lists are complete before they are stored.
+const setFormDataNow = (updater) => flushSync(() => setFormData(updater));
+
 // force: overwrite fields that already hold an answer, not just blank ones.
 // Needed when Form H was answered before the day logs had the data yet —
 // the normal empty-fields-only fill can never self-correct that (an
@@ -2421,7 +2432,7 @@ const fetchVascularAccessPrefill = async ({ force = false } = {}) => {
 
     const filled = {};
     const stale = {};
-    setFormData((prev) => {
+    setFormDataNow((prev) => {
       const next = { ...prev };
       VASCULAR_PREFILL_FIELDS.forEach((field) => {
         const value = data[field];
@@ -2513,7 +2524,7 @@ const fetchMetabolicPrefill = async ({ force = false } = {}) => {
 
     const filled = {};
     const stale = {};
-    setFormData((prev) => {
+    setFormDataNow((prev) => {
       const next = { ...prev };
       const alwaysSyncMetabolic = new Set([
         "hypoglycemia", "dyselectrolytemia", "dyselectro_na", "dyselectro_k", "dyselectro_ca",
@@ -2606,7 +2617,7 @@ const fetchRenalPrefill = async ({ force = false } = {}) => {
 
     const filled = {};
     const stale = {};
-    setFormData((prev) => {
+    setFormDataNow((prev) => {
       const next = { ...prev };
       RENAL_PREFILL_FIELDS.forEach((field) => {
         const value = data[field];
@@ -2684,7 +2695,7 @@ const fetchHemePrefill = async ({ force = false } = {}) => {
 
     const filled = {};
     const stale = {};
-    setFormData((prev) => {
+    setFormDataNow((prev) => {
       const next = { ...prev };
       HEME_PREFILL_FIELDS.forEach((field) => {
         const value = data[field];
@@ -2771,7 +2782,7 @@ const fetchNeuroPrefill = async ({ force = false } = {}) => {
 
     const filled = {};
     const stale = {};
-    setFormData((prev) => {
+    setFormDataNow((prev) => {
       const next = { ...prev };
       NEURO_PREFILL_FIELDS.forEach((field) => {
         const value = data[field];
@@ -2827,7 +2838,7 @@ const fetchVmDopplerPrefill = async () => {
     if (!data || !data.has_data) return;
 
     const filled = {};
-    setFormData((prev) => {
+    setFormDataNow((prev) => {
       const next = { ...prev };
 
       // VI and severity travel together — severity only updates when
@@ -2883,7 +2894,7 @@ const fetchBilirubinPrefill = async () => {
     if (data.max_direct_bilirubin == null) return;
 
     const filled = {};
-    setFormData((prev) => {
+    setFormDataNow((prev) => {
       const next = { ...prev };
       const incoming = data.max_direct_bilirubin;
       const current = prev.max_direct_bilirubin;
@@ -2943,7 +2954,7 @@ const fetchGiPrefill = async ({ force = false } = {}) => {
 
     const filled = {};
     const stale = {};
-    setFormData((prev) => {
+    setFormDataNow((prev) => {
       const next = { ...prev };
       GI_PREFILL_FIELDS.forEach((field) => {
         if (field === "age_full_feeds") return;
@@ -3064,7 +3075,7 @@ const fetchRopThermoPrefill = async ({ force = false } = {}) => {
 
     const filled = {};
     const stale = {};
-    setFormData((prev) => {
+    setFormDataNow((prev) => {
       const next = { ...prev };
       ROP_THERMO_PREFILL_FIELDS.forEach((field) => {
         const value = data[field];
@@ -3167,7 +3178,7 @@ const fetchCvPrefill = async ({ force = false } = {}) => {
 
     const filled = {};
     const stale = {};
-    setFormData((prev) => {
+    setFormDataNow((prev) => {
       const next = { ...prev };
       CV_PREFILL_FIELDS.filter((field) => field !== "hs_pda" && field !== "fluid_bolus_number").forEach((field) => {
         const value = data[field];
@@ -3410,7 +3421,7 @@ const fetchRespPrefill = async ({ force = false } = {}) => {
 
     const filled = {};
     const stale = {};
-    setFormData((prev) => {
+    setFormDataNow((prev) => {
       const next = { ...prev };
       RESP_PREFILL_FIELDS.forEach((field) => {
         const value = data[field];
@@ -3890,7 +3901,7 @@ const fetchCranialUsgPrefill = async ({ force = false, scope = "all", autoFillBl
     const filled = {};
     const stale = {};
     const newlyAvailable = {};
-    setFormData((prev) => {
+    setFormDataNow((prev) => {
       const next = { ...prev };
       fields.forEach((field) => {
         const value = data[field];
@@ -5858,10 +5869,10 @@ const getRespSupportSummary = () => {
   let parts = [];
 
   if (formData.cpap === "Yes") parts.push(`CPAP ${formData.cpap_days || 0}d`);
-  if (formData.nippv_used === "Yes") parts.push(`NIPPV ${formData.nippv_days || 0}d`);
-  if (formData.hfnc_used === "Yes") parts.push(`HFNC ${formData.hfnc_days || 0}d`);
-  if (formData.imv_used === "Yes") parts.push(`IMV ${formData.imv_days || 0}d`);
-  if (formData.nasal_cannula_used === "Yes") parts.push(`NC ${formData.nasal_cannula_days || 0}d`);
+  if (formData.nippv === "Yes") parts.push(`NIPPV ${formData.nippv_days || 0}d`);
+  if (formData.hfnc === "Yes") parts.push(`HFNC ${formData.hfnc_days || 0}d`);
+  if (formData.invasive_ventilation === "Yes") parts.push(`IMV ${formData.imv_days || 0}d`);
+  if (formData.nasal_cannula === "Yes") parts.push(`NC ${formData.nasal_cannula_days || 0}d`);
 
   return parts.length ? parts.join(" • ") : "Not filled";
 };
@@ -5898,12 +5909,14 @@ const hasNo =
 
 const normalize = (val) => (val || "").toString().trim().toLowerCase();
 
+// Real field names (PI 2026-12-05): the *_used names are no longer on the
+// form, so the card stayed "Incomplete" and never showed NIPPV/HFNC/IMV/NC.
 const respSupportValues = [
   normalize(formData?.cpap),
-  normalize(formData?.nippv_used),
-  normalize(formData?.hfnc_used),
-  normalize(formData?.imv_used),
-  normalize(formData?.nasal_cannula_used)
+  normalize(formData?.nippv),
+  normalize(formData?.hfnc),
+  normalize(formData?.invasive_ventilation),
+  normalize(formData?.nasal_cannula)
 ];
 
 // Only valid entries
@@ -5941,10 +5954,10 @@ if (hasRespYes) {
 
 const usedSupports = [
   normalize(formData.cpap) === "yes" && "CPAP",
-  normalize(formData.nippv_used) === "yes" && "NIPPV",
-  normalize(formData.hfnc_used) === "yes" && "HFNC",
-  normalize(formData.imv_used) === "yes" && "IMV",
-  normalize(formData.nasal_cannula_used) === "yes" && "Nasal Cannula"
+  normalize(formData.nippv) === "yes" && "NIPPV",
+  normalize(formData.hfnc) === "yes" && "HFNC",
+  normalize(formData.invasive_ventilation) === "yes" && "IMV",
+  normalize(formData.nasal_cannula) === "yes" && "Nasal Cannula"
 ].filter(Boolean);
 
 const getFeedingSummary = () => {
@@ -6389,7 +6402,10 @@ const getAnemiaSummary = () => {
 };
 
 const getJaundiceSummary = () => {
-  if (!formData.jaundice_type) return "Not filled";
+  // Q146 Type only shows when Q145 is Yes, so read Q145 first (PI 2026-12-05):
+  // with Q145 = No the card used to say "Not filled".
+  if (formData.jaundice_intervention === "No") return "No";
+  if (!formData.jaundice_type) return formData.jaundice_intervention === "Yes" ? "Incomplete" : "Not filled";
 
   if (formData.jaundice_type === "Unconjugated") {
     let parts = ["Unconjugated"];
@@ -6645,7 +6661,7 @@ const getPeripheralStatus = () => {
 const hasVal = (v) => (Array.isArray(v) ? v.length > 0 : !!v);
 const CATEGORY_MARKER_FIELDS = {
   neuro: ["ivh_present", "pvl_present", "ventriculomegaly_present", "seizures"],
-  resp: ["bpd", "cpap_used", "nippv_used", "hfnc_used", "imv_used", "apnea"],
+  resp: ["bpd", "cpap", "nippv", "hfnc", "invasive_ventilation", "nasal_cannula", "apnea"],
   gi: ["feed_intolerance", "nec", "pn"],
   metabolic: ["hypoglycemia", "hyperglycemia", "hyponatremia", "hypocalcemia"],
   cvs: ["structural_heart_disease", "hs_pda", "shock", "hypotension", "cv_misc"],
@@ -9763,7 +9779,7 @@ const peripheralStatus= getPeripheralStatus();
     icon="💛"
     accentColor="bg-amber-500"
     summary={getJaundiceSummary()}
-    statusClass={getStatusClass(formData.jaundice_type)}
+    statusClass={getStatusClass(formData.jaundice_intervention === "No" ? "No" : formData.jaundice_type)}
     open={openSection === "jaundice"}
     onToggle={() => setOpenSection(openSection === "jaundice" ? null : "jaundice")}
   >

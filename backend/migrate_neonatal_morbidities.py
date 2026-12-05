@@ -63,8 +63,8 @@ SECTIONS = {
         ("fi_altered_aspirates", "BOOLEAN"), ("fi_prefeed_aspirates", "BOOLEAN"),
         ("fi_sluggish_bowel", "BOOLEAN"), ("fm_days", "INTEGER"),
         ("lactobacillus", "VARCHAR"), ("nec_age_days", "INTEGER"),
-        ("nec_resection", "BOOLEAN"), ("nec_resection_length", "FLOAT"),
-        ("nec_stoma", "BOOLEAN"), ("nec_surgery_type", "VARCHAR"),
+        ("nec_resection", "VARCHAR"), ("nec_resection_length", "FLOAT"),
+        ("nec_stoma", "VARCHAR"), ("nec_surgery_type", "VARCHAR"),
         ("pdhm_days", "INTEGER"), ("pn_acidosis", "BOOLEAN"), ("pn_adverse", "VARCHAR"),
         ("pn_cholestasis", "BOOLEAN"), ("pn_days_summary", "INTEGER"),
         ("pn_electrolyte", "BOOLEAN"), ("pn_pnald", "BOOLEAN"), ("pn_hypercapnia", "BOOLEAN"),
@@ -115,8 +115,8 @@ SECTIONS = {
         ("prbc", "VARCHAR"), ("prbc_number", "INTEGER"), ("prbc_volume", "FLOAT"),
     ],
     "RENAL (H7)": [
-        ("aki", "VARCHAR"), ("aki_date", "DATE"), ("aki_dialysis", "BOOLEAN"),
-        ("aki_oliguria", "BOOLEAN"), ("aki_peak_creatinine", "FLOAT"),
+        ("aki", "VARCHAR"), ("aki_date", "DATE"), ("aki_dialysis", "VARCHAR"),
+        ("aki_oliguria", "VARCHAR"), ("aki_peak_creatinine", "FLOAT"),
         ("aki_stage1", "BOOLEAN"), ("aki_stage2", "BOOLEAN"), ("aki_stage3", "BOOLEAN"),
     ],
     "OPHTHALMOLOGY / ROP (H7)": [
