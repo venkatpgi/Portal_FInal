@@ -552,3 +552,6 @@
   flex: none; border-radius: 4px; accent-color: #0f766e;
 }
 .ae-table .ae-ongoing { white-space: nowrap; }
+
+/* "Linked to SAE report ... Apply: Yes" wraps inside the column (PI 2026-12-04) */
+.ae-table .ae-sae-link { white-space: normal; overflow-wrap: anywhere; max-width: 170px; line-height: 1.35; }
