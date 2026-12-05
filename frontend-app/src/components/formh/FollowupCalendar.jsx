@@ -4,8 +4,10 @@ import PortalDateInput from "../PortalDateInput";
 // come (36 / 40 / 44 wk PMA, window ± 2 days), or record why no date could
 // be fixed. Server rules: backend/followup_booking.py. The calendar is built
 // from the SAVED Form H, so an unsaved outcome / discharge date is saved
-// first. Submit of Form H waits until every checkpoint is booked
-// (onStatus(false)).
+// first. Only the NEXT checkpoint must be booked (PI 2026-12-05): 36 wk at
+// discharge, 40 wk at the 36 wk assessment, 44 wk at the 40 wk assessment
+// (server: row.required / row.book_at). Submit of Form H waits until the
+// required one is booked (onStatus(false)).
 import React, { useCallback, useEffect, useState } from "react";
 import api from "../../api/axios";
 import { useAuth } from "../../context/AuthContext";
@@ -315,6 +317,14 @@ export default function FollowupCalendar({ enrollmentId, outcome, dischargeDate,
                             />
                             {r.problem && r.problem !== "not booked" && (
                               <div className="fu-cal-field-error">{r.problem}</div>
+                            )}
+                            {r.book_at && !it.booked_date && !it.not_booked_reason && (
+                              <div className="fu-cal-later">
+                                Not needed now: book it at the {r.book_at} wk assessment (or now, if the family wishes).
+                              </div>
+                            )}
+                            {r.required && !it.booked_date && !it.not_booked_reason && (
+                              <div className="fu-cal-field-error">Book this date now (next check-up).</div>
                             )}
                           </div>
                           {(r.clinic_days || []).length > 0 && (

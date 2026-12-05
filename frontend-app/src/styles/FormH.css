@@ -1305,3 +1305,6 @@
   color: var(--fh-indigo);
   margin-bottom: 8px;
 }
+
+/* optional later booking (PI 2026-12-05) */
+.fu-cal-later { margin-top: 4px; font-size: 12px; color: #0f766e; font-weight: 600; line-height: 1.35; }

@@ -105,7 +105,8 @@ def test_save_complete_and_clear(db):
     assert fb.booking_text(db.query(FollowupBooking).filter_by(checkpoint=44).one()) == \
         "Not booked: Mother to call after travel"
     cal = fb.save(db, EID, [{"checkpoint": 44}], "nurse1", TODAY)       # blank clears
-    assert cal["complete"] is False and db.query(FollowupBooking).count() == 2
+    # 44 wk is booked at the 40 wk assessment (PI 2026-12-05): still complete
+    assert cal["complete"] is True and db.query(FollowupBooking).count() == 2
     assert db.query(FollowupBooking).filter_by(checkpoint=36).one().booked_by == "nurse1"
 
 
@@ -268,3 +269,38 @@ def test_clinic_day_suggestions(db):
     cal = fb.save(db, EID, [{"checkpoint": 36, "booked_date": "2026-12-15", "mode": "Telephone"}], "n", TODAY)
     assert cal["rows"][0]["not_clinic_day"] is False
     assert fb.clinic_days(date(2026, 12, 14), date(2026, 12, 15), [2, 4]) == []   # no clinic day in range
+
+
+
+# ------------------------------------------------------------------ next check-up only (PI 2026-12-05)
+def test_only_the_next_checkpoint_is_required(db):
+    cal = fb.save(db, EID, [{"checkpoint": 36, "booked_date": "2026-12-16", "mode": "Clinic visit"}], "n", TODAY)
+    r36, r40, r44 = cal["rows"]
+    assert cal["complete"] is True and r36["required"] and not r40["required"]
+    assert r40["state"] == "bookable" and r40["problem"] is None and r40["book_at"] == 36
+    assert r44["state"] == "bookable" and r44["book_at"] == 40
+    ctx = {"now": datetime(2026, 12, 15, 6), "today": TODAY, "followup_cal": [_cal(db, TODAY)]}
+    assert dc.check_followup_not_booked(ctx) == []
+    # 36 wk assessed on Form I: 40 wk now needs its date
+    db.info["state"]["baby"] = baby(so=form_i(encounter36_method="Direct"))
+    later = date(2026, 12, 18)
+    cal = fb.calendar(db, EID, later)
+    assert cal["rows"][1]["required"] and cal["rows"][1]["problem"] == "not booked" and cal["complete"] is False
+    (q,) = dc.check_followup_not_booked({"now": datetime(2026, 12, 18, 6), "today": later,
+                                         "followup_cal": [_cal(db, later)]})
+    assert q["facts"] == {"checkpoints": [40]} and q["title"] == "Next follow-up date not booked"
+
+
+def test_parent_slip_says_clinic_visit_or_telephone(db):
+    _book_all(db)
+    cal = fb.calendar(db, EID, TODAY)
+    import re
+    import zlib
+    pdf = fb.slip_pdf(cal, NS(place="Clinic", days_times="Mon", phone="0172"), None, "PGIMER")
+    text = pdf
+    for m in re.findall(rb"stream\r?\n(.*?)\r?\nendstream", pdf, re.S):
+        try:
+            text += zlib.decompress(m)
+        except zlib.error:
+            pass
+    assert b"CLINIC VISIT" in text and b"TELEPHONE CALL" in text
