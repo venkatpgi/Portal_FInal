@@ -51,7 +51,7 @@ def test_time_points_dates_and_order():
     assert r["rop"]["items"][0]["status"] == "done"
     assert r["cp36"]["date"] == "2026-12-05" and r["cp36"]["items"][0]["status"] == "due"
     assert "assess on the ward" in r["cp36"]["items"][0]["status_text"]
-    assert [i["form"] for i in r["cp40"]["items"]] == ["Form I", "Form K", "Form F"]
+    assert [i["form"] for i in r["cp40"]["items"]] == ["Form I", "Form L", "Form F"]
     assert r["end"]["items"][0]["status_text"] == "at discharge"
     assert c["status"] == "Admitted (Nursery)" and c["now"] == "DOL 35 · PMA 34+5"
     assert c["next"]["label"] == "36 wk PMA" and c["next"]["text"].endswith("(in 9 days)")
@@ -66,7 +66,7 @@ def test_discharged_and_died():
     r = by_key(c)
     assert r["end"]["date"] == "2026-11-20" and r["end"]["label"] == "Discharge"
     forms = {i["text"]: i for i in r["end"]["items"]}
-    assert forms["Follow-up dates booked (calendar H12.6)"]["status"] == "done"
+    assert forms["Next follow-up date booked (calendar H12.6)"]["status"] == "done"
     assert forms["Final cranial USG (before discharge)"]["status"] == "overdue"
     assert len(r["cp40"]["items"]) == 2 and r["cp40"]["items"][1]["status_text"] == "not in the MRI subset"
     assert c["status"] == "Discharged 20 Nov 26"
