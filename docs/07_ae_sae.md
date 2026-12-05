@@ -173,7 +173,18 @@ Known gap: hyperglycaemia from Helper 4 only sees readings > 180 mg/dL
   causality and sponsor causality ("Causality: same as SAE 1 for all").
   **"Death" ticked under an SAE's seriousness = that SAE led to the death**: no
   end date ("Ongoing at death", refused otherwise), outcome Fatal, and the
-  report is fatal (section IV Death: date of death, 16.2). Section III is a
+  report is fatal (section IV Death: date of death, 16.2).
+  **An SAE written as "Death" is the death itself, not an event** (PI
+  2026-12-04; `sae_rules.is_death_term`: any term starting with the word
+  "Death", e.g. the portal's draft row or "Death, cause not known"): it has its
+  **date of death only** — no onset of its own (the date of death is stored as
+  its onset), no end date, no Ongoing; grade 5, outcome Fatal, seriousness
+  Death. Form Y clears those boxes when the term is typed, and the server
+  refuses an end date on it. Where the cause of death is not known, staff press
+  **"+ Death, cause not known"** (one per report). The AE form and the SAE list
+  show "Not applicable (death)" in place of its end date, and the AE form
+  refuses an end date on a "Death" row. An SAE that *led to* the death is
+  different: it keeps its own onset and is "Ongoing at death" (above). Section III is a
   read-only summary (count, first onset, highest grade, which SAE met which
   criterion). Report level: report type and dates, narrative, IEC items,
   reporter, investigator. Switching format keeps what is typed (one SAE ↔ SAE
