@@ -1462,3 +1462,34 @@ SAE_REPORT_WITHDRAWN_PATCHES = [
     "ALTER TABLE sae_reports ADD COLUMN IF NOT EXISTS withdrawn_by VARCHAR",
     "ALTER TABLE sae_reports ADD COLUMN IF NOT EXISTS withdrawn_reason TEXT",
 ]
+
+
+# Form H Yes/No columns first made BOOLEAN by migrate_neonatal_morbidities.py
+# while the model, schema and form use "Yes"/"No" text. A saved "Yes" became
+# true and Form H failed to load for that baby (01-C-099, PI 2026-12-05).
+# Turn each one back into VARCHAR, keeping the answer (true -> "Yes",
+# false -> "No"). Guarded: does nothing once the column is already text.
+FORM_H_YES_NO_TEXT_PATCHES = [
+    """
+    DO $$
+    DECLARE col text;
+    BEGIN
+        FOREACH col IN ARRAY ARRAY[
+            'nec_resection', 'nec_stoma', 'aki_dialysis', 'aki_oliguria'
+        ] LOOP
+            IF EXISTS (
+                SELECT 1 FROM information_schema.columns
+                WHERE table_name = 'neonatal_morbidities'
+                  AND column_name = col
+                  AND data_type = 'boolean'
+            ) THEN
+                EXECUTE format(
+                    'ALTER TABLE neonatal_morbidities ALTER COLUMN %1$I TYPE VARCHAR '
+                    'USING CASE WHEN %1$I IS TRUE THEN ''Yes'' '
+                    'WHEN %1$I IS FALSE THEN ''No'' END', col
+                );
+            END IF;
+        END LOOP;
+    END $$;
+    """,
+]

@@ -2932,6 +2932,10 @@ def get_vascular_access_prefill(
         # clinician's judgment, so this is surfaced as an advisory note in
         # the UI rather than auto-checking a specific complication type.
         "line_complication_any": any_day("line_complication"),
+        # Q211 "None" (PI 2026-12-05): True when no day logged a line
+        # complication, False when one did (Form H then shows "Answers
+        # differ" if None is ticked; the type is still the clinician's call).
+        "line_comp_none": not any_day("line_complication"),
         "evidence": _evidence_yes(logs, "Helper 4", [
             ("picc", lambda l: l.picc_in_situ is True),
             ("uvc", lambda l: l.uvc_in_situ is True),
@@ -3806,7 +3810,7 @@ def get_gi_prefill(
     nec_age_days = None
     nec_days = [l.nicu_day for l in logs if l.nec_suspected is True]
     if nec_days:
-        nec_age_days = min(nec_days) - 1 + age_shift
+        nec_age_days = max(0, min(nec_days) - 1 + age_shift)   # never below 0 (PI 2026-12-05)
         if nicu and nicu.day1_date:   # Day 1 date = first sheet
             nec_date = (nicu.day1_date + timedelta(days=min(nec_days) - 1)).isoformat()
 
@@ -4926,7 +4930,7 @@ def get_resp_prefill(
         "extubation_failure": "Yes" if any_day("extub_failure") else "No",
         "extubation_episodes": count_days("extub_failure") or None,
         "apnea": "Yes" if apnea_days else "No",
-        "apnea_onset_age": (min(apnea_days) - 1 + _sheet_age_shift(db, enrollment_id)) if apnea_days else None,
+        "apnea_onset_age": max(0, min(apnea_days) - 1 + _sheet_age_shift(db, enrollment_id)) if apnea_days else None,   # never below 0 (PI 2026-12-05)
         "caffeine_used": "Yes" if any_day("caffeine") else "No",
         "caffeine_duration": count_days("caffeine") or None,
         **steroid_cum_prefill,
@@ -5231,7 +5235,7 @@ def get_post_resus_prefill(
         death_days = sorted({l.nicu_day for l in metab_logs if l.survived_the_day is False})
         if death_days:
             death_day = min(death_days)
-            age_days = death_day - 1 + _sheet_age_shift(db, enrollment_id)   # age, not sheet (PI 2026-11-30)
+            age_days = max(0, death_day - 1 + _sheet_age_shift(db, enrollment_id))   # age, not sheet (PI 2026-11-30); never below 0 (PI 2026-12-05)
             death_date = date_for(death_day)
             mortality_7_days = "Yes" if age_days <= 7 else "No"
             mortality_28_days = "Yes" if age_days <= 28 else "No"
