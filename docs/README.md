@@ -292,8 +292,9 @@ withdrawn" ends the list. Randomised babies born since the trial start.
 ## Follow-up calendar on Form H (PI 2026-11-19)
 
 `backend/followup_booking.py`, table `followup_bookings` (one row per baby
-and checkpoint), API `routers/followup_bookings.py`, card H12.6 on Form H
-(`components/formh/FollowupCalendar.jsx`).
+and checkpoint), API `routers/followup_bookings.py`, card H12.6 on **Form H12 –
+Hospital Course** (`components/formh/FollowupCalendar.jsx`; stays open after
+discharge for the next booking; Form I's 36 / 40 wk sections link to it).
 - **When:** the saved Form H outcome is one where the baby leaves alive
   (Discharged, Back referred, Discharged home on request, Left Against
   Medical Advice). Built from the saved Form H: if the outcome or discharge
@@ -306,10 +307,20 @@ and checkpoint), API `routers/followup_bookings.py`, card H12.6 on Form H
   reason no date could be fixed (family will call; back-referral hospital will
   arrange; lives far away, telephone later; Other + text). The server refuses
   dates outside that range (422).
-- **Required (PI):** the web form will not **Submit** Form H until every
-  bookable checkpoint has a date or a reason (Save still works). The tablet
-  has no calendar yet: data query `FOLLOWUP_NOT_BOOKED` (24 h after the
-  discharge date, while a window is still to come).
+- **Required (PI 2026-12-05): only the next check-up.** At discharge the first
+  checkpoint still to come (usually 36 wk) needs a date or a reason; 40 wk
+  becomes required once the 36 wk assessment is on Form I (or done in the
+  NICU), 44 wk once the 40 wk one is (`row.required`; later rows show "book it
+  at the N wk assessment", `row.book_at`, and may be booked early). The web
+  form will not **Submit** Form H until the required one is booked (Save still
+  works). Data query `FOLLOWUP_NOT_BOOKED` ("Next follow-up date not booked",
+  24 h after it becomes required, while its window is still to come).
+- **Clinic visit or telephone call (PI 2026-12-05):** the parent slip says it
+  for each check-up in capitals (CLINIC VISIT: come to the clinic / TELEPHONE
+  CALL: we will call you), shows the clinic address only when there is a
+  clinic visit, and a later check-up not yet booked reads "Fixed at the N-week
+  check-up". The follow-up list shows "Booked 04 Dec 2026: clinic visit" /
+  ": telephone call" (timeline) or "(Clinic visit)" / "(Telephone)" (list).
 - **Emails (Site PI + Site Scientists, IDs only, hourly / on-save run):**
   *booked* once the calendar is complete, again whenever it changes (any
   hour; audit table `followup_booking_notice`); *reminder* 2 days before a

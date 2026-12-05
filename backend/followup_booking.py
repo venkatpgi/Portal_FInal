@@ -13,8 +13,13 @@ Per checkpoint (calendar()):
             in the NICU and record it on Form I (nothing to book)
   bookable  a date from the later of (window start, day the baby left) to the
             window end (checkpoint date + 2 days); Clinic visit or Telephone
-The web form will not Submit Form H until every bookable checkpoint has a
-date or a reason. The tablet has no calendar yet: query FOLLOWUP_NOT_BOOKED.
+Only the NEXT checkpoint must be booked (PI 2026-12-05): at discharge the
+first one still to come (usually 36 weeks); 40 weeks once the 36-week
+assessment is on Form I, 44 once the 40-week one is ("required"). Later dates
+may be booked early but need not be. The web form will not Submit Form H
+until the required checkpoint has a date or a reason; after discharge the
+calendar stays open on Form H12 for the next booking. The tablet has no
+calendar yet: query FOLLOWUP_NOT_BOOKED.
 
 Emails to the Site PI and Site Scientists (IDs only):
   booked    once the calendar is complete, and again whenever it changes
@@ -110,6 +115,8 @@ def _nicu_satisfied(form_i, wk, booking) -> bool:
 
 
 def _booking_row_complete(row: dict, booking) -> bool:
+    if row["state"] == "bookable" and not row.get("required") and not row.get("problem"):
+        return True                   # booked later, at the previous assessment
     if row["state"] == "done":
         return True
     if row["state"] == "ended":
@@ -133,6 +140,8 @@ def checkpoints(baby: dict, left_on: date | None, today: date, booked: dict,
                                                          baby["death_date"], today)}
     out = []
     chain_ok = True
+    must_book = True      # the next bookable checkpoint is required (PI 2026-12-05)
+    prev_wk = None
     for wk in fd.CHECKPOINTS:
         due = fd.checkpoint_date(baby["dob"], baby["ga_days"], wk)
         if due is None:
@@ -151,7 +160,8 @@ def checkpoints(baby: dict, left_on: date | None, today: date, booked: dict,
                "nicu_satisfied": False, "form_i_done": fi_done,
                "form_i_method": fi_method if fi_done and fi_method else None,
                "completed_source": None, "problem": None,
-               "clinic_days": [], "not_clinic_day": False, "locked_reason": None}
+               "clinic_days": [], "not_clinic_day": False, "locked_reason": None,
+               "required": False, "book_at": None}
         if fi_done:
             row["state"] = "done"
             row["nicu_satisfied"] = True
@@ -180,14 +190,22 @@ def checkpoints(baby: dict, left_on: date | None, today: date, booked: dict,
                 row["problem"] = (f"booked {fd.fmt(b.booked_date)} is outside {fd.fmt(row['earliest'])} – "
                                   f"{fd.fmt(row['latest'])}: book again")
             elif not (b and (b.booked_date or b.not_booked_reason)):
-                row["problem"] = "not booked"
+                if must_book:
+                    row["problem"] = "not booked"
+                else:
+                    row["book_at"] = prev_wk      # booked at that checkpoint's assessment
+            row["required"] = must_book
+            must_book = False
 
         if row["state"] in ("in_nicu", "bookable") and not chain_ok:
             row["locked_reason"] = out[-1]["checkpoint"] if out else None
             row["state"] = "locked"
             row["problem"] = None
 
+        if row["state"] in ("done", "in_nicu"):
+            must_book = True              # the next checkpoint after an assessment is required
         out.append(row)
+        prev_wk = wk
         if row["state"] == "ended":
             break
         chain_ok = chain_ok and _booking_row_complete(row, b)
@@ -509,19 +527,29 @@ def slip_pdf(cal: dict, clinic, baby_name: str | None, site_display: str) -> byt
              line("Date of birth", fd.fmt(cal["dob"]) if cal.get("dob") else None),
              line("Went home / referred on", fd.fmt(cal["left_on"]) if cal.get("left_on") else None),
              Spacer(1, 5 * mm),
-             Paragraph("Your baby's check-ups are important for the study. Please come (or take the call) on "
-                       "these dates.", body), Spacer(1, 3 * mm)]
-    data = [[Paragraph(x, head) for x in ("Check-up", "Date", "How", "If you cannot come that day")]]
+             Paragraph("Your baby's check-ups are important for the study. Each check-up below is either a "
+                       "<b>clinic visit</b> (please come to the clinic) or a <b>telephone call</b> (please keep "
+                       "your phone with you; we will call you).", body), Spacer(1, 3 * mm)]
+    data = [[Paragraph(x, head) for x in ("Check-up", "Date", "Clinic visit or telephone call",
+                                          "Possible dates")]]
+    any_clinic = False
     for r in cal["rows"]:
         if r["state"] != "bookable":
             continue
         if r["booked_date"]:
-            when, how = fd.fmt(r["booked_date"]), ("Come to the clinic" if r["mode"] == "Clinic visit"
-                                                    else "We will telephone you")
+            when = fd.fmt(r["booked_date"])
+            if r["mode"] == "Clinic visit":
+                how, any_clinic = "<b>CLINIC VISIT</b>: come to the clinic", True
+            elif r["mode"] == "Telephone":
+                how = "<b>TELEPHONE CALL</b>: we will call you; no need to come"
+            else:
+                how = "We will tell you whether to come or wait for our call"
+        elif r.get("book_at"):
+            when, how = f"Fixed at the {r['book_at']}-week check-up", ""
         else:
             when, how = "We will call you to fix the date", ""
         data.append([Paragraph(f"{r['checkpoint']} weeks", bold), Paragraph(escape(when), bold),
-                     Paragraph(escape(how), body),
+                     Paragraph(how, body),
                      Paragraph(escape(f"any day {fd.fmt(r['earliest'])} to {fd.fmt(r['latest'])}"), body)])
     if len(data) == 1:
         data.append([Paragraph("No check-up left to book.", body), "", "", ""])
@@ -530,12 +558,17 @@ def slip_pdf(cal: dict, clinic, baby_name: str | None, site_display: str) -> byt
                            ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
                            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                            ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 6)]))
-    story += [t, Spacer(1, 6 * mm),
-              line("Where", clinic.place if clinic else None),
-              line("Clinic days and times", clinic.days_times if clinic else None),
-              line("Phone (to change a date or if the baby is unwell)", clinic.phone if clinic else None),
+    story += [t, Spacer(1, 6 * mm)]
+    if any_clinic:
+        story += [Paragraph("<b>For a clinic visit</b>", body),
+                  line("Where", clinic.place if clinic else None),
+                  line("Clinic days and times", clinic.days_times if clinic else None)]
+    story += [line("Phone (to change a date, if you miss our call, or if the baby is unwell)",
+                   clinic.phone if clinic else None),
               Spacer(1, 6 * mm),
-              Paragraph("Please bring this slip and the discharge summary to every visit.", small)]
+              Paragraph(("Please bring this slip and the discharge summary to every clinic visit. "
+                         if any_clinic else "") + "For a telephone call, please keep this slip near the phone.",
+                        small)]
     buf = BytesIO()
     SimpleDocTemplate(buf, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=15 * mm,
                       bottomMargin=15 * mm, title="Follow-up appointments").build(story)

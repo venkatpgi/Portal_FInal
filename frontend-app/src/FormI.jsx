@@ -1951,6 +1951,12 @@ export default function FormI() {
             <Mini label="22. Method of Encounter">
               <RSelect name="encounter36_method" options={["Direct", "Telephonic", "External Hospital"]} />
             </Mini>
+            {formData.encounter36_method && (
+              // PI 2026-12-05: the 40 wk date is booked at this assessment
+              <button type="button" className="fi-book-next" onClick={() => navigate(`/form-h12/${enrollmentId}`)}>
+                Book the 40 wk follow-up date (Form H12, calendar H12.6) →
+              </button>
+            )}
             {formData.encounter36_method === "Telephonic" && (
               <>
                 <Mini label="23. If Telephonic">
@@ -2078,6 +2084,12 @@ export default function FormI() {
             <Mini label="42. Method of Encounter">
               <RSelect name="encounter40_method" options={["Direct", "Telephonic", "External Hospital"]} />
             </Mini>
+            {formData.encounter40_method && (
+              // PI 2026-12-05: the 44 wk date is booked at this assessment
+              <button type="button" className="fi-book-next" onClick={() => navigate(`/form-h12/${enrollmentId}`)}>
+                Book the 44 wk follow-up date (Form H12, calendar H12.6) →
+              </button>
+            )}
             {formData.encounter40_method === "Telephonic" && (
               <>
                 <Mini label="43. If Telephonic">

@@ -121,6 +121,7 @@ def timeline(baby: dict, today: date, *, scan_dates: list, rop, mri, booked: dic
     g = (lambda k: getattr(so, k, None)) if so is not None else (lambda k: None)
     scan_dols = sorted((d - dob).days + 1 for d in scan_dates if d and dob)
     fi, ff, fg, fh, fk = (f"/form-i/{eid}", f"/form-f/{eid}", f"/form-g/{eid}", f"/form-h/{eid}", f"/form-k/{eid}")
+    fh12 = f"/form-h12/{eid}"
     fb = baby.get("form_b")
     fbr = form_b_route(fb, eid)
     rows = []
@@ -204,7 +205,9 @@ def timeline(baby: dict, today: date, *, scan_dates: list, rop, mri, booked: dic
             it = item("Form I", what[wk], "due", "date unknown", fi, due)
         else:
             s = r["status"]
-            m = {"done": ("done", "Done"), "booked": ("booked", f"Booked {fmt(r.get('booked'))}"),
+            how = {"Clinic visit": "clinic visit", "Telephone": "telephone call"}.get(r.get("mode") or "", "")
+            m = {"done": ("done", "Done"),
+                 "booked": ("booked", f"Booked {fmt(r.get('booked'))}" + (f": {how}" if how else "")),
                  "overdue": ("overdue", f"Overdue (window closed {fmt(r['window_to'])})"),
                  "window": ("due_now", f"due now (to {fmt(r['window_to'])})"),
                  "in_nicu": ("due" if today < r["window_from"] else "due_now",
@@ -236,16 +239,17 @@ def timeline(baby: dict, today: date, *, scan_dates: list, rop, mri, booked: dic
 
     # Discharge (or death) row
     if died and death_date:
-        items = [item("Form H", "Outcome Died, date and time; Form Y / SAE", "done" if form_h_done else "overdue",
-                      "Done" if form_h_done else "Form H not complete", fh, death_date)]
+        items = [item("Form H12", "Outcome Died, date and time; SAE Report", "done" if form_h_done else "overdue",
+                      "Done" if form_h_done else "Form H / H12 not complete", fh12, death_date)]
         dg = designated_gender_item(fb, death_date, fbr)
         if dg:
             items.append(dg)
         add("end", "Death", death_date, "", items)
     else:
-        items = [item("Form H", "Complete (hospital course, outcome)",
+        items = [item("Form H / H12", "Complete (Form H morbidities; Form H12 hospital course and outcome)",
                       ("done" if form_h_done else ("at_discharge" if end is None else "overdue")),
-                      ("Done" if form_h_done else ("at discharge" if end is None else "Form H not complete")), fh, end),
+                      ("Done" if form_h_done else ("at discharge" if end is None else "Form H / H12 not complete")),
+                      fh12, end),
                  item("Form I", "Overall: support days, sepsis, death in hospital",
                       ("done" if _answered(g("mortality_in_hospital")) and _answered(g("sepsis_overall"))
                        else ("at_discharge" if end is None else "overdue")),
@@ -265,10 +269,10 @@ def timeline(baby: dict, today: date, *, scan_dates: list, rop, mri, booked: dic
         if dg:
             items.append(dg)
         if calendar_complete is not None:
-            items.append(item("Form H", "Follow-up dates booked (calendar H12.6)",
+            items.append(item("Form H12", "Next follow-up date booked (calendar H12.6)",
                               "done" if calendar_complete else ("at_discharge" if end is None else "overdue"),
                               "Done" if calendar_complete else ("at discharge" if end is None else "Not booked"),
-                              fh, end))
+                              fh12, end))
         add("end", "Discharge", end, "" if end else "when it happens", items)
 
     # order by date; the discharge row of an admitted baby goes before the next checkpoint not yet reached

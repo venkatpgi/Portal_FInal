@@ -59,7 +59,7 @@ def rows_for(baby: dict, today: date, booked: dict, rop) -> list[dict]:
             break
         frm, to = due - timedelta(days=fd.WINDOW_DAYS), due + timedelta(days=fd.WINDOW_DAYS)
         row = {"assessment": f"Form I {wk} wk PMA", "kind": "form_i", "checkpoint": wk, "due": due,
-               "window_from": frm, "window_to": to, "booking": None, "booked": None}
+               "window_from": frm, "window_to": to, "booking": None, "booked": None, "mode": None}
         b = booked.get((eid, wk))
         if fbk._done(so, wk):
             row.update(status="done", text="Done on Form I")
@@ -68,14 +68,19 @@ def rows_for(baby: dict, today: date, booked: dict, rop) -> list[dict]:
         else:
             st = _stage(due, frm, to, today)
             row["booking"] = fbk.booking_text(b)
+            prev = fd.CHECKPOINTS[fd.CHECKPOINTS.index(wk) - 1] if fd.CHECKPOINTS.index(wk) else None
+            later = (b is None and not admitted and prev is not None and not fbk._done(so, prev))
             if st != "overdue" and b is not None and b.booked_date:
                 row["booked"] = b.booked_date
+                row["mode"] = b.mode
                 row.update(status="booked", text=f"{fbk.booking_text(b)}; {_when(st, due, to, today)}")
             elif admitted and st != "overdue":
                 row.update(status="in_nicu", text=f"Baby admitted: assess on the ward, {_when(st, due, to, today)}")
             else:
                 row.update(status=st, text=_when(st, due, to, today)
-                           + (f"; {fbk.booking_text(b)}" if b is not None and fbk.booking_text(b) else ""))
+                           + (f"; {fbk.booking_text(b)}" if b is not None and fbk.booking_text(b) else "")
+                           # PI 2026-12-05: booked at the previous check-up's assessment
+                           + (f"; date to be booked at the {prev} wk assessment" if later and st != "overdue" else ""))
         out.append(row)
     # outpatient ROP screen: left alive by DOL 30 with no Form G visit
     end = baby["end"]

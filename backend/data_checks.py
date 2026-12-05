@@ -526,10 +526,12 @@ def check_followup_not_booked(ctx):
                 and r["latest"] >= ctx["today"]]
         if miss:
             wks = ", ".join(f"{r['checkpoint']} wk ({_fmt_d(r['earliest'])} – {_fmt_d(r['latest'])})" for r in miss)
-            out.append(finding(c["site"], "enrollment", c["enrollment_id"], "Follow-up not booked at discharge",
-                               f"{c['enrollment_id']}: {c['outcome']} {_fmt_d(c['left_on'])}; no follow-up date "
-                               f"booked for {wks}. Book the dates on Form H (Follow-up calendar), or record why "
-                               "they could not be booked.",
+            out.append(finding(c["site"], "enrollment", c["enrollment_id"], "Next follow-up date not booked",
+                               f"{c['enrollment_id']}: {c['outcome']} {_fmt_d(c['left_on'])}; no date booked for "
+                               f"the next follow-up, {wks}. Book it on Form H12 – Hospital Course (follow-up "
+                               "calendar H12.6), or record why it could not be booked. Only the next check-up "
+                               "needs a date: 36 wk at discharge, 40 wk at the 36 wk assessment, 44 wk at the "
+                               "40 wk assessment.",
                                {"checkpoints": [r["checkpoint"] for r in miss]}, c["left_on"]))
     return out
 
