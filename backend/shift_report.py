@@ -166,7 +166,7 @@ def render_pdf(r: dict) -> bytes:
     else:
         story.append(Paragraph("None in the next 14 days.", cell))
     story += [Spacer(1, 3 * mm),
-              Paragraph("Area: Location on the latest Helper 5 entry, with its day of life. Auto-detected: found from "
+              Paragraph("Area: Location on the latest Helper 4 entry, with its day of life. Auto-detected: found from "
                         "the portal data, not yet on the AE form. IDs only: do not add names or photographs.", small)]
     out = BytesIO()
     SimpleDocTemplate(out, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=14 * mm,

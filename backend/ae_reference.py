@@ -717,7 +717,7 @@ def detect_metab_renal_vasc_eye_candidates(logs, day1_date=None, sheet1_date=Non
         out.append(_episode(
             "hyperglycemia", grade, days,
             f"Highest glucose {worst:g} mg/dL across {len(hyper)} day(s). "
-            "Note: Helper 5 stores a glucose reading above 125 mg/dL "
+            "Note: Helper 4 stores a glucose reading above 125 mg/dL "
             "(PI-confirmed cutoff; CRF text >180 was a documentation error)."
         ))
 
@@ -1527,7 +1527,10 @@ def detect_resp_misc_candidates(nm, resp_logs, inf_logs, metab_logs, day1_date=N
         ("cholestasis", "cholestasis", inf_logs, "cholestasis", "Infect/GI/Hema"),
         ("ventriculomegaly_hydrocephalus", "ventriculomegaly_present", resp_logs, "ventriculomegaly", "Resp/CV/Neuro"),
     ):
-        c = _fh_or_daylog_presence(slug, nm, nm_attr, day_logs, day_attr, sheet1_date or day1_date, source_label)
+        # Cholestasis left Form H (PI 2026-12-04, Q92 removed): its old stored
+        # "No" must not hide the day logs, so cholestasis is day-log only now.
+        form_h = None if slug == "cholestasis" else nm
+        c = _fh_or_daylog_presence(slug, form_h, nm_attr, day_logs, day_attr, sheet1_date or day1_date, source_label)
         if c:
             out.append(c)
 

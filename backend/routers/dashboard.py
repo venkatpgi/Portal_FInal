@@ -853,13 +853,13 @@ def _build_rows(ga_counts_by_site, never_checked_by_site, never_checked_reasons_
     followup_labels = {9: "Status at 36 weeks PMA", 10: "Status at 40 weeks PMA", 11: "Status at 44 weeks PMA"}
     followup_source = (
         "Randomised (Form B) babies only. Expected date = date of birth + (target PMA − "
-        "gestation at birth). \"Died\" = Form I death at this checkpoint, or a death on Form H / Helper 5 "
+        "gestation at birth). \"Died\" = Form I death at this checkpoint, or a death on Form H / Helper 4 "
         "by then. \"Assessed\" = Form I method of encounter entered. \"Lost to follow-up\" = expected date "
         "has passed by more than {grace} days with no assessment or death recorded; \"Awaiting\" = "
         "expected date not yet reached."
     ).format(grace=GRACE_DAYS)
     state_labels = [
-        ("died", "Died", None, "Form I death at this checkpoint, or Form H / Helper 5 death on or before it."),
+        ("died", "Died", None, "Form I death at this checkpoint, or Form H / Helper 4 death on or before it."),
         ("assessed", "Assessed", None, "Form I — method of encounter entered for this PMA checkpoint."),
         ("ltfu", "Lost to follow-up", "ltfu",
          f"Expected assessment date passed by more than {GRACE_DAYS} days with neither an "
@@ -979,7 +979,7 @@ FORM_KEYS = [
     ("form_e",    "Form E — NICU Admission"),
     ("form_f",    "Form F — Cranial USG"),
     ("form_h",    "Form H — Neonatal Morbidities"),
-    ("form_j",    "Form J — External Hospital Outcomes"),
+    ("form_j",    "Form K — External Hospital Outcomes"),
     ("fio2_auc",  "FiO₂ AUC Logs"),
     ("resp_cv",   "Resp/CV/Neuro Logs"),
     ("infect_gi", "Infect/GI/Hema Logs"),

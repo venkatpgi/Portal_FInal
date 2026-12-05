@@ -154,7 +154,7 @@ def suggest_brain_injury(
             left = ""
             if outcome in WENT_HOME | {BACK_REFERRED} and discharge_date and discharge_date < target_date:
                 left = f"{outcome} on {_fmt(discharge_date)}; "
-            notes.append(f"{left}{seen}: needs {rule}" + (f" or the Form J {checkpoint}-week visit" if kind == "cpvl" else ""))
+            notes.append(f"{left}{seen}: needs {rule}" + (f" or the Form K {checkpoint}-week visit" if kind == "cpvl" else ""))
 
     # Disagreement: a summary source (Form H: worst grade over the stay, both
     # sides) below the threshold for a period in which another source records

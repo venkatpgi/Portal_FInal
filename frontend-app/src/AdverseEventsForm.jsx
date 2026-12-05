@@ -180,6 +180,23 @@ const aeGradeProblem = (row, lim) =>
 
 // A row with nothing in it (the empty first row YES adds): the scan fills it
 // instead of adding its rows after it (PI 2026-12-04).
+// PI 2026-12-04: a grade 4 / 5 AE is usually an SAE; flag it when Converted to
+// SAE is not Yes (a judgement, not a block), and a grade 1-2 AE marked Yes.
+const aeSaeCheck = (row) => {
+  const g = Number(row?.grade) || 0;
+  const name = (row?.description || "").trim();
+  if (!name && !row?.definition_no) return "";
+  if (g >= 4 && row?.converted_to_sae !== "Yes") {
+    return row?.converted_to_sae === "No"
+      ? `Grade ${g} marked as not an SAE: confirm it meets no seriousness criterion.`
+      : `Grade ${g}: usually an SAE. If it is, choose Yes and file the SAE Report; if not, choose No.`;
+  }
+  if (g && g <= 2 && row?.converted_to_sae === "Yes") {
+    return `Grade ${g} marked as an SAE: check the grade, or that it meets a seriousness criterion.`;
+  }
+  return "";
+};
+
 const rowIsEmpty = (e) => !["description", "definition_no", "start_date", "end_date",
   "severity_desc", "grade", "converted_to_sae", "row_id"].some((k) => String(e?.[k] ?? "").trim());
 
@@ -329,7 +346,15 @@ export default function AdverseEventsForm() {
     api.get(`/sae-report/${encodeURIComponent(eid)}`)
       .then((res) => {
         if (cancelled) return;
-        setLinkedSaes((Array.isArray(res.data) ? res.data : []).filter((r) => r && r.linked_ae));
+        // one entry per linked AE: a "Several SAEs" report links one AE per SAE
+        // (events[].linked_ae), a one-SAE report its linked_ae (PI 2026-12-04)
+        const links = [];
+        (Array.isArray(res.data) ? res.data : []).filter((r) => r && !r.withdrawn_at).forEach((r) => {
+          const evs = Array.isArray(r.events) ? r.events.filter((e) => e && e.linked_ae) : [];
+          if (evs.length) evs.forEach((e) => links.push({ ...r, linked_ae: e.linked_ae }));
+          else if (r.linked_ae) links.push(r);
+        });
+        setLinkedSaes(links);
       })
       .catch(() => { if (!cancelled) setLinkedSaes([]); });
     return () => { cancelled = true; };
@@ -436,6 +461,12 @@ export default function AdverseEventsForm() {
 
   const scanForCandidates = async () => {
     if (!formData.enrollment_id) return;
+    // PI 2026-12-04: the scan fills the table only after YES is chosen
+    if (formData.has_adverse_event !== "Yes") {
+      setScanMessage("⚠ Choose YES under “Any adverse event reported?” first, then press Scan.");
+      setTimeout(() => setScanMessage(""), 8000);
+      return;
+    }
     setScanning(true);
     setScanMessage("");
     try {
@@ -504,7 +535,7 @@ export default function AdverseEventsForm() {
         setScanMessage(
           `Added ${toAdd.length} candidate event${toAdd.length > 1 ? "s" : ""} — review and edit before saving.${dupeNote}`,
         );
-        return { ...p, has_adverse_event: "Yes", events: [...existing, ...toAdd] };
+        return { ...p, events: [...existing, ...toAdd] };
       });
     } catch (err) {
       console.error(err?.response?.data || err);
@@ -654,8 +685,13 @@ export default function AdverseEventsForm() {
       }));
       syncTick(mapped);
       setIsSaved(true);
-      setSaveMessage("✅ Adverse Events form saved");
-      setTimeout(() => setSaveMessage(""), 3000);
+      const toCheck = (mapped.has_adverse_event === "Yes" ? mapped.events || [] : [])
+        .map((r, i) => (aeSaeCheck(r) ? `${i + 1} (${(r.description || "AE").trim()}, grade ${r.grade})` : ""))
+        .filter(Boolean);
+      setSaveMessage(toCheck.length
+        ? `✅ Saved. ⚠ Check Converted to SAE for row ${toCheck.join(", ")}: grade 4-5 not marked as an SAE, or grade 1-2 marked as one.`
+        : "✅ Adverse Events form saved");
+      setTimeout(() => setSaveMessage(""), toCheck.length ? 15000 : 3000);
       return true;
     } catch (err) {
       console.error(err?.response?.data || err);
@@ -831,7 +867,7 @@ export default function AdverseEventsForm() {
                           placeholder="S.No (code)"
                         />
                       </td>
-                      <td style={{ minWidth: 130 }}>
+                      <td style={{ minWidth: 150 }}>
                         <DateField
                           value={row.start_date}
                           onChange={(v) => updateRow(idx, "start_date", v)}
@@ -839,10 +875,10 @@ export default function AdverseEventsForm() {
                           maxDate={dateBounds(lim).maxDate}
                         />
                         {aeStartProblem(row, lim) && (
-                          <div className="ae-grade-mismatch">{aeStartProblem(row, lim)}</div>
+                          <div className="ae-scan-note">{aeStartProblem(row, lim)}</div>
                         )}
                       </td>
-                      <td style={{ minWidth: 130 }}>
+                      <td style={{ minWidth: 150 }}>
                         {isDeathRow(row) && !row.end_date ? (
                           <div className="ae-end-na">Not applicable (death)</div>
                         ) : atDeath(row) && !row.end_date ? (
@@ -908,6 +944,7 @@ export default function AdverseEventsForm() {
                           value={row.converted_to_sae}
                           onChange={(v) => updateRow(idx, "converted_to_sae", v)}
                         />
+                        {aeSaeCheck(row) && <div className="ae-scan-note">{aeSaeCheck(row)}</div>}
                         {saeLinkedTo(row) && (
                           <div className="ae-sae-link">
                             Linked to SAE report

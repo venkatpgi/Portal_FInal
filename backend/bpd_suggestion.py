@@ -143,9 +143,9 @@ def suggest_bpd(
     if left_early:
         j_ok = form_j36 and form_j36.get("resp_support") is not None
         if j_ok:
-            return _from_grading(grade_from_form_j(form_j36), "Form J 36-week visit", d36, day36)
+            return _from_grading(grade_from_form_j(form_j36), "Form K 36-week visit", d36, day36)
         if outcome == BACK_REFERRED:
-            return _result("pending", note=f"Back referred on {discharge_date.isoformat()} (Day {day_no(discharge_date)}): waiting for Form J's 36-week visit",
+            return _result("pending", note=f"Back referred on {discharge_date.isoformat()} (Day {day_no(discharge_date)}): waiting for Form K's 36-week visit",
                            assess_date=d36, assess_day=day36)
         leave_day = day_no(discharge_date)
         for n in range(leave_day, 0, -1):
@@ -155,7 +155,7 @@ def suggest_bpd(
                 if g["kind"] == "unknown":
                     continue
                 return _from_grading(g, f"status at leaving ({outcome}, Helper 2 Day {n})", d36, day36)
-        return _result("pending", note=f"{outcome} on Day {leave_day}: no Helper 2 respiratory status recorded before leaving, and no Form J 36-week visit",
+        return _result("pending", note=f"{outcome} on Day {leave_day}: no Helper 2 respiratory status recorded before leaving, and no Form K 36-week visit",
                        assess_date=d36, assess_day=day36)
 
     if today < d36:

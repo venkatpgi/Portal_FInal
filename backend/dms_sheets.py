@@ -18,7 +18,7 @@ from datetime import date, datetime, timedelta
 from fastapi import HTTPException
 
 CUTOFF_HOUR = 8          # = MML_DROPDOWN_CUTOFF_HOUR in datetime.js
-HELPERS = ("Helper 2", "Helper 4", "Helper 5")
+HELPERS = ("Helper 2", "Helper 3", "Helper 4")
 META = ("id", "date", "time", "slot_time")   # as hasEntryData in MinimalMonitoringLog.jsx
 
 

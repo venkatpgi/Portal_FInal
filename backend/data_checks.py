@@ -338,7 +338,7 @@ def check_urine_out_of_range(ctx):
             word = {"impossible": "impossible", "high": "high", "low": "low"}[f["level"]]
             out.append(finding(
                 r["site_name"], "helper5_day", f"{r['enrollment_id']}/D{r['nicu_day']}/{f['label']}",
-                f"Urine output {word}: Helper 5 day {r['nicu_day']} {f['label']}",
+                f"Urine output {word}: Helper 4 day {r['nicu_day']} {f['label']}",
                 f"{r['enrollment_id']} day {r['nicu_day']}, {f['label']}: {vr.fmt(f['ml'])} ml = "
                 f"{vr.fmt(f['rate'])} ml/kg/hr (weight {vr.fmt(kg)} kg). Expected {vr.fmt(vr.URINE_LOW_BELOW)}"
                 f"-{vr.fmt(vr.URINE_HIGH_ABOVE)} ml/kg/hr. Check the bedside chart: correct the ml, or confirm "
@@ -367,7 +367,7 @@ def check_urine_window_missing(ctx):
         days.sort()
         text_days = "; ".join(f"day {d} ({'all' if len(g) == 3 else ', '.join(g)})" for d, g, _o, _s in days)
         out.append(finding(
-            days[0][3], "enrollment", eid, "Urine output windows blank (Helper 5)",
+            days[0][3], "enrollment", eid, "Urine output windows blank (Helper 4)",
             f"{eid}: urine output not entered for {text_days}. Enter the ml from the bedside chart, or tick "
             "\"Not Recorded / Not Done\".",
             {"missing": [[d, g] for d, g, _o, _s in days]}, days[0][2]))
@@ -500,7 +500,7 @@ def check_form_h_outcome_no_date(ctx):
         if r["last_dms"]:
             seen.append(f"DMS to {str(r['last_dms'])[:10]}")
         if r["last_h5"]:
-            seen.append(f"Helper 5 to day {r['last_h5']}")
+            seen.append(f"Helper 4 to day {r['last_h5']}")
         still = f" Daily logs continue ({', '.join(seen)})." if seen else ""
         out.append(finding(ctx["site_of_eid"].get(r["enrollment_id"]), "enrollment", r["enrollment_id"],
                            "Form H outcome without a date",
@@ -638,8 +638,8 @@ def _entries_after_stay(db) -> list:
         if not end or end["day"] is None:
             continue
         items = []
-        for label, table in (("Helper 2", "resp_cv_neuro_day_logs"), ("Helper 4", "infect_gi_hema_day_logs"),
-                             ("Helper 5", "metab_renal_vasc_eye_day_logs")):
+        for label, table in (("Helper 2", "resp_cv_neuro_day_logs"), ("Helper 3", "infect_gi_hema_day_logs"),
+                             ("Helper 4", "metab_renal_vasc_eye_day_logs")):
             days = [r[0] for r in db.execute(text(f"SELECT nicu_day FROM {table} WHERE enrollment_id = :e "
                                                   "AND nicu_day > :d ORDER BY nicu_day"),
                                              {"e": eid, "d": end["day"]})]

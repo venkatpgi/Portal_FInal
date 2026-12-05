@@ -116,7 +116,7 @@ def ae_problems(rows, before, lim) -> list[str]:
             msgs.append("an end date needs a start date")
         grade_new = prev is None or str(prev.get("grade") or "") != str(e.get("grade") or "")
         if grade_new and str(e.get("grade") or "").strip() == "5" and not lim.get("died"):
-            msgs.append("grade 5 means death, but this baby has no death recorded (Form H or Helper 5)")
+            msgs.append("grade 5 means death, but this baby has no death recorded (Form H or Helper 4)")
         # PI 2026-12-04: an AE that led to the death did not end, and an
         # ongoing AE has no end date
         if ch or grade_new or (prev or {}).get("ongoing") != e.get("ongoing"):
