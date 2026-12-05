@@ -1,4 +1,5 @@
 import React from "react";
+import { FieldDiffSlot } from "./fieldDiffContext";
 
 /* ─────────────────────────────────────────────────────────────────────────
    FormH visual-refresh components (Reference-image redesign, Aug 2026)
@@ -29,6 +30,7 @@ export function PillSelect({ label, name, value, options, onChange, onBlur, requ
   };
   return (
     <div className="fh-field">
+      <FieldDiffSlot names={[name]} />
       {label && (
         <label className="fh-label">
           {fieldNum && <span className="fh-field-num">{fieldNum}.</span>}

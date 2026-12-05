@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useLocation, useNavigate} from "react-router-dom";
 import api from "./api/axios";
 import { useFormProgress } from "./context/FormProgressContext";
@@ -16,6 +16,7 @@ import { dobOnwardMinDate, dobOnwardMaxDate } from "./utils/clinicalDateBounds";
 import { Plus, Trash2, Brain, Wind, Utensils, Activity, HeartPulse, Droplets, Eye, Thermometer, Syringe, Bug, ClipboardList, Home, CheckCircle2, Circle, AlertTriangle, ArrowRight } from "lucide-react";
 import FormNavBar from "./components/FormNavBar";
 import { PillSelect, ChipMultiSelect, CollapsibleCard, FieldRow } from "./components/formh/FormHFields";
+import { FieldDiffContext, FieldDiffSlot } from "./components/formh/fieldDiffContext";
 import { isFormHComplete } from "./utils/formCompletion";
 import FollowupCalendar, { ALIVE_OUTCOMES } from "./components/formh/FollowupCalendar";
 import SncuBackReferralSelect from "./components/formh/SncuBackReferralSelect";
@@ -174,6 +175,7 @@ function YesNoToggle({ label, name, value, onChange, onBlur, required = false, d
   };
   return (
     <div className={`fh-field${disabled ? " fh-field-disabled" : ""}`}>
+      <FieldDiffSlot names={[name]} />
       {label && (
         /* When fieldNum is passed separately (rather than baked into the
            label string), render with the SAME <label>/fh-field-num markup
@@ -258,6 +260,7 @@ function BooleanChipGroup({ label, fieldNum, options, onToggle, error }) {
   };
   return (
     <div className="form-group">
+      <FieldDiffSlot names={options.map((o) => o.name)} />
       <ChipMultiSelect
         fieldNum={fieldNum}
         label={label}
@@ -3486,11 +3489,119 @@ const cancelForceRefill = () => setForceRefillConfirm(null);
 // 2026-11-28): the Force refill used to sit inside a closed card for some
 // sections (Respiratory H2.2), so the save warning pointed at a button the
 // nurse could not find. Same buttons as the in-card notices.
+// "Answers differ" cards (PI 2026-12-05): each one shows above its own
+// question when that question is on screen, else at the top of its tab.
+const diffDomainsRef = useRef({});
+const [inlineDiffSlots, setInlineDiffSlots] = useState({});
+const registerDiffSlots = useCallback((names) => {
+  setInlineDiffSlots((prev) => {
+    const next = { ...prev };
+    names.forEach((n) => { next[n] = (next[n] || 0) + 1; });
+    return next;
+  });
+}, []);
+const unregisterDiffSlots = useCallback((names) => {
+  setInlineDiffSlots((prev) => {
+    const next = { ...prev };
+    names.forEach((n) => {
+      if ((next[n] || 0) <= 1) delete next[n];
+      else next[n] -= 1;
+    });
+    return next;
+  });
+}, []);
+
+const domainStaleFields = (prefill, stale) => Object.keys(stale || {}).filter((field) => (
+  !sourceKept(prefill, field)
+  && String(formData[field] ?? "") !== String(prefill?.[field] ?? "")
+));
+
+const renderSourceCard = (field, prefill, helperFallback) => {
+    const ev = prefill?.evidence?.[field] || {};
+    const fromFormG = prefill?.sources?.[field] === "form_g";
+    const helper = ev.helper || (fromFormG ? "Form G" : helperFallback);
+    const where = ev.day ? `${helper} · day ${ev.day}` : helper;
+    const sourceValue = ev.value ?? (isBlank(prefill?.[field]) ? "Yes" : prefill[field]);
+    const current = showAnswer(formData[field]);
+    const sourceLabel = showAnswer(sourceValue);
+    const label = PREFILL_FIELD_LABELS[field] || field;
+    const keepLabel = current === "blank" ? "Keep blank" : `Keep ${current}`;
+    return (
+      <div key={field} className="fh-source-card">
+        <div className="fh-source-mark" aria-hidden="true">
+          <AlertTriangle size={16} strokeWidth={2.25} />
+        </div>
+        <div className="fh-source-copy">
+          <div className="fh-source-kicker">Answers differ</div>
+          <div className="fh-source-title">{label}</div>
+        </div>
+        <div className="fh-source-compare">
+          <div className="fh-source-pill">
+            <span>Form H</span>
+            <strong>{current}</strong>
+          </div>
+          <ArrowRight size={16} className="fh-source-arrow" aria-hidden="true" />
+          <div className="fh-source-pill is-source">
+            <span>{where}</span>
+            <strong>{sourceLabel}</strong>
+          </div>
+        </div>
+        <div className="fh-source-actions">
+          <button
+            type="button"
+            className="fh-source-change"
+            onClick={() => {
+              setFormData((prev) => {
+                const kept = { ...parseKept(prev.source_kept) };
+                delete kept[field];
+                return { ...prev, [field]: sourceValue, source_kept: JSON.stringify(kept) };
+              });
+            }}
+          >
+            Change to {sourceLabel}
+          </button>
+          <button
+            type="button"
+            className="fh-source-keep"
+            title="Saved with Form H when you press Save"
+            onClick={() => {
+              setFormData((prev) => ({
+                ...prev,
+                source_kept: JSON.stringify({
+                  ...parseKept(prev.source_kept),
+                  [field]: { form_h: showAnswer(prev[field]), source: showAnswer(prefill?.[field]) },
+                }),
+              }));
+            }}
+          >
+            {keepLabel}
+          </button>
+        </div>
+      </div>
+    );
+};
+
+const renderFieldDiffCard = (field) => {
+  for (const d of Object.values(diffDomainsRef.current)) {
+    if (domainStaleFields(d.prefill, d.stale).includes(field)) {
+      return renderSourceCard(field, d.prefill, d.helperFallback);
+    }
+  }
+  return null;
+};
+
 const renderSectionRefillBox = (domainLabel, prefill, fetchFn, stale, note = null, helperFallback = "The daily log") => {
-  const staleFields = Object.keys(stale || {}).filter((field) => (
-    !sourceKept(prefill, field)
-    && String(formData[field] ?? "") !== String(prefill?.[field] ?? "")
-  ));
+  diffDomainsRef.current[`${domainLabel}|${fetchFn?.name || ""}`] = { prefill, stale, helperFallback };
+  // Form F boxes share one fetch; Force refill must only touch its own card.
+  const formFScope = fetchFn === fetchCranialUsgPrefill
+    ? ({ IVH: "ivh", cPVL: "pvl", Ventriculomegaly: "other" }[domainLabel] || "all")
+    : null;
+  const forceFn = formFScope
+    ? (opts = {}) => fetchCranialUsgPrefill({ ...opts, scope: formFScope })
+    : fetchFn;
+  // Cards whose question is on screen show next to it (FieldDiffSlot);
+  // the rest stay here at the top of the tab.
+  const staleFields = domainStaleFields(prefill, stale).filter((field) => !inlineDiffSlots[field]);
   // Empty fields fill when the form opens and when a daily log is saved in
   // this browser; this button pulls in anything newer. It never overwrites
   // an answer: a disagreement shows as a card below (PI 2026-12-03).
@@ -3506,6 +3617,35 @@ const renderSectionRefillBox = (domainLabel, prefill, fetchFn, stale, note = nul
         <button type="button" className="fh-refill-btn" onClick={() => fetchFn()}>
           Refill empty fields
         </button>
+        {/* Back on request (PI 2026-12-05): overwrites answered fields with
+            the source values, after the confirm dialog. */}
+        <button type="button" className="fh-refill-btn fh-refill-btn-force"
+          onClick={() => confirmForceRefill(
+            domainLabel,
+            forceFn,
+            formFScope ? "Form F" : "the latest daily-log data",
+          )}>
+          Force refill (overwrite answers)
+        </button>
+      </div>
+    </div>
+  ) : prefill && prefill.has_data === false ? (
+    // Source has nothing for this baby yet (e.g. no Helper 4 days): say so
+    // instead of hiding the box, so the buttons are not just missing.
+    <div className="fh-refill-box" role="group" aria-label={`${domainLabel} answers from the daily logs`}>
+      <div className="fh-refill-box-text">
+        <strong>Nothing to fill yet.</strong>{" "}
+        {domainLabel === "ROP"
+          ? "No Helper 4 days or Form G (ROP Screening) for this baby yet."
+          : helperFallback && helperFallback !== "The daily log"
+            ? `No ${helperFallback} entries for this baby yet.`
+            : "No daily-log entries for this baby yet."}
+        {" "}Fill that form, then press Check again.{note ? ` ${note}` : ""}
+      </div>
+      <div className="fh-refill-box-actions">
+        <button type="button" className="fh-refill-btn" onClick={() => fetchFn()}>
+          Check again
+        </button>
       </div>
     </div>
   ) : note ? (
@@ -3518,70 +3658,7 @@ const renderSectionRefillBox = (domainLabel, prefill, fetchFn, stale, note = nul
     <>
     {header}
     <div className="fh-source-list" role="group" aria-label={`${domainLabel} answers that differ`}>
-      {staleFields.map((field) => {
-        const ev = prefill?.evidence?.[field] || {};
-        const fromFormG = prefill?.sources?.[field] === "form_g";
-        const helper = ev.helper || (fromFormG ? "Form G" : helperFallback);
-        const where = ev.day ? `${helper} · day ${ev.day}` : helper;
-        const sourceValue = ev.value ?? (isBlank(prefill?.[field]) ? "Yes" : prefill[field]);
-        const current = showAnswer(formData[field]);
-        const sourceLabel = showAnswer(sourceValue);
-        const label = PREFILL_FIELD_LABELS[field] || field;
-        const keepLabel = current === "blank" ? "Keep blank" : `Keep ${current}`;
-        return (
-          <div key={field} className="fh-source-card">
-            <div className="fh-source-mark" aria-hidden="true">
-              <AlertTriangle size={16} strokeWidth={2.25} />
-            </div>
-            <div className="fh-source-copy">
-              <div className="fh-source-kicker">Answers differ</div>
-              <div className="fh-source-title">{label}</div>
-            </div>
-            <div className="fh-source-compare">
-              <div className="fh-source-pill">
-                <span>Form H</span>
-                <strong>{current}</strong>
-              </div>
-              <ArrowRight size={16} className="fh-source-arrow" aria-hidden="true" />
-              <div className="fh-source-pill is-source">
-                <span>{where}</span>
-                <strong>{sourceLabel}</strong>
-              </div>
-            </div>
-            <div className="fh-source-actions">
-              <button
-                type="button"
-                className="fh-source-change"
-                onClick={() => {
-                  setFormData((prev) => {
-                    const kept = { ...parseKept(prev.source_kept) };
-                    delete kept[field];
-                    return { ...prev, [field]: sourceValue, source_kept: JSON.stringify(kept) };
-                  });
-                }}
-              >
-                Change to {sourceLabel}
-              </button>
-              <button
-                type="button"
-                className="fh-source-keep"
-                title="Saved with Form H when you press Save"
-                onClick={() => {
-                  setFormData((prev) => ({
-                    ...prev,
-                    source_kept: JSON.stringify({
-                      ...parseKept(prev.source_kept),
-                      [field]: { form_h: showAnswer(prev[field]), source: showAnswer(prefill?.[field]) },
-                    }),
-                  }));
-                }}
-              >
-                {keepLabel}
-              </button>
-            </div>
-          </div>
-        );
-      })}
+      {staleFields.map((field) => renderSourceCard(field, prefill, helperFallback))}
     </div>
     </>
   );
@@ -5963,7 +6040,7 @@ const getShockSummary = () => {
 // N episodes; field numbers = 217 + episodeIndex*18 + offset within the block.
 
 /** @param {number} episodeIdx 0-based @param {number} offset 0–17 within episode (incl. totals) */
-const infectionFieldNum = (episodeIdx, offset) => 215 + episodeIdx * 18 + offset;
+const infectionFieldNum = (episodeIdx, offset) => 216 + episodeIdx * 18 + offset;
 
 const emptyInfection = () => ({
   sepsis_episode_number: "",
@@ -6589,6 +6666,11 @@ const peripheralSummary = getPeripheralSummary();
 const peripheralStatus= getPeripheralStatus();
   const activeCategoryMeta = FORMH_CATEGORIES.find((c) => c.key === activeCategory) || FORMH_CATEGORIES[0];
   return (
+    <FieldDiffContext.Provider value={{
+      renderCard: renderFieldDiffCard,
+      register: registerDiffSlots,
+      unregister: unregisterDiffSlots,
+    }}>
     <div className="formh-modern">
     <form className="screening-form" onSubmit={handleSubmit}>
        {formHBootstrapping && (
@@ -7959,18 +8041,18 @@ const peripheralStatus= getPeripheralStatus();
   "Helper 2",
 )}
 
-{/* 56. Pulmonary Hemorrhage */}
+{/* 57. Pulmonary Hemorrhage */}
 <div className="form-group">
-  <YesNoToggle label="56. Pulmonary Hemorrhage" name="pulmonary_hemorrhage" value={formData.pulmonary_hemorrhage} onChange={handleRespChange} onBlur={handleBlur} required />
+  <YesNoToggle label="57. Pulmonary Hemorrhage" name="pulmonary_hemorrhage" value={formData.pulmonary_hemorrhage} onChange={handleRespChange} onBlur={handleBlur} required />
   {respAutoFilled.pulmonary_hemorrhage && <span className="field-hint-auto-inline">from daily logs</span>}
   {touched.pulmonary_hemorrhage && errors.pulmonary_hemorrhage && (
     <div className="error-text">{errors.pulmonary_hemorrhage}</div>
   )}
 </div>
 
-{/* 57. Pneumothorax */}
+{/* 58. Pneumothorax */}
 <div className="form-group">
-  <YesNoToggle label="57. Pneumothorax" name="pneumothorax" value={formData.pneumothorax} onChange={handleRespChange} onBlur={handleBlur} required />
+  <YesNoToggle label="58. Pneumothorax" name="pneumothorax" value={formData.pneumothorax} onChange={handleRespChange} onBlur={handleBlur} required />
   {respAutoFilled.pneumothorax && <span className="field-hint-auto-inline">from daily logs</span>}
   {touched.pneumothorax && errors.pneumothorax && (
     <div className="error-text">{errors.pneumothorax}</div>
@@ -7979,10 +8061,10 @@ const peripheralStatus= getPeripheralStatus();
 
 {formData.pneumothorax === "Yes" && (
   <div className="followup-box">
-    {/* 58. Side */}
+    {/* 59. Side */}
     <div className="form-group">
       <PillSelect
-        fieldNum={58}
+        fieldNum={59}
         label="Side"
         required
         name="pneumothorax_side"
@@ -7999,9 +8081,9 @@ const peripheralStatus= getPeripheralStatus();
       />
     </div>
 
-    {/* 59. Chest drain */}
+    {/* 60. Chest drain */}
     <div className="form-group">
-      <YesNoToggle label="59. Chest drain" name="chest_drain" value={formData.chest_drain} onChange={handleRespChange} onBlur={handleBlur} required />
+      <YesNoToggle label="60. Chest drain" name="chest_drain" value={formData.chest_drain} onChange={handleRespChange} onBlur={handleBlur} required />
       {respAutoFilled.chest_drain && <span className="field-hint-auto-inline">from daily logs</span>}
       {touched.chest_drain && errors.chest_drain && (
         <div className="error-text">{errors.chest_drain}</div>
@@ -8010,18 +8092,18 @@ const peripheralStatus= getPeripheralStatus();
   </div>
 )}
 
-{/* 60. Pulmonary Hypertension */}
+{/* 61. Pulmonary Hypertension */}
 <div className="form-group">
-  <YesNoToggle label="60. Pulmonary Hypertension" name="pulmonary_hypertension" value={formData.pulmonary_hypertension} onChange={handleRespChange} onBlur={handleBlur} required />
+  <YesNoToggle label="61. Pulmonary Hypertension" name="pulmonary_hypertension" value={formData.pulmonary_hypertension} onChange={handleRespChange} onBlur={handleBlur} required />
   {respAutoFilled.pulmonary_hypertension && <span className="field-hint-auto-inline">from daily logs</span>}
   {touched.pulmonary_hypertension && errors.pulmonary_hypertension && (
     <div className="error-text">{errors.pulmonary_hypertension}</div>
   )}
 </div>
 
-{/* 61. Rx */}
+{/* 62. Rx */}
 <div className="form-group">
-  <label><span className="field-num">61.</span> Rx</label>
+  <label><span className="field-num">62.</span> Rx</label>
   <div className="rx-card">
     <p className="rx-subtitle">Select treatment given</p>
     <div className="rx-grid">
@@ -8061,16 +8143,16 @@ const peripheralStatus= getPeripheralStatus();
   )}
 </div>
 
-{/* 62/63. Extubation Failure */}
+{/* 63/64. Extubation Failure */}
 <div className="fh-grid-row">
   <div className="form-group">
-    <YesNoToggle label="62. Extubation Failure" name="extubation_failure" value={formData.extubation_failure} onChange={handleRespChange} />
+    <YesNoToggle label="63. Extubation Failure" name="extubation_failure" value={formData.extubation_failure} onChange={handleRespChange} />
     {respAutoFilled.extubation_failure && <span className="field-hint-auto-inline">from daily logs</span>}
   </div>
 
   {formData.extubation_failure === "Yes" && (
     <div className="form-group">
-      <label><span className="field-num">63.</span> Episodes</label>
+      <label><span className="field-num">64.</span> Episodes</label>
       <input
         type="number"
         name="extubation_episodes"
@@ -8107,19 +8189,19 @@ const peripheralStatus= getPeripheralStatus();
 )}
 
 <div className="fh-grid-row">
-  {/* 64. Apnea */}
+  {/* 65. Apnea */}
   <div className="form-group">
-    <YesNoToggle label="64. Apnea" name="apnea" value={formData.apnea} onChange={handleRespChange} onBlur={handleBlur} required />
+    <YesNoToggle label="65. Apnea" name="apnea" value={formData.apnea} onChange={handleRespChange} onBlur={handleBlur} required />
     {respAutoFilled.apnea && <span className="field-hint-auto-inline">from daily logs</span>}
     {touched.apnea && errors.apnea && (
       <div className="error-text">{errors.apnea}</div>
     )}
   </div>
 
-  {/* 65. Age at onset */}
+  {/* 66. Age at onset */}
   {formData.apnea === "Yes" && (
     <div className="form-group">
-      <label><span className="field-num">65.</span> Age at onset (days) <span className="required">*</span></label>
+      <label><span className="field-num">66.</span> Age at onset (days) <span className="required">*</span></label>
       <input
         type="number"
         name="apnea_onset_age"
@@ -8140,19 +8222,19 @@ const peripheralStatus= getPeripheralStatus();
 </div>
 
 <div className="fh-grid-row">
-  {/* 66. Caffeine */}
+  {/* 67. Caffeine */}
   <div className="form-group">
-    <YesNoToggle label="66. Caffeine" name="caffeine_used" value={formData.caffeine_used} onChange={handleRespChange} onBlur={handleBlur} required />
+    <YesNoToggle label="67. Caffeine" name="caffeine_used" value={formData.caffeine_used} onChange={handleRespChange} onBlur={handleBlur} required />
     {respAutoFilled.caffeine_used && <span className="field-hint-auto-inline">from daily logs</span>}
     {touched.caffeine_used && errors.caffeine_used && (
       <div className="error-text">{errors.caffeine_used}</div>
     )}
   </div>
 
-  {/* 67. Days */}
+  {/* 68. Days */}
   {formData.caffeine_used === "Yes" && (
     <div className="form-group">
-      <label><span className="field-num">67.</span> Days <span className="required">*</span></label>
+      <label><span className="field-num">68.</span> Days <span className="required">*</span></label>
       <input
         type="number"
         name="caffeine_duration"
@@ -8201,7 +8283,7 @@ const peripheralStatus= getPeripheralStatus();
 
   <div className="fh-grid-row">
     <div className="form-group">
-      <YesNoToggle label="68. Feed Intolerance" name="feed_intolerance" value={formData.feed_intolerance} onChange={handleGiChange} />
+      <YesNoToggle label="69. Feed Intolerance" name="feed_intolerance" value={formData.feed_intolerance} onChange={handleGiChange} />
       {giAutoFilled.feed_intolerance && <span className="field-hint-auto-inline">from daily logs</span>}
       <div className="field-hint">Record First Event</div>
     </div>
@@ -8210,7 +8292,7 @@ const peripheralStatus= getPeripheralStatus();
   {formData.feed_intolerance === "Yes" && (
     <>
       <BooleanChipGroup
-        fieldNum={69}
+        fieldNum={70}
         label="If 'Yes', specify (select all that apply)"
         options={[
           { name: "fi_abdominal_distension", label: "Abdominal distension", checked: formData.fi_abdominal_distension },
@@ -8260,7 +8342,7 @@ const peripheralStatus= getPeripheralStatus();
 )}
 
 <div className="form-group">
-  <YesNoToggle label="70. NEC" name="nec" value={formData.nec} onChange={handleGiChange} onBlur={handleBlur} required />
+  <YesNoToggle label="71. NEC" name="nec" value={formData.nec} onChange={handleGiChange} onBlur={handleBlur} required />
   {giAutoFilled.nec && <span className="field-hint-auto-inline">from daily logs</span>}
 
   {touched.nec && errors.nec && (
@@ -8294,7 +8376,7 @@ const peripheralStatus= getPeripheralStatus();
   <>
     <div className="form-group">
       <PillSelect
-        fieldNum={71}
+        fieldNum={72}
         label="Max Stage"
         required
         name="nec_stage"
@@ -8310,7 +8392,7 @@ const peripheralStatus= getPeripheralStatus();
     <div className="fh-grid-row">
       <div className="form-group">
         <label>
-          <span className="field-num">72.</span> Date <span className="required">*</span>
+          <span className="field-num">73.</span> Date <span className="required">*</span>
         </label>
 
         <PortalDateInput
@@ -8328,7 +8410,7 @@ const peripheralStatus= getPeripheralStatus();
 
       <div className="form-group">
         <label>
-          <span className="field-num">73.</span> Age (days) <span className="required">*</span>
+          <span className="field-num">74.</span> Age (days) <span className="required">*</span>
         </label>
 
         <input
@@ -8348,7 +8430,7 @@ const peripheralStatus= getPeripheralStatus();
     </div>
 
     <div className="form-group">
-      <YesNoToggle label="74. Surgical intervention required" name="nec_surgery" value={formData.nec_surgery} onChange={handleChange} onBlur={handleBlur} required />
+      <YesNoToggle label="75. Surgical intervention required" name="nec_surgery" value={formData.nec_surgery} onChange={handleChange} onBlur={handleBlur} required />
 
       {touched.nec_surgery && errors.nec_surgery && (
         <div className="error-text">{errors.nec_surgery}</div>
@@ -8359,7 +8441,7 @@ const peripheralStatus= getPeripheralStatus();
       <>
         <div className="form-group">
           <PillSelect
-            fieldNum={75}
+            fieldNum={76}
             label="Type of surgical intervention"
             required
             name="nec_surgery_type"
@@ -8376,7 +8458,7 @@ const peripheralStatus= getPeripheralStatus();
           <>
             <div className="fh-grid-row">
               <div className="form-group">
-                <YesNoToggle label="76. If Laparotomy, Resection" name="nec_resection" value={formData.nec_resection} onChange={handleChange} onBlur={handleBlur} required />
+                <YesNoToggle label="77. If Laparotomy, Resection" name="nec_resection" value={formData.nec_resection} onChange={handleChange} onBlur={handleBlur} required />
 
                 {touched.nec_resection && errors.nec_resection && (
                   <div className="error-text">{errors.nec_resection}</div>
@@ -8386,7 +8468,7 @@ const peripheralStatus= getPeripheralStatus();
               {formData.nec_resection === "Yes" && (
                 <div className="form-group">
                   <label>
-                    <span className="field-num">77.</span> Length (cm) <span className="required">*</span>
+                    <span className="field-num">78.</span> Length (cm) <span className="required">*</span>
                   </label>
 
                   <input
@@ -8409,7 +8491,7 @@ const peripheralStatus= getPeripheralStatus();
             </div>
 
             <div className="form-group">
-              <YesNoToggle label="78. Stoma" name="nec_stoma" value={formData.nec_stoma} onChange={handleChange} onBlur={handleBlur} required />
+              <YesNoToggle label="79. Stoma" name="nec_stoma" value={formData.nec_stoma} onChange={handleChange} onBlur={handleBlur} required />
 
               {touched.nec_stoma && errors.nec_stoma && (
                 <div className="error-text">{errors.nec_stoma}</div>
@@ -8446,7 +8528,7 @@ const peripheralStatus= getPeripheralStatus();
 {/* ---------------- BASIC FIELDS ---------------- */}
 <div className="fh-grid-row">
   <div className="form-group">
-    <label><span className="field-num">79.</span> Age at 1st Enteral Feed (days)</label>
+    <label><span className="field-num">80.</span> Age at 1st Enteral Feed (days)</label>
     <input
       type="number"
       name="age_first_feed"
@@ -8461,7 +8543,7 @@ const peripheralStatus= getPeripheralStatus();
   </div>
 
   <div className="form-group">
-    <label><span className="field-num">80.</span> Age at Full Feeds (days)</label>
+    <label><span className="field-num">81.</span> Age at Full Feeds (days)</label>
     <input
       type="number"
       name="age_full_feeds"
@@ -8480,7 +8562,7 @@ const peripheralStatus= getPeripheralStatus();
 
 <div className="fh-grid-row">
   <div className="form-group">
-    <label><span className="field-num">81.</span> PDHM (days)</label>
+    <label><span className="field-num">82.</span> PDHM (days)</label>
     <input
       type="number"
       name="pdhm_days"
@@ -8495,7 +8577,7 @@ const peripheralStatus= getPeripheralStatus();
   </div>
 
   <div className="form-group">
-    <label><span className="field-num">82.</span> EBM (days)</label>
+    <label><span className="field-num">83.</span> EBM (days)</label>
     <input
       type="number"
       name="ebm_days"
@@ -8525,7 +8607,7 @@ const peripheralStatus= getPeripheralStatus();
   </div>
 
   <div className="form-group">
-    <label><span className="field-num">83.</span> FM (days)</label>
+    <label><span className="field-num">84.</span> FM (days)</label>
     <input
       type="number"
       name="fm_days"
@@ -8542,7 +8624,7 @@ const peripheralStatus= getPeripheralStatus();
 
 {/* ---------------- PN ---------------- */}
 <div className="form-group">
-  <YesNoToggle label="84. Parenteral Nutrition (PN)" name="pn" value={formData.pn} onChange={handleGiChange} onBlur={handleBlur} required />
+  <YesNoToggle label="85. Parenteral Nutrition (PN)" name="pn" value={formData.pn} onChange={handleGiChange} onBlur={handleBlur} required />
   {giAutoFilled.pn && <span className="field-hint-auto-inline">from daily logs</span>}
   {errors.pn && <div className="error-text">{errors.pn}</div>}
 </div>
@@ -8550,7 +8632,7 @@ const peripheralStatus= getPeripheralStatus();
 {formData.pn === "Yes" && (
   <>
     <div className="form-group">
-      <label><span className="field-num">85.</span> Total Parenteral Nutrition Days</label>
+      <label><span className="field-num">86.</span> Total Parenteral Nutrition Days</label>
       <input
         type="number"
         name="pn_days"
@@ -8566,12 +8648,12 @@ const peripheralStatus= getPeripheralStatus();
 
     {/* ---------------- PN ADVERSE ---------------- */}
     <div className="pn-adverse-card">
-      <YesNoToggle label="86. Adverse Effects of Parenteral Nutrition" name="pn_adverse" value={formData.pn_adverse} onChange={handleChange} />
+      <YesNoToggle label="87. Adverse Effects of Parenteral Nutrition" name="pn_adverse" value={formData.pn_adverse} onChange={handleChange} />
 
       {formData.pn_adverse === "Yes" && (
         <>
           <BooleanChipGroup
-            fieldNum={87}
+            fieldNum={88}
             label="If 'Yes', specify"
             options={[
               { name: "pn_pnald", label: "PNALD", checked: formData.pn_pnald },
@@ -8600,13 +8682,13 @@ const peripheralStatus= getPeripheralStatus();
 
 {/* ---------------- PROBIOTIC ---------------- */}
 <div className="probiotic-card">
-  <YesNoToggle label="88. Probiotic" name="probiotic" value={formData.probiotic} onChange={handleGiChange} required />
+  <YesNoToggle label="89. Probiotic" name="probiotic" value={formData.probiotic} onChange={handleGiChange} required />
   {giAutoFilled.probiotic && <span className="field-hint-auto-inline">from daily logs</span>}
 
   {formData.probiotic === "Yes" && (
     <>
       <BooleanChipGroup
-        fieldNum={89}
+        fieldNum={90}
         label="Strains"
         options={[
           { name: "strain_mono", label: "Mono", checked: formData.strain_mono },
@@ -8620,10 +8702,10 @@ const peripheralStatus= getPeripheralStatus();
 
       <div className="fh-grid-row" style={{marginTop:"10px"}}>
         <div className="form-group">
-          <YesNoToggle label="90. Lactobacillus" name="lactobacillus" value={formData.lactobacillus} onChange={handleChange} />
+          <YesNoToggle label="91. Lactobacillus" name="lactobacillus" value={formData.lactobacillus} onChange={handleChange} />
         </div>
         <div className="form-group">
-          <YesNoToggle label="91. Bifidobacterium" name="bifidobacterium" value={formData.bifidobacterium} onChange={handleChange} />
+          <YesNoToggle label="92. Bifidobacterium" name="bifidobacterium" value={formData.bifidobacterium} onChange={handleChange} />
         </div>
       </div>
     </>
@@ -8659,7 +8741,7 @@ const peripheralStatus= getPeripheralStatus();
 
         {/* ---------------- HYPOGLYCEMIA (95-99) ---------------- */}
         <div className="form-group">
-          <YesNoToggle label="92. Hypoglycemia" name="hypoglycemia" value={formData.hypoglycemia} onChange={handleMetabolicChange} onBlur={handleBlur} required />
+          <YesNoToggle label="93. Hypoglycemia" name="hypoglycemia" value={formData.hypoglycemia} onChange={handleMetabolicChange} onBlur={handleBlur} required />
           {metabolicAutoFilled.hypoglycemia && <span className="field-hint-auto-inline">from daily logs / Minimal Monitoring</span>}
           {touched.hypoglycemia && errors.hypoglycemia && <div className="error-text">{errors.hypoglycemia}</div>}
         </div>
@@ -8668,7 +8750,7 @@ const peripheralStatus= getPeripheralStatus();
           <>
             <div className="fh-grid-row">
               <div className="form-group">
-                <label><span className="field-num">93.</span> No. of episodes<span className="required">*</span></label>
+                <label><span className="field-num">94.</span> No. of episodes<span className="required">*</span></label>
                 <input type="number" name="hypoglycemia_episodes" value={formData.hypoglycemia_episodes || ""}
                   onChange={handleMetabolicChange} onBlur={handleBlur} min="0" max="50" placeholder="0–50" />
                 {metabolicAutoFilled.hypoglycemia_episodes && <span className="field-hint-auto-inline">from daily logs</span>}
@@ -8676,7 +8758,7 @@ const peripheralStatus= getPeripheralStatus();
               </div>
 
               <div className="form-group">
-                <label><span className="field-num">94.</span> Lowest value (mg/dL)<span className="required">*</span></label>
+                <label><span className="field-num">95.</span> Lowest value (mg/dL)<span className="required">*</span></label>
                 <input type="number" name="hypoglycemia_lowest" value={formData.hypoglycemia_lowest || ""}
                   onChange={handleMetabolicChange} onBlur={handleBlur} min="0" max="200" placeholder="0–200" />
                 {metabolicAutoFilled.hypoglycemia_lowest && <span className="field-hint-auto-inline">lowest from daily logs / Minimal Monitoring</span>}
@@ -8684,7 +8766,7 @@ const peripheralStatus= getPeripheralStatus();
               </div>
 
               <div className="form-group">
-                <YesNoToggle label="95. Rx" name="hypoglycemia_rx" value={formData.hypoglycemia_rx} onChange={handleMetabolicChange} onBlur={handleBlur} required />
+                <YesNoToggle label="96. Rx" name="hypoglycemia_rx" value={formData.hypoglycemia_rx} onChange={handleMetabolicChange} onBlur={handleBlur} required />
                 {metabolicAutoFilled.hypoglycemia_rx && <span className="field-hint-auto-inline">from daily logs</span>}
                 {touched.hypoglycemia_rx && errors.hypoglycemia_rx && <div className="error-text">{errors.hypoglycemia_rx}</div>}
               </div>
@@ -8693,7 +8775,7 @@ const peripheralStatus= getPeripheralStatus();
             {formData.hypoglycemia_rx === "Yes" && (
               <div className="fh-grid-row">
                 <div className="form-group">
-                  <label><span className="field-num">96.</span> Duration of Rx (days)<span className="required">*</span></label>
+                  <label><span className="field-num">97.</span> Duration of Rx (days)<span className="required">*</span></label>
                   <input type="number" name="hypoglycemia_rx_duration" value={formData.hypoglycemia_rx_duration || ""}
                     onChange={handleMetabolicChange} onBlur={handleBlur} min="0" max="60" placeholder="0–60" />
                   {metabolicAutoFilled.hypoglycemia_rx_duration && <span className="field-hint-auto-inline">from daily logs</span>}
@@ -8706,7 +8788,7 @@ const peripheralStatus= getPeripheralStatus();
 
         {/* ---------------- HYPERGLYCEMIA (100-102) ---------------- */}
         <div className="form-group">
-          <YesNoToggle label="97. Hyperglycemia" name="hyperglycemia" value={formData.hyperglycemia} onChange={handleMetabolicChange} onBlur={handleBlur} required />
+          <YesNoToggle label="98. Hyperglycemia" name="hyperglycemia" value={formData.hyperglycemia} onChange={handleMetabolicChange} onBlur={handleBlur} required />
           {metabolicAutoFilled.hyperglycemia && <span className="field-hint-auto-inline">from daily logs / Minimal Monitoring</span>}
           {touched.hyperglycemia && errors.hyperglycemia && <div className="error-text">{errors.hyperglycemia}</div>}
         </div>
@@ -8714,7 +8796,7 @@ const peripheralStatus= getPeripheralStatus();
         {formData.hyperglycemia === "Yes" && (
           <div className="fh-grid-row">
             <div className="form-group">
-              <label><span className="field-num">98.</span> Highest value (mg/dL)<span className="required">*</span></label>
+              <label><span className="field-num">99.</span> Highest value (mg/dL)<span className="required">*</span></label>
               <input type="number" name="hyperglycemia_highest" value={formData.hyperglycemia_highest || ""}
                 onChange={handleMetabolicChange} onBlur={handleBlur} min="0" max="500" placeholder="0–500" />
               {metabolicAutoFilled.hyperglycemia_highest && <span className="field-hint-auto-inline">highest from daily logs / Minimal Monitoring</span>}
@@ -8722,7 +8804,7 @@ const peripheralStatus= getPeripheralStatus();
             </div>
 
             <div className="form-group">
-              <YesNoToggle label="99. Rx (insulin)" name="hyperglycemia_rx" value={formData.hyperglycemia_rx} onChange={handleMetabolicChange} onBlur={handleBlur} required />
+              <YesNoToggle label="100. Rx (insulin)" name="hyperglycemia_rx" value={formData.hyperglycemia_rx} onChange={handleMetabolicChange} onBlur={handleBlur} required />
               {metabolicAutoFilled.hyperglycemia_rx && <span className="field-hint-auto-inline">from daily logs</span>}
               {touched.hyperglycemia_rx && errors.hyperglycemia_rx && <div className="error-text">{errors.hyperglycemia_rx}</div>}
             </div>
@@ -8731,14 +8813,14 @@ const peripheralStatus= getPeripheralStatus();
 
         {/* ---------------- METABOLIC ACIDOSIS (103) ---------------- */}
         <div className="form-group">
-          <YesNoToggle label="100. Metabolic Acidosis (pH &lt; 7.2)" name="metabolic_acidosis" value={formData.metabolic_acidosis} onChange={handleMetabolicChange} onBlur={handleBlur} required />
+          <YesNoToggle label="101. Metabolic Acidosis (pH &lt; 7.2)" name="metabolic_acidosis" value={formData.metabolic_acidosis} onChange={handleMetabolicChange} onBlur={handleBlur} required />
           {metabolicAutoFilled.metabolic_acidosis && <span className="field-hint-auto-inline">from daily logs</span>}
           {touched.metabolic_acidosis && errors.metabolic_acidosis && <div className="error-text">{errors.metabolic_acidosis}</div>}
         </div>
 
         {/* ---------------- DYSELECTROLYTEMIA (104-111) ---------------- */}
         <div className="form-group">
-          <YesNoToggle label="101. Dyselectrolytemia" name="dyselectrolytemia" value={formData.dyselectrolytemia} onChange={handleMetabolicChange} onBlur={handleBlur} required />
+          <YesNoToggle label="102. Dyselectrolytemia" name="dyselectrolytemia" value={formData.dyselectrolytemia} onChange={handleMetabolicChange} onBlur={handleBlur} required />
           {metabolicAutoFilled.dyselectrolytemia && <span className="field-hint-auto-inline">from daily logs</span>}
           {touched.dyselectrolytemia && errors.dyselectrolytemia && <div className="error-text">{errors.dyselectrolytemia}</div>}
         </div>
@@ -8746,7 +8828,7 @@ const peripheralStatus= getPeripheralStatus();
         {formData.dyselectrolytemia === "Yes" && (
           <>
             <BooleanChipGroup
-              fieldNum={102}
+              fieldNum={103}
               label="Type"
               options={[
                 { name: "dyselectro_na", label: "Na abnormality", checked: formData.dyselectro_na },
@@ -8760,11 +8842,11 @@ const peripheralStatus= getPeripheralStatus();
             {formData.dyselectro_na && (
               <div className="pn-adverse-card">
                 <BooleanChipGroup
-                  fieldNum={103}
+                  fieldNum={104}
                   label="If Na"
                   options={[
-                    { name: "hyponatremia", label: "103. Hyponatremia", checked: formData.hyponatremia },
-                    { name: "hypernatremia", label: "104. Hypernatremia", checked: formData.hypernatremia },
+                    { name: "hyponatremia", label: "104. Hyponatremia", checked: formData.hyponatremia },
+                    { name: "hypernatremia", label: "105. Hypernatremia", checked: formData.hypernatremia },
                   ]}
                   onToggle={(name, checked) => handleMetabolicChange({ target: { name, type: "checkbox", checked } })}
                 />
@@ -8825,11 +8907,11 @@ const peripheralStatus= getPeripheralStatus();
             {formData.dyselectro_k && (
               <div className="pn-adverse-card">
                 <BooleanChipGroup
-                  fieldNum={105}
+                  fieldNum={106}
                   label="If K"
                   options={[
-                    { name: "hypokalemia", label: "105. Hypokalaemia", checked: formData.hypokalemia },
-                    { name: "hyperkalemia", label: "106. Hyperkalaemia", checked: formData.hyperkalemia },
+                    { name: "hypokalemia", label: "106. Hypokalaemia", checked: formData.hypokalemia },
+                    { name: "hyperkalemia", label: "107. Hyperkalaemia", checked: formData.hyperkalemia },
                   ]}
                   onToggle={(name, checked) => handleMetabolicChange({ target: { name, type: "checkbox", checked } })}
                 />
@@ -8890,11 +8972,11 @@ const peripheralStatus= getPeripheralStatus();
             {formData.dyselectro_ca && (
               <div className="pn-adverse-card">
                 <BooleanChipGroup
-                  fieldNum={107}
+                  fieldNum={108}
                   label="If Ionized Ca"
                   options={[
-                    { name: "hypocalcemia", label: "107. Hypocalcemia", checked: formData.hypocalcemia },
-                    { name: "hypercalcemia", label: "108. Hypercalcemia", checked: formData.hypercalcemia },
+                    { name: "hypocalcemia", label: "108. Hypocalcemia", checked: formData.hypocalcemia },
+                    { name: "hypercalcemia", label: "109. Hypercalcemia", checked: formData.hypercalcemia },
                   ]}
                   onToggle={(name, checked) => handleMetabolicChange({ target: { name, type: "checkbox", checked } })}
                 />
@@ -8956,7 +9038,7 @@ const peripheralStatus= getPeripheralStatus();
 
         {/* ---------------- OSTEOPENIA (112-115) ---------------- */}
         <div className="form-group">
-          <YesNoToggle label="109. Osteopenia" name="osteopenia" value={formData.osteopenia} onChange={handleMetabolicChange} onBlur={handleBlur} required />
+          <YesNoToggle label="110. Osteopenia" name="osteopenia" value={formData.osteopenia} onChange={handleMetabolicChange} onBlur={handleBlur} required />
           {metabolicAutoFilled.osteopenia && <span className="field-hint-auto-inline">from daily logs</span>}
           {touched.osteopenia && errors.osteopenia && <div className="error-text">{errors.osteopenia}</div>}
         </div>
@@ -8964,7 +9046,7 @@ const peripheralStatus= getPeripheralStatus();
         {formData.osteopenia === "Yes" && (
           <div className="fh-grid-row">
             <div className="form-group">
-              <label><span className="field-num">110.</span> ALP peak (IU/L)<span className="required">*</span></label>
+              <label><span className="field-num">111.</span> ALP peak (IU/L)<span className="required">*</span></label>
               <input type="number" name="alp_peak" value={formData.alp_peak || ""}
                 onChange={handleMetabolicChange} onBlur={handleBlur} min="0" max="6000" placeholder="0–6000" />
               {metabolicAutoFilled.alp_peak && <span className="field-hint-auto-inline">peak from Minimal Monitoring</span>}
@@ -8972,7 +9054,7 @@ const peripheralStatus= getPeripheralStatus();
             </div>
 
             <div className="form-group">
-              <label><span className="field-num">111.</span> Lowest Total Ca<span className="required">*</span></label>
+              <label><span className="field-num">112.</span> Lowest Total Ca<span className="required">*</span></label>
               <input type="number" step="0.1" name="lowest_calcium" value={formData.lowest_calcium || ""}
                 onChange={handleMetabolicChange} onBlur={handleBlur} min="0" max="15" placeholder="0–15" />
               {metabolicAutoFilled.lowest_calcium && <span className="field-hint-auto-inline">lowest from Minimal Monitoring</span>}
@@ -8980,7 +9062,7 @@ const peripheralStatus= getPeripheralStatus();
             </div>
 
             <div className="form-group">
-              <label><span className="field-num">112.</span> Lowest P<span className="required">*</span></label>
+              <label><span className="field-num">113.</span> Lowest P<span className="required">*</span></label>
               <input type="number" step="0.1" name="lowest_phosphorus" value={formData.lowest_phosphorus || ""}
                 onChange={handleMetabolicChange} onBlur={handleBlur} min="0" max="15" placeholder="0–15" />
               {metabolicAutoFilled.lowest_phosphorus && <span className="field-hint-auto-inline">lowest from Minimal Monitoring</span>}
@@ -9018,7 +9100,7 @@ const peripheralStatus= getPeripheralStatus();
 
         {formData.structural_heart_disease === "Yes" && (
           <div className="form-group">
-            <label><span className="field-num">113.</span> If yes, specify <span className="required">*</span></label>
+            <label><span className="field-num">114.</span> If yes, specify <span className="required">*</span></label>
             <input
               name="structural_heart_disease_detail"
               value={formData.structural_heart_disease_detail || ""}
@@ -9057,7 +9139,7 @@ const peripheralStatus= getPeripheralStatus();
 
   {/* HS-PDA */}
   <div className="form-group">
-    <YesNoToggle label="114. HS-PDA" name="hs_pda" value={formData.hs_pda} onChange={handleCvChange} onBlur={handleBlur} required />
+    <YesNoToggle label="115. HS-PDA" name="hs_pda" value={formData.hs_pda} onChange={handleCvChange} onBlur={handleBlur} required />
     {cvAutoFilled.hs_pda && <span className="field-hint-auto-inline">from daily logs</span>}
 
     {errors.hs_pda && (
@@ -9069,7 +9151,7 @@ const peripheralStatus= getPeripheralStatus();
     <>
 
       <BooleanChipGroup
-        fieldNum={115}
+        fieldNum={116}
         label="If 'Yes', diagnosed by"
         options={[
           { name: "pda_clinical", label: "Clinical", checked: formData.pda_clinical },
@@ -9084,7 +9166,7 @@ const peripheralStatus= getPeripheralStatus();
       {formData.pda_clinical && (
         <>
           <BooleanChipGroup
-            fieldNum={116}
+            fieldNum={117}
             label="If 'Clinical', features"
             options={[
               { name: "pda_murmur", label: "Murmur", checked: formData.pda_murmur },
@@ -9118,7 +9200,7 @@ const peripheralStatus= getPeripheralStatus();
       {/* ---------------- ECHO ---------------- */}
       {formData.pda_echo && (
         <>
-          <div className="adverse-title">117. If 'Echo'</div>
+          <div className="adverse-title">118. If 'Echo'</div>
 
           <div className="fh-grid-row">
 
@@ -9137,7 +9219,7 @@ const peripheralStatus= getPeripheralStatus();
             </div>
 
             <div className="form-group">
-              <label><span className="field-num">118.</span> Ductal peak velocity (m/sec)</label>
+              <label><span className="field-num">119.</span> Ductal peak velocity (m/sec)</label>
               <input
                 type="number"
                 step="0.1"
@@ -9155,7 +9237,7 @@ const peripheralStatus= getPeripheralStatus();
 
           {/* Pattern */}
           <BooleanChipGroup
-            fieldNum={119}
+            fieldNum={120}
             label="Pattern"
             options={[
               { name: "pda_pattern_growing", label: "Growing", checked: formData.pda_pattern_growing },
@@ -9170,7 +9252,7 @@ const peripheralStatus= getPeripheralStatus();
 
             <div className="form-group">
               <PillSelect
-                fieldNum={120}
+                fieldNum={121}
                 label="Shunt across PDA"
                 required
                 name="pda_shunt"
@@ -9184,7 +9266,7 @@ const peripheralStatus= getPeripheralStatus();
             </div>
 
             <div className="form-group">
-              <label><span className="field-num">121.</span> LA : Ao</label>
+              <label><span className="field-num">122.</span> LA : Ao</label>
               <input
                 type="number"
                 step="0.1"
@@ -9203,11 +9285,11 @@ const peripheralStatus= getPeripheralStatus();
           <div className="fh-grid-row">
 
             <div className="form-group">
-              <YesNoToggle label="122. Systemic steal" name="pda_systemic_steal" value={formData.pda_systemic_steal} onChange={handleChange} />
+              <YesNoToggle label="123. Systemic steal" name="pda_systemic_steal" value={formData.pda_systemic_steal} onChange={handleChange} />
             </div>
 
             <div className="form-group">
-              <label><span className="field-num">123.</span> LPA doppler velocity (cm/s) <span className="field-hint">end-diastolic velocity</span></label>
+              <label><span className="field-num">124.</span> LPA doppler velocity (cm/s) <span className="field-hint">end-diastolic velocity</span></label>
               <input
                 type="number"
                 name="pda_lpa_velocity"
@@ -9226,14 +9308,14 @@ const peripheralStatus= getPeripheralStatus();
 
       {/* ---------------- MEDICAL ---------------- */}
       <div className="form-group">
-        <YesNoToggle label="124. Medical Rx" name="pda_medical_rx" value={formData.pda_medical_rx} onChange={handleCvChange} />
+        <YesNoToggle label="125. Medical Rx" name="pda_medical_rx" value={formData.pda_medical_rx} onChange={handleCvChange} />
         {cvAutoFilled.pda_medical_rx && <span className="field-hint-auto-inline">from daily logs</span>}
       </div>
 
       {formData.pda_medical_rx === "Yes" && (
         <>
           <BooleanChipGroup
-            fieldNum={125}
+            fieldNum={126}
             label="Agent"
             options={[
               { name: "pda_indo", label: "Indomethacin", checked: formData.pda_indo },
@@ -9244,14 +9326,14 @@ const peripheralStatus= getPeripheralStatus();
             error={errors.pda_medical_group}
           />
 
-          {/* 126–127. Courses + cumulative dose, one pair per selected drug */}
+          {/* 127–128. Courses + cumulative dose, one pair per selected drug */}
           {PDA_DRUGS.filter(d => formData[d.key]).map(d => (
             <div className="fh-pda-drug" key={d.key}>
               <div className="fh-pda-drug-title">{d.label}</div>
               <div className="fh-grid-row">
                 <div className="form-group">
                   <PillSelect
-                    fieldNum={126}
+                    fieldNum={127}
                     label={`Courses — ${d.label}`}
                     name={d.courses}
                     value={formData[d.courses] || ""}
@@ -9265,7 +9347,7 @@ const peripheralStatus= getPeripheralStatus();
                 </div>
 
                 <div className="form-group">
-                  <label><span className="field-num">127.</span> Cumulative Dose (mg/kg) — {d.label}</label>
+                  <label><span className="field-num">128.</span> Cumulative Dose (mg/kg) — {d.label}</label>
                   <input
                     type="number"
                     step="0.1"
@@ -9288,7 +9370,7 @@ const peripheralStatus= getPeripheralStatus();
       {/* ---------------- INTERVENTION RX ---------------- */}
       <div className="form-group">
         <PillSelect
-          fieldNum={128}
+          fieldNum={129}
           label="Intervention Rx"
           name="pda_intervention_rx"
           value={formData.pda_intervention_rx || ""}
@@ -9305,7 +9387,7 @@ const peripheralStatus= getPeripheralStatus();
         {formData.pda_intervention_rx === "Ligation" && (
           <div className="form-group">
             <label>
-              <span className="field-num">129.</span> If Ligation, Age (days) <span className="required">*</span>
+              <span className="field-num">130.</span> If Ligation, Age (days) <span className="required">*</span>
             </label>
 
             <input
@@ -9327,7 +9409,7 @@ const peripheralStatus= getPeripheralStatus();
         {formData.pda_intervention_rx === "Device closure" && (
           <div className="form-group">
             <label>
-              <span className="field-num">130.</span> If Device closure, Age (days) <span className="required">*</span>
+              <span className="field-num">131.</span> If Device closure, Age (days) <span className="required">*</span>
             </label>
 
             <input
@@ -9379,14 +9461,14 @@ const peripheralStatus= getPeripheralStatus();
 
     {/* Shock */}
     <div className="form-group">
-      <YesNoToggle label="131. Shock" name="shock" value={formData.shock} onChange={handleCvChange} onBlur={handleBlur} required />
+      <YesNoToggle label="132. Shock" name="shock" value={formData.shock} onChange={handleCvChange} onBlur={handleBlur} required />
       {cvAutoFilled.shock && <span className="field-hint-auto-inline">from daily logs</span>}
       {errors.shock && <div className="error-text">{errors.shock}</div>}
     </div>
 
     {/* Hypotension */}
     <div className="form-group">
-      <YesNoToggle label="132. Hypotension" name="hypotension" value={formData.hypotension} onChange={handleChange} onBlur={handleBlur} required />
+      <YesNoToggle label="133. Hypotension" name="hypotension" value={formData.hypotension} onChange={handleChange} onBlur={handleBlur} required />
       {errors.hypotension && (
         <div className="error-text">{errors.hypotension}</div>
       )}
@@ -9419,7 +9501,7 @@ const peripheralStatus= getPeripheralStatus();
     <div className="fh-grid-row">
 
       <div className="form-group">
-        <label><span className="field-num">133.</span> SBP (mmHg)</label>
+        <label><span className="field-num">134.</span> SBP (mmHg)</label>
         <input
           type="number"
           name="sbp"
@@ -9434,7 +9516,7 @@ const peripheralStatus= getPeripheralStatus();
       </div>
 
       <div className="form-group">
-        <label><span className="field-num">134.</span> DBP (mmHg)</label>
+        <label><span className="field-num">135.</span> DBP (mmHg)</label>
         <input
           type="number"
           name="dbp"
@@ -9449,7 +9531,7 @@ const peripheralStatus= getPeripheralStatus();
       </div>
 
       <div className="form-group">
-        <label><span className="field-num">135.</span> MAP (mmHg)</label>
+        <label><span className="field-num">136.</span> MAP (mmHg)</label>
         <input
           type="number"
           name="map"
@@ -9470,7 +9552,7 @@ const peripheralStatus= getPeripheralStatus();
   <div className="fh-grid-row">
 
     <div className="form-group">
-      <YesNoToggle label="136. Required fluid bolus" name="fluid_bolus" value={formData.fluid_bolus} onChange={handleCvChange} onBlur={handleBlur} required />
+      <YesNoToggle label="137. Required fluid bolus" name="fluid_bolus" value={formData.fluid_bolus} onChange={handleCvChange} onBlur={handleBlur} required />
       {cvAutoFilled.fluid_bolus && <span className="field-hint-auto-inline">from daily logs</span>}
       {errors.fluid_bolus && (
         <div className="error-text">{errors.fluid_bolus}</div>
@@ -9479,7 +9561,7 @@ const peripheralStatus= getPeripheralStatus();
 
     {formData.fluid_bolus === "Yes" && (
       <div className="form-group">
-        <label><span className="field-num">137.</span> No. of courses <span className="required">*</span></label>
+        <label><span className="field-num">138.</span> No. of courses <span className="required">*</span></label>
         <input
           type="number"
           name="fluid_bolus_number"
@@ -9500,7 +9582,7 @@ const peripheralStatus= getPeripheralStatus();
 
   {/* Vasoactives */}
   <div className="form-group">
-    <YesNoToggle label="138. Vasoactives required" name="inotropes" value={formData.inotropes} onChange={handleCvChange} onBlur={handleBlur} required />
+    <YesNoToggle label="139. Vasoactives required" name="inotropes" value={formData.inotropes} onChange={handleCvChange} onBlur={handleBlur} required />
     {cvAutoFilled.inotropes && <span className="field-hint-auto-inline">from daily logs</span>}
     {errors.inotropes && (
       <div className="error-text">{errors.inotropes}</div>
@@ -9510,7 +9592,7 @@ const peripheralStatus= getPeripheralStatus();
   {formData.inotropes === "Yes" && (
     <>
       <BooleanChipGroup
-        fieldNum={139}
+        fieldNum={140}
         label="If yes (select all that apply)"
         options={[
           { name: "inotrope_dopa", label: "Dopamine", checked: formData.inotrope_dopa },
@@ -9528,7 +9610,7 @@ const peripheralStatus= getPeripheralStatus();
         <div className="fh-grid-row">
 
           <div className="form-group">
-            <label><span className="field-num">140.</span> Duration (days) <span className="required">*</span></label>
+            <label><span className="field-num">141.</span> Duration (days) <span className="required">*</span></label>
             <input
               type="number"
               name="inotrope_duration"
@@ -9545,7 +9627,7 @@ const peripheralStatus= getPeripheralStatus();
           </div>
 
           <div className="form-group">
-            <label><span className="field-num">141.</span> VIS score <span className="required">*</span></label>
+            <label><span className="field-num">142.</span> VIS score <span className="required">*</span></label>
             <input
               type="number"
               name="vis_score"
@@ -9567,7 +9649,7 @@ const peripheralStatus= getPeripheralStatus();
 
   {/* Hydrocortisone */}
   <div className="form-group">
-    <YesNoToggle label="142. Hydrocortisone for BP" name="hydrocortisone_bp" value={formData.hydrocortisone_bp} onChange={handleChange} onBlur={handleBlur} required />
+    <YesNoToggle label="143. Hydrocortisone for BP" name="hydrocortisone_bp" value={formData.hydrocortisone_bp} onChange={handleChange} onBlur={handleBlur} required />
     {errors.hydrocortisone_bp && (
       <div className="error-text">{errors.hydrocortisone_bp}</div>
     )}
@@ -9576,7 +9658,7 @@ const peripheralStatus= getPeripheralStatus();
   {formData.hydrocortisone_bp === "Yes" && (
     <>
       <BooleanChipGroup
-        fieldNum={143}
+        fieldNum={144}
         label="If 'Yes', timing"
         options={[
           { name: "hc_first_drug", label: "Started as first drug", checked: formData.hc_first_drug },
@@ -9701,7 +9783,7 @@ const peripheralStatus= getPeripheralStatus();
 
 {/* ---------------- REQUIRES INTERVENTION ---------------- */}
 <div className="form-group">
-  <YesNoToggle label="144. Jaundice requiring intervention" name="jaundice_intervention" value={formData.jaundice_intervention} onChange={handleHemeChange} onBlur={handleBlur} required />
+  <YesNoToggle label="145. Jaundice requiring intervention" name="jaundice_intervention" value={formData.jaundice_intervention} onChange={handleHemeChange} onBlur={handleBlur} required />
   {hemeAutoFilled.jaundice_intervention && <span className="field-hint-auto-inline">from daily logs</span>}
   {errors.jaundice_intervention && (
     <div className="error-text">{errors.jaundice_intervention}</div>
@@ -9713,7 +9795,7 @@ const peripheralStatus= getPeripheralStatus();
 {/* ---------------- TYPE ---------------- */}
 <div className="form-group">
   <PillSelect
-    fieldNum={145}
+    fieldNum={146}
     label="Type"
     required
     name="jaundice_type"
@@ -9732,7 +9814,7 @@ const peripheralStatus= getPeripheralStatus();
     <div className="fh-grid-row">
 
       <div className="form-group">
-        <label><span className="field-num">146.</span> Onset date <span className="required">*</span></label>
+        <label><span className="field-num">147.</span> Onset date <span className="required">*</span></label>
         <PortalDateInput
           name="jaundice_onset"
           value={formData.jaundice_onset || ""}
@@ -9746,7 +9828,7 @@ const peripheralStatus= getPeripheralStatus();
       </div>
 
       <div className="form-group">
-        <label><span className="field-num">147.</span> Passive date</label>
+        <label><span className="field-num">148.</span> Passive date</label>
         <PortalDateInput
           name="jaundice_passive"
           value={formData.jaundice_passive || ""}
@@ -9760,7 +9842,7 @@ const peripheralStatus= getPeripheralStatus();
     <div className="fh-grid-row">
 
       <div className="form-group">
-        <label><span className="field-num">148.</span> Peak TSB (mg/dL) <span className="required">*</span></label>
+        <label><span className="field-num">149.</span> Peak TSB (mg/dL) <span className="required">*</span></label>
         <input
           type="number"
           name="peak_tsb"
@@ -9777,7 +9859,7 @@ const peripheralStatus= getPeripheralStatus();
       </div>
 
       <div className="form-group">
-        <YesNoToggle label="149. Phototherapy" name="phototherapy" value={formData.phototherapy} onChange={handleHemeChange} onBlur={handleBlur} required />
+        <YesNoToggle label="150. Phototherapy" name="phototherapy" value={formData.phototherapy} onChange={handleHemeChange} onBlur={handleBlur} required />
         {hemeAutoFilled.phototherapy && <span className="field-hint-auto-inline">from daily logs</span>}
         {errors.phototherapy && (
           <div className="error-text">{errors.phototherapy}</div>
@@ -9789,14 +9871,14 @@ const peripheralStatus= getPeripheralStatus();
     <div className="fh-grid-row">
 
       <div className="form-group">
-        <YesNoToggle label="150. BIND" name="bind" value={formData.bind} onChange={handleChange} onBlur={handleBlur} required />
+        <YesNoToggle label="151. BIND" name="bind" value={formData.bind} onChange={handleChange} onBlur={handleBlur} required />
         {errors.bind && <div className="error-text">{errors.bind}</div>}
       </div>
 
       <div className="form-group">
         {/* stored field name kept as "dvet" for backward compatibility with
             already-saved records — CRF #152 label is "Exchange transfusion" */}
-        <YesNoToggle label="151. Exchange transfusion" name="dvet" value={formData.dvet} onChange={handleHemeChange} onBlur={handleBlur} required />
+        <YesNoToggle label="152. Exchange transfusion" name="dvet" value={formData.dvet} onChange={handleHemeChange} onBlur={handleBlur} required />
         {hemeAutoFilled.dvet && <span className="field-hint-auto-inline">from daily logs</span>}
         {errors.dvet && <div className="error-text">{errors.dvet}</div>}
       </div>
@@ -9805,7 +9887,7 @@ const peripheralStatus= getPeripheralStatus();
 
     {formData.dvet === "Yes" && (
       <div className="form-group">
-        <label><span className="field-num">152.</span> Number of exchange transfusion <span className="required">*</span></label>
+        <label><span className="field-num">153.</span> Number of exchange transfusion <span className="required">*</span></label>
         <input
           type="number"
           name="dvet_number"
@@ -9823,13 +9905,13 @@ const peripheralStatus= getPeripheralStatus();
     )}
 
     <div className="form-group">
-      <YesNoToggle label="153. IVIG" name="ivig" value={formData.ivig} onChange={handleChange} onBlur={handleBlur} required />
+      <YesNoToggle label="154. IVIG" name="ivig" value={formData.ivig} onChange={handleChange} onBlur={handleBlur} required />
       {errors.ivig && <div className="error-text">{errors.ivig}</div>}
     </div>
 
     <div className="form-group">
     <PillSelect
-      fieldNum={154}
+      fieldNum={155}
       label="Etiology"
       required
       name="jaundice_etiology"
@@ -9863,7 +9945,7 @@ const peripheralStatus= getPeripheralStatus();
 {formData.jaundice_type === "Conjugated" && (
   <div className="form-group">
     <PillSelect
-      fieldNum={155}
+      fieldNum={156}
       label="If conjugated, Etiology"
       required
       name="jaundice_etiology"
@@ -9898,7 +9980,7 @@ const peripheralStatus= getPeripheralStatus();
     PI 2026-12-04). Always shown and optional since Cholestasis left Form H. */}
 {(
   <div className="form-group">
-    <label><span className="field-num">156.</span> Max Direct Bilirubin (mg/dL)</label>
+    <label><span className="field-num">157.</span> Max Direct Bilirubin (mg/dL)</label>
     <input
       type="number"
       name="max_direct_bilirubin"
@@ -9926,7 +10008,7 @@ const peripheralStatus= getPeripheralStatus();
     onToggle={() => setOpenSection(openSection === "anemia" ? null : "anemia")}
   >
 <div className="form-group">
-  <YesNoToggle label="157. Anemia" name="anemia" value={formData.anemia} onChange={handleChange} onBlur={handleBlur} required />
+  <YesNoToggle label="158. Anemia" name="anemia" value={formData.anemia} onChange={handleChange} onBlur={handleBlur} required />
   {errors.anemia && <div className="error-text">{errors.anemia}</div>}
 </div>
 
@@ -9935,7 +10017,7 @@ const peripheralStatus= getPeripheralStatus();
     <div className="fh-grid-row">
 
       <div className="form-group">
-        <label><span className="field-num">158.</span> Age at onset (days) <span className="required">*</span></label>
+        <label><span className="field-num">159.</span> Age at onset (days) <span className="required">*</span></label>
         <input
           type="number"
           name="anemia_onset"
@@ -9951,7 +10033,7 @@ const peripheralStatus= getPeripheralStatus();
       </div>
 
       <div className="form-group">
-        <label><span className="field-num">159.</span> Lowest Hb / Hct <span className="required">*</span></label>
+        <label><span className="field-num">160.</span> Lowest Hb / Hct <span className="required">*</span></label>
         <input
           type="number"
           name="lowest_hb"
@@ -9971,7 +10053,7 @@ const peripheralStatus= getPeripheralStatus();
 
     <div className="form-group">
       <PillSelect
-        fieldNum={160}
+        fieldNum={161}
         label="Etiology"
         required
         name="anemia_etiology"
@@ -10001,7 +10083,7 @@ const peripheralStatus= getPeripheralStatus();
 
     <div className="form-group">
       <PillSelect
-        fieldNum={161}
+        fieldNum={162}
         label="Symptoms"
         required
         name="anemia_symptoms"
@@ -10058,7 +10140,7 @@ const peripheralStatus= getPeripheralStatus();
 
 {/* ---------------- PRBC ---------------- */}
 <div className="form-group">
-  <YesNoToggle label="162. PRBC" name="prbc" value={formData.prbc} onChange={handleHemeChange} onBlur={handleBlur} required />
+  <YesNoToggle label="163. PRBC" name="prbc" value={formData.prbc} onChange={handleHemeChange} onBlur={handleBlur} required />
   {hemeAutoFilled.prbc && <span className="field-hint-auto-inline">from daily logs</span>}
   {errors.prbc && <div className="error-text">{errors.prbc}</div>}
 </div>
@@ -10068,7 +10150,7 @@ const peripheralStatus= getPeripheralStatus();
     <div className="fh-grid-row">
 
       <div className="form-group">
-        <label><span className="field-num">163.</span> Number of Transfusions <span className="required">*</span></label>
+        <label><span className="field-num">164.</span> Number of Transfusions <span className="required">*</span></label>
         <input
           type="number"
           name="prbc_number"
@@ -10085,7 +10167,7 @@ const peripheralStatus= getPeripheralStatus();
       </div>
 
       <div className="form-group">
-        <label><span className="field-num">164.</span> If PRBC, Cumulative volume (ml/kg) <span className="required">*</span></label>
+        <label><span className="field-num">165.</span> If PRBC, Cumulative volume (ml/kg) <span className="required">*</span></label>
         <input
           type="number"
           name="prbc_volume"
@@ -10120,7 +10202,7 @@ const peripheralStatus= getPeripheralStatus();
 
 {/* ---------------- PLATELETS ---------------- */}
 <div className="form-group">
-  <YesNoToggle label="165. Platelets" name="platelets" value={formData.platelets} onChange={handleHemeChange} onBlur={handleBlur} required />
+  <YesNoToggle label="166. Platelets" name="platelets" value={formData.platelets} onChange={handleHemeChange} onBlur={handleBlur} required />
   {hemeAutoFilled.platelets && <span className="field-hint-auto-inline">from daily logs</span>}
   {errors.platelets && (
     <div className="error-text">{errors.platelets}</div>
@@ -10129,7 +10211,7 @@ const peripheralStatus= getPeripheralStatus();
 
 {formData.platelets === "Yes" && (
   <div className="form-group">
-    <label><span className="field-num">166.</span> Number of transfusions <span className="required">*</span></label>
+    <label><span className="field-num">167.</span> Number of transfusions <span className="required">*</span></label>
     <input
       type="number"
       name="platelet_number"
@@ -10148,7 +10230,7 @@ const peripheralStatus= getPeripheralStatus();
 
 {/* ---------------- FFP / CRYO ---------------- */}
 <div className="form-group">
-  <YesNoToggle label="167. FFP / Cryo" name="ffp_cryo" value={formData.ffp_cryo} onChange={handleHemeChange} onBlur={handleBlur} required />
+  <YesNoToggle label="168. FFP / Cryo" name="ffp_cryo" value={formData.ffp_cryo} onChange={handleHemeChange} onBlur={handleBlur} required />
   {hemeAutoFilled.ffp_cryo && <span className="field-hint-auto-inline">from daily logs</span>}
   {errors.ffp_cryo && (
     <div className="error-text">{errors.ffp_cryo}</div>
@@ -10157,7 +10239,7 @@ const peripheralStatus= getPeripheralStatus();
 
 {formData.ffp_cryo === "Yes" && (
   <div className="form-group">
-    <label><span className="field-num">168.</span> Number of transfusions <span className="required">*</span></label>
+    <label><span className="field-num">169.</span> Number of transfusions <span className="required">*</span></label>
     <input
       type="number"
       name="ffp_number"
@@ -10178,14 +10260,14 @@ const peripheralStatus= getPeripheralStatus();
 <div className="fh-grid-row">
 
   <div className="form-group">
-    <YesNoToggle label="169. Leukoreduced" name="leukoreduced" value={formData.leukoreduced} onChange={handleChange} onBlur={handleBlur} required />
+    <YesNoToggle label="170. Leukoreduced" name="leukoreduced" value={formData.leukoreduced} onChange={handleChange} onBlur={handleBlur} required />
     {errors.leukoreduced && (
       <div className="error-text">{errors.leukoreduced}</div>
     )}
   </div>
 
   <div className="form-group">
-    <YesNoToggle label="170. Irradiated" name="irradiated" value={formData.irradiated} onChange={handleChange} onBlur={handleBlur} required />
+    <YesNoToggle label="171. Irradiated" name="irradiated" value={formData.irradiated} onChange={handleChange} onBlur={handleBlur} required />
     {errors.irradiated && (
       <div className="error-text">{errors.irradiated}</div>
     )}
@@ -10219,14 +10301,14 @@ const peripheralStatus= getPeripheralStatus();
 <div className="fh-grid-row">
 
   <div className="form-group">
-    <YesNoToggle label="171. AKI" name="aki" value={formData.aki} onChange={handleRenalChange} onBlur={handleBlur} required />
+    <YesNoToggle label="172. AKI" name="aki" value={formData.aki} onChange={handleRenalChange} onBlur={handleBlur} required />
     {renalAutoFilled.aki && <span className="field-hint-auto-inline">from daily logs</span>}
     {errors.aki && <div className="error-text">{errors.aki}</div>}
   </div>
 
   {formData.aki === "Yes" && (
     <div className="form-group">
-      <label><span className="field-num">172.</span> Date <span className="required">*</span></label>
+      <label><span className="field-num">173.</span> Date <span className="required">*</span></label>
       <PortalDateInput
         name="aki_date"
         value={formData.aki_date || ""}
@@ -10249,7 +10331,7 @@ const peripheralStatus= getPeripheralStatus();
     <div className="pn-adverse-card">
 
       <BooleanChipGroup
-        fieldNum={173}
+        fieldNum={174}
         label="Stage (KDIGO)"
         options={[
           { name: "aki_stage1", label: "Stage 1", checked: formData.aki_stage1 },
@@ -10267,7 +10349,7 @@ const peripheralStatus= getPeripheralStatus();
       <div className="fh-grid-row">
 
         <div className="form-group">
-          <label><span className="field-num">174.</span> Peak Creatinine (mg/dL) <span className="required">*</span></label>
+          <label><span className="field-num">175.</span> Peak Creatinine (mg/dL) <span className="required">*</span></label>
           <input
             type="number"
             step="0.01"
@@ -10287,7 +10369,7 @@ const peripheralStatus= getPeripheralStatus();
         <div className="form-group">
           {/* No day-log source for oliguria — always manual, see the
               renal-prefill endpoint docstring for why. */}
-          <YesNoToggle label="175. Oliguria" name="aki_oliguria" value={formData.aki_oliguria} onChange={handleChange} onBlur={handleBlur} required />
+          <YesNoToggle label="176. Oliguria" name="aki_oliguria" value={formData.aki_oliguria} onChange={handleChange} onBlur={handleBlur} required />
           {errors.aki_oliguria && (
             <div className="error-text">{errors.aki_oliguria}</div>
           )}
@@ -10300,7 +10382,7 @@ const peripheralStatus= getPeripheralStatus();
     <div className="fh-grid-row">
 
       <div className="form-group">
-        <YesNoToggle label="176. Dialysis / CRRT" name="aki_dialysis" value={formData.aki_dialysis} onChange={handleRenalChange} onBlur={handleBlur} required />
+        <YesNoToggle label="177. Dialysis / CRRT" name="aki_dialysis" value={formData.aki_dialysis} onChange={handleRenalChange} onBlur={handleBlur} required />
         {renalAutoFilled.aki_dialysis && <span className="field-hint-auto-inline">from daily logs</span>}
         {errors.aki_dialysis && (
           <div className="error-text">{errors.aki_dialysis}</div>
@@ -10368,7 +10450,7 @@ const peripheralStatus= getPeripheralStatus();
 
       {/* ---------------- SCREENING (179-181) ---------------- */}
       <div className="form-group">
-        <YesNoToggle label="177. Screened" name="rop_screened" value={formData.rop_screened} onChange={handleRopThermoChange} onBlur={handleBlur} required />
+        <YesNoToggle label="178. Screened" name="rop_screened" value={formData.rop_screened} onChange={handleRopThermoChange} onBlur={handleBlur} required />
         {ropThermoAutoFilled.rop_screened && <span className="field-hint-auto-inline">{ropSourceLabel("rop_screened")}</span>}
         {touched.rop_screened && errors.rop_screened && <div className="error-text">{errors.rop_screened}</div>}
       </div>
@@ -10376,7 +10458,7 @@ const peripheralStatus= getPeripheralStatus();
       {formData.rop_screened === "Yes" && (
         <div className="fh-grid-row">
           <div className="form-group">
-            <label><span className="field-num">178.</span> Method<span className="required">*</span></label>
+            <label><span className="field-num">179.</span> Method<span className="required">*</span></label>
             <input
               name="rop_method"
               value={formData.rop_method || ""}
@@ -10389,7 +10471,7 @@ const peripheralStatus= getPeripheralStatus();
           </div>
 
           <div className="form-group">
-            <label><span className="field-num">179.</span> Date of First Screening<span className="required">*</span></label>
+            <label><span className="field-num">180.</span> Date of First Screening<span className="required">*</span></label>
             <PortalDateInput
               name="rop_first_screen_date"
               value={formData.rop_first_screen_date || ""}
@@ -10404,7 +10486,7 @@ const peripheralStatus= getPeripheralStatus();
 
       {/* ---------------- DIAGNOSIS (182-184) ---------------- */}
       <div className="form-group">
-        <YesNoToggle label="180. ROP Diagnosed" name="rop" value={formData.rop} onChange={handleRopThermoChange} onBlur={handleBlur} required />
+        <YesNoToggle label="181. ROP Diagnosed" name="rop" value={formData.rop} onChange={handleRopThermoChange} onBlur={handleBlur} required />
         {ropThermoAutoFilled.rop && <span className="field-hint-auto-inline">{ropSourceLabel("rop")}</span>}
         {touched.rop && errors.rop && <div className="error-text">{errors.rop}</div>}
       </div>
@@ -10413,7 +10495,7 @@ const peripheralStatus= getPeripheralStatus();
         <>
           <div className="fh-grid-row">
             <div className="form-group">
-              <label><span className="field-num">181.</span> Date of Diagnosis<span className="required">*</span></label>
+              <label><span className="field-num">182.</span> Date of Diagnosis<span className="required">*</span></label>
               <PortalDateInput
                 name="rop_diagnosis_date"
                 value={formData.rop_diagnosis_date || ""}
@@ -10426,7 +10508,7 @@ const peripheralStatus= getPeripheralStatus();
 
             <div className="form-group">
               <PillSelect
-                fieldNum={182}
+                fieldNum={183}
                 label="Side"
                 required
                 name="rop_side"
@@ -10449,7 +10531,7 @@ const peripheralStatus= getPeripheralStatus();
               <div className="fh-grid-row">
                 <div className="form-group">
                   <PillSelect
-                    fieldNum={183}
+                    fieldNum={184}
                     label="Max Stage"
                     required
                     name="rop_stage_right"
@@ -10464,14 +10546,14 @@ const peripheralStatus= getPeripheralStatus();
                 </div>
 
                 <div className="form-group">
-                  <YesNoToggle label="184. Plus" name="rop_plus_right" value={formData.rop_plus_right} onChange={handleRopThermoChange} onBlur={handleBlur} required />
+                  <YesNoToggle label="185. Plus" name="rop_plus_right" value={formData.rop_plus_right} onChange={handleRopThermoChange} onBlur={handleBlur} required />
                   {ropThermoAutoFilled.rop_plus_right && <span className="field-hint-auto-inline">{ropSourceLabel("rop_plus_right")}</span>}
                   {touched.rop_plus_right && errors.rop_plus_right && <div className="error-text">{errors.rop_plus_right}</div>}
                 </div>
 
                 <div className="form-group">
                   <PillSelect
-                    fieldNum={185}
+                    fieldNum={186}
                     label="Zone"
                     required
                     name="rop_zone_right"
@@ -10487,13 +10569,13 @@ const peripheralStatus= getPeripheralStatus();
               </div>
 
               <div className="form-group">
-                <YesNoToggle label="186. A-ROP (Aggressive ROP)" name="rop_arop_right" value={formData.rop_arop_right} onChange={handleRopThermoChange} onBlur={handleBlur} required />
+                <YesNoToggle label="187. A-ROP (Aggressive ROP)" name="rop_arop_right" value={formData.rop_arop_right} onChange={handleRopThermoChange} onBlur={handleBlur} required />
                 {ropThermoAutoFilled.rop_arop_right && <span className="field-hint-auto-inline">{ropSourceLabel("rop_arop_right")}</span>}
                 {touched.rop_arop_right && errors.rop_arop_right && <div className="error-text">{errors.rop_arop_right}</div>}
               </div>
 
               <div className="form-group">
-                <YesNoToggle label="187. Treatment" name="rop_treatment_right" value={formData.rop_treatment_right} onChange={handleRopThermoChange} onBlur={handleBlur} required />
+                <YesNoToggle label="188. Treatment" name="rop_treatment_right" value={formData.rop_treatment_right} onChange={handleRopThermoChange} onBlur={handleBlur} required />
                 {ropThermoAutoFilled.rop_treatment_right && <span className="field-hint-auto-inline">{ropSourceLabel("rop_treatment_right")}</span>}
                 {touched.rop_treatment_right && errors.rop_treatment_right && <div className="error-text">{errors.rop_treatment_right}</div>}
               </div>
@@ -10501,7 +10583,7 @@ const peripheralStatus= getPeripheralStatus();
               {formData.rop_treatment_right === "Yes" && (
                 <div className="form-group">
                   <BooleanChipGroup
-                    fieldNum={188}
+                    fieldNum={189}
                     label="Type"
                     options={[
                       { name: "rop_laser_right", label: "Laser", checked: formData.rop_laser_right },
@@ -10541,7 +10623,7 @@ const peripheralStatus= getPeripheralStatus();
               <div className="fh-grid-row">
                 <div className="form-group">
                   <PillSelect
-                    fieldNum={189}
+                    fieldNum={190}
                     label="Max Stage"
                     required
                     name="rop_stage_left"
@@ -10556,14 +10638,14 @@ const peripheralStatus= getPeripheralStatus();
                 </div>
 
                 <div className="form-group">
-                  <YesNoToggle label="190. Plus" name="rop_plus_left" value={formData.rop_plus_left} onChange={handleRopThermoChange} onBlur={handleBlur} required />
+                  <YesNoToggle label="191. Plus" name="rop_plus_left" value={formData.rop_plus_left} onChange={handleRopThermoChange} onBlur={handleBlur} required />
                   {ropThermoAutoFilled.rop_plus_left && <span className="field-hint-auto-inline">{ropSourceLabel("rop_plus_left")}</span>}
                   {touched.rop_plus_left && errors.rop_plus_left && <div className="error-text">{errors.rop_plus_left}</div>}
                 </div>
 
                 <div className="form-group">
                   <PillSelect
-                    fieldNum={191}
+                    fieldNum={192}
                     label="Zone"
                     required
                     name="rop_zone_left"
@@ -10579,13 +10661,13 @@ const peripheralStatus= getPeripheralStatus();
               </div>
 
               <div className="form-group">
-                <YesNoToggle label="192. A-ROP (Aggressive ROP)" name="rop_arop_left" value={formData.rop_arop_left} onChange={handleRopThermoChange} onBlur={handleBlur} required />
+                <YesNoToggle label="193. A-ROP (Aggressive ROP)" name="rop_arop_left" value={formData.rop_arop_left} onChange={handleRopThermoChange} onBlur={handleBlur} required />
                 {ropThermoAutoFilled.rop_arop_left && <span className="field-hint-auto-inline">{ropSourceLabel("rop_arop_left")}</span>}
                 {touched.rop_arop_left && errors.rop_arop_left && <div className="error-text">{errors.rop_arop_left}</div>}
               </div>
 
               <div className="form-group">
-                <YesNoToggle label="193. Treatment" name="rop_treatment_left" value={formData.rop_treatment_left} onChange={handleRopThermoChange} onBlur={handleBlur} required />
+                <YesNoToggle label="194. Treatment" name="rop_treatment_left" value={formData.rop_treatment_left} onChange={handleRopThermoChange} onBlur={handleBlur} required />
                 {ropThermoAutoFilled.rop_treatment_left && <span className="field-hint-auto-inline">{ropSourceLabel("rop_treatment_left")}</span>}
                 {touched.rop_treatment_left && errors.rop_treatment_left && <div className="error-text">{errors.rop_treatment_left}</div>}
               </div>
@@ -10593,7 +10675,7 @@ const peripheralStatus= getPeripheralStatus();
               {formData.rop_treatment_left === "Yes" && (
                 <div className="form-group">
                   <BooleanChipGroup
-                    fieldNum={194}
+                    fieldNum={195}
                     label="Type"
                     options={[
                       { name: "rop_laser_left", label: "Laser", checked: formData.rop_laser_left },
@@ -10659,7 +10741,7 @@ const peripheralStatus= getPeripheralStatus();
 
       {/* ---------------- HYPOTHERMIA (197-201) ---------------- */}
       <div className="form-group">
-        <YesNoToggle label="195. Hypothermia (&lt;36.5°C)" name="hypothermia" value={formData.hypothermia} onChange={handleRopThermoChange} onBlur={handleBlur} required />
+        <YesNoToggle label="196. Hypothermia (&lt;36.5°C)" name="hypothermia" value={formData.hypothermia} onChange={handleRopThermoChange} onBlur={handleBlur} required />
         {ropThermoAutoFilled.hypothermia && <span className="field-hint-auto-inline">from daily logs</span>}
         {touched.hypothermia && errors.hypothermia && <div className="error-text">{errors.hypothermia}</div>}
       </div>
@@ -10668,7 +10750,7 @@ const peripheralStatus= getPeripheralStatus();
         <>
           <div className="fh-grid-row">
             <div className="form-group">
-              <label><span className="field-num">196.</span> Lowest Temp (°C)<span className="required">*</span></label>
+              <label><span className="field-num">197.</span> Lowest Temp (°C)<span className="required">*</span></label>
               <input
                 type="number" step="0.1" min="20" max="40"
                 name="hypothermia_lowest_temp"
@@ -10682,7 +10764,7 @@ const peripheralStatus= getPeripheralStatus();
           </div>
 
           <BooleanChipGroup
-            fieldNum={197}
+            fieldNum={198}
             label="Severity"
             options={[
               { name: "hypothermia_mild", label: "Mild", checked: formData.hypothermia_mild },
@@ -10694,7 +10776,7 @@ const peripheralStatus= getPeripheralStatus();
           />
 
           <BooleanChipGroup
-            fieldNum={198}
+            fieldNum={199}
             label="Location"
             options={[
               { name: "hypothermia_location_dr", label: "DR", checked: formData.hypothermia_location_dr },
@@ -10706,7 +10788,7 @@ const peripheralStatus= getPeripheralStatus();
           />
 
           <BooleanChipGroup
-            fieldNum={199}
+            fieldNum={200}
             label="Etiology (select all that apply)"
             options={[
               { name: "hypothermia_sepsis", label: "Sepsis", checked: formData.hypothermia_sepsis },
@@ -10735,7 +10817,7 @@ const peripheralStatus= getPeripheralStatus();
 
       {/* ---------------- HYPERTHERMIA (202-205) ---------------- */}
       <div className="form-group">
-        <YesNoToggle label="200. Hyperthermia (&gt;37.5°C)" name="hyperthermia" value={formData.hyperthermia} onChange={handleRopThermoChange} onBlur={handleBlur} required />
+        <YesNoToggle label="201. Hyperthermia (&gt;37.5°C)" name="hyperthermia" value={formData.hyperthermia} onChange={handleRopThermoChange} onBlur={handleBlur} required />
         {ropThermoAutoFilled.hyperthermia && <span className="field-hint-auto-inline">from daily logs</span>}
         {touched.hyperthermia && errors.hyperthermia && <div className="error-text">{errors.hyperthermia}</div>}
       </div>
@@ -10744,7 +10826,7 @@ const peripheralStatus= getPeripheralStatus();
         <>
           <div className="fh-grid-row">
             <div className="form-group">
-              <label><span className="field-num">201.</span> Highest Temp (°C)<span className="required">*</span></label>
+              <label><span className="field-num">202.</span> Highest Temp (°C)<span className="required">*</span></label>
               <input
                 type="number" step="0.1" min="35" max="42"
                 name="hyperthermia_temp"
@@ -10758,7 +10840,7 @@ const peripheralStatus= getPeripheralStatus();
           </div>
 
           <BooleanChipGroup
-            fieldNum={202}
+            fieldNum={203}
             label="Location"
             options={[
               { name: "hyperthermia_location_dr", label: "DR", checked: formData.hyperthermia_location_dr },
@@ -10770,7 +10852,7 @@ const peripheralStatus= getPeripheralStatus();
           />
 
           <BooleanChipGroup
-            fieldNum={203}
+            fieldNum={204}
             label="Etiology (select all that apply)"
             options={[
               { name: "hyperthermia_clothing", label: "Excessive clothing", checked: formData.hyperthermia_clothing },
@@ -10824,14 +10906,14 @@ const peripheralStatus= getPeripheralStatus();
 <div className="fh-grid-row">
 
   <div className="form-group">
-    <YesNoToggle label="204. PICC" name="picc" value={formData.picc} onChange={handleVascularChange} onBlur={handleBlur} required />
+    <YesNoToggle label="205. PICC" name="picc" value={formData.picc} onChange={handleVascularChange} onBlur={handleBlur} required />
     {vascularAutoFilled.picc && <span className="field-hint-auto-inline">from daily logs</span>}
     {errors.picc && <div className="error-text">{errors.picc}</div>}
   </div>
 
   {formData.picc === "Yes" && (
     <div className="form-group">
-      <label><span className="field-num">205.</span> Duration (days) <span className="required">*</span></label>
+      <label><span className="field-num">206.</span> Duration (days) <span className="required">*</span></label>
       <input
         type="number"
         min="0"
@@ -10854,14 +10936,14 @@ const peripheralStatus= getPeripheralStatus();
 <div className="fh-grid-row">
 
   <div className="form-group">
-    <YesNoToggle label="206. UVC" name="uvc" value={formData.uvc} onChange={handleVascularChange} onBlur={handleBlur} required />
+    <YesNoToggle label="207. UVC" name="uvc" value={formData.uvc} onChange={handleVascularChange} onBlur={handleBlur} required />
     {vascularAutoFilled.uvc && <span className="field-hint-auto-inline">from daily logs</span>}
     {errors.uvc && <div className="error-text">{errors.uvc}</div>}
   </div>
 
   {formData.uvc === "Yes" && (
     <div className="form-group">
-      <label><span className="field-num">207.</span> Duration (days) <span className="required">*</span></label>
+      <label><span className="field-num">208.</span> Duration (days) <span className="required">*</span></label>
       <input
         type="number"
         min="0"
@@ -10884,14 +10966,14 @@ const peripheralStatus= getPeripheralStatus();
 <div className="fh-grid-row">
 
   <div className="form-group">
-    <YesNoToggle label="208. UAC" name="uac" value={formData.uac} onChange={handleVascularChange} onBlur={handleBlur} required />
+    <YesNoToggle label="209. UAC" name="uac" value={formData.uac} onChange={handleVascularChange} onBlur={handleBlur} required />
     {vascularAutoFilled.uac && <span className="field-hint-auto-inline">from daily logs</span>}
     {errors.uac && <div className="error-text">{errors.uac}</div>}
   </div>
 
   {formData.uac === "Yes" && (
     <div className="form-group">
-      <label><span className="field-num">209.</span> Duration (days) <span className="required">*</span></label>
+      <label><span className="field-num">210.</span> Duration (days) <span className="required">*</span></label>
       <input
         type="number"
         min="0"
@@ -10914,7 +10996,7 @@ const peripheralStatus= getPeripheralStatus();
 <div className="pn-adverse-card">
 
   <BooleanChipGroup
-    fieldNum={210}
+    fieldNum={211}
     label="Complications"
     options={[
       { name: "line_comp_none", label: "None", checked: formData.line_comp_none },
@@ -10947,7 +11029,7 @@ const peripheralStatus= getPeripheralStatus();
 <div className="fh-grid-row">
 
   <div className="form-group">
-    <YesNoToggle label="211. Peripheral venous" name="peripheral_venous" value={formData.peripheral_venous} onChange={handleVascularChange} onBlur={handleBlur} required />
+    <YesNoToggle label="212. Peripheral venous" name="peripheral_venous" value={formData.peripheral_venous} onChange={handleVascularChange} onBlur={handleBlur} required />
     {vascularAutoFilled.peripheral_venous && <span className="field-hint-auto-inline">from daily logs</span>}
     {errors.peripheral_venous && (
       <div className="error-text">{errors.peripheral_venous}</div>
@@ -10955,7 +11037,7 @@ const peripheralStatus= getPeripheralStatus();
   </div>
 
   <div className="form-group">
-    <YesNoToggle label="212. Peripheral arterial" name="peripheral_arterial" value={formData.peripheral_arterial} onChange={handleVascularChange} onBlur={handleBlur} required />
+    <YesNoToggle label="213. Peripheral arterial" name="peripheral_arterial" value={formData.peripheral_arterial} onChange={handleVascularChange} onBlur={handleBlur} required />
     {vascularAutoFilled.peripheral_arterial && <span className="field-hint-auto-inline">from daily logs</span>}
     {errors.peripheral_arterial && (
       <div className="error-text">{errors.peripheral_arterial}</div>
@@ -10969,7 +11051,7 @@ const peripheralStatus= getPeripheralStatus();
   <div className="pn-adverse-card">
 
     <BooleanChipGroup
-      fieldNum={213}
+      fieldNum={214}
       label="Site"
       options={[
         { name: "arterial_radial", label: "Radial", checked: formData.arterial_radial },
@@ -10987,7 +11069,7 @@ const peripheralStatus= getPeripheralStatus();
   <div className="fh-grid-row">
 
     <div className="form-group">
-      <YesNoToggle label="214. Extravasation injury" name="extravasation" value={formData.extravasation} onChange={handleVascularChange} onBlur={handleBlur} required />
+      <YesNoToggle label="215. Extravasation injury" name="extravasation" value={formData.extravasation} onChange={handleVascularChange} onBlur={handleBlur} required />
       {vascularAutoFilled.extravasation && <span className="field-hint-auto-inline">from daily logs</span>}
       {errors.extravasation && (
         <div className="error-text">{errors.extravasation}</div>
@@ -11417,7 +11499,7 @@ const peripheralStatus= getPeripheralStatus();
     <div className="fh-grid-row">
 
       <div className="form-group">
-        <label><span className="field-num">251.</span> Total LOS (days)</label>
+        <label><span className="field-num">252.</span> Total LOS (days)</label>
         <input
           type="number"
           name="total_los"
@@ -11431,7 +11513,7 @@ const peripheralStatus= getPeripheralStatus();
       </div>
 
       <div className="form-group">
-        <label><span className="field-num">252.</span> NICU Days</label>
+        <label><span className="field-num">253.</span> NICU Days</label>
         <input
           type="number"
           name="nicu_days"
@@ -11445,7 +11527,7 @@ const peripheralStatus= getPeripheralStatus();
       </div>
 
       <div className="form-group">
-        <label><span className="field-num">253.</span> O₂ Days</label>
+        <label><span className="field-num">254.</span> O₂ Days</label>
         <input
           type="number"
           name="o2_days"
@@ -11462,7 +11544,7 @@ const peripheralStatus= getPeripheralStatus();
       </div>
 
       <div className="form-group">
-        <label><span className="field-num">254.</span> Vent Days</label>
+        <label><span className="field-num">255.</span> Vent Days</label>
         <input
           type="number"
           name="vent_days"
@@ -11479,7 +11561,7 @@ const peripheralStatus= getPeripheralStatus();
       </div>
 
       <div className="form-group">
-        <label><span className="field-num">255.</span> CPAP Days</label>
+        <label><span className="field-num">256.</span> CPAP Days</label>
         <input
           type="number"
           name="cpap_days"
@@ -11512,7 +11594,7 @@ const peripheralStatus= getPeripheralStatus();
     <div className="fh-grid-row">
 
       <div className="form-group">
-        <label><span className="field-num">256.</span> Parenteral Nutrition Days</label>
+        <label><span className="field-num">257.</span> Parenteral Nutrition Days</label>
         <input
           type="number"
           name="pn_days_summary"
@@ -11526,7 +11608,7 @@ const peripheralStatus= getPeripheralStatus();
       </div>
 
       <div className="form-group">
-        <label><span className="field-num">257.</span> Age at Full Feeds (days)</label>
+        <label><span className="field-num">258.</span> Age at Full Feeds (days)</label>
         <input
           type="number"
           name="age_full_feeds_summary"
@@ -11557,7 +11639,7 @@ const peripheralStatus= getPeripheralStatus();
     <div className="fh-grid-row">
 
       <div className="form-group">
-        <label><span className="field-num">258.</span> Discharge Weight (g)</label>
+        <label><span className="field-num">259.</span> Discharge Weight (g)</label>
         <input
           type="number"
           name="discharge_weight"
@@ -11572,7 +11654,7 @@ const peripheralStatus= getPeripheralStatus();
       </div>
 
       <div className="form-group">
-        <label><span className="field-num">259.</span> Discharge HC (cm)</label>
+        <label><span className="field-num">260.</span> Discharge HC (cm)</label>
         <input
           type="number"
           step="0.1"
@@ -11589,7 +11671,7 @@ const peripheralStatus= getPeripheralStatus();
       {/* Died: this date is asked as Date of death under Outcome (H12.4). */}
       {formData.outcome !== "Died" && (
       <div className="form-group">
-        <label><span className="field-num">260.</span> Discharge Date</label>
+        <label><span className="field-num">261.</span> Discharge Date</label>
         <PortalDateInput
           name="discharge_date"
           value={formData.discharge_date || ""}
@@ -11618,7 +11700,7 @@ const peripheralStatus= getPeripheralStatus();
 
     <div className="form-group">
       <PillSelect
-        fieldNum={261}
+        fieldNum={262}
         label="Outcome"
         name="outcome"
         value={formData.outcome || ""}
@@ -11861,5 +11943,6 @@ const peripheralStatus= getPeripheralStatus();
       </div>
     )}
     </div>
+    </FieldDiffContext.Provider>
   );
 }
