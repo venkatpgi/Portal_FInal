@@ -5299,9 +5299,13 @@ useEffect(() => {
 
 
 
+// Empty stays empty: Number(null) is 0, which saved "0" into untouched boxes
+// (discharge weight 0 g on 01-A-002 / 01-B-005, then refused by the server's
+// range check once the rules came in; 01-B-006 blocked 5 Dec 2026).
 const num = (v) => {
-  if (v === "" || v === undefined) return null;
-  return Number(v);
+  if (v === "" || v === undefined || v === null) return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
 };
 
 
@@ -5477,7 +5481,8 @@ const num = (v) => {
       oxygen_days: num(formData.oxygen_days),
       vent_days: num(formData.vent_days),
       cpap_days: num(formData.cpap_days),
-      discharge_weight: num(formData.discharge_weight),
+      // 0 g is never a weight: an old saved 0 is cleared on the next save
+      discharge_weight: num(formData.discharge_weight) || null,
 
       infections: infectionsList,
       infection_flags_reviewed: formData.infection_flags_reviewed || [],

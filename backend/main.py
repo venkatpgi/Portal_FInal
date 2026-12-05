@@ -2858,7 +2858,6 @@ def get_neonatal_morbidities(
     )
 
 
-@app.get("/neonatal-morbidities/vascular-access-prefill/{enrollment_id}")
 def _evidence_yes(logs, helper, checks):
     """First helper day that makes a Form H answer Yes.
 
@@ -2886,6 +2885,7 @@ def _evidence_yes(logs, helper, checks):
     return out
 
 
+@app.get("/neonatal-morbidities/vascular-access-prefill/{enrollment_id}")
 def get_vascular_access_prefill(
     enrollment_id: str,
     db: Session = Depends(get_db),
