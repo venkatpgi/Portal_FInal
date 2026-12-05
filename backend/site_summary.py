@@ -74,6 +74,7 @@ RULES = {
     "W9": "Death without an SAE report",
     "W10": "SAE reporting deadline",
     "W11": "Converted to SAE, no report",
+    "W12": "Grade 4-5 AE marked not an SAE",
     "M1": "Daily logs",
     "M2": "Cranial ultrasound",
     "M3": "Brain scan asked for by Helper 2",
@@ -295,9 +296,15 @@ def evaluate(b: dict, today: date, now: datetime, prev_grades: dict | None) -> d
     # W1 serious AE not yet reviewed for SAE; A1 (PI 2026-11-04): a lower or
     # blank grade with no SAE decision is an advisory, not a watch item.
     for e in events:
-        if answered(e.get("converted_to_sae")):
-            continue
         g = _int_grade(e.get("grade"))
+        if answered(e.get("converted_to_sae")):
+            # W12 (PI 2026-12-04): a grade 4-5 AE is usually an SAE; "No" needs a second look
+            if g and g >= 4 and str(e.get("converted_to_sae")).strip() == "No":
+                what = (e.get("description") or "AE").strip()
+                start = _iso(e.get("start_date"))
+                on = f" reported on {start.strftime('%d/%m/%y')}" if start else ""
+                watch.append(("W12", f"{what} grade {g}{on}: marked not an SAE; confirm it meets no seriousness criterion"))
+            continue
         what = (e.get("description") or (names.get(term_of(e)) if term_of(e) else None)
                 or (f"AE {e['definition_no']}" if e.get("definition_no") not in (None, "", "NA")
                     else "AE (term not recorded)")).strip()

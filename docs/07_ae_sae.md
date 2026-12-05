@@ -60,6 +60,14 @@ Known gap: hyperglycaemia from Helper 4 only sees readings > 180 mg/dL
 - One record per baby; `events` list: description (column "Name of adverse
   event"), definition (S.No / code), start/end, severity description, grade
   (1–5), converted to SAE.
+- **Grade and SAE (PI 2026-12-04).** An AE of grade 4 or 5 is usually an SAE:
+  the AE list notes it under "Converted to SAE" when that is not Yes, and the
+  save message lists such rows (and grade 1-2 rows marked Yes); not a block.
+  Site summary W12 flags grade 4-5 rows answered No (W1 already flags a blank
+  answer at grade 3+). The SAE Report's AE picker lists grade 4-5 AEs first and
+  grade 1-3 / ungraded AEs apart, with a warning on the SAE when one is used.
+  The AE list's "Linked to SAE report → Apply: Yes" now covers every SAE of a
+  "Several SAEs" report (it read only the first).
 - "Any adverse event reported?" starts at **No** on a form never saved (PI
   2026-12-04); a saved form keeps its answer. YES opens the table. The daily-log
   scan fills the table only after YES is chosen; with NO or blank it shows

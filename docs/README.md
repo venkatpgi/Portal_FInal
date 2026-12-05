@@ -374,6 +374,7 @@ https://claude.ai/artifact/MSSUiC1sRbvQMqN2V6fNmZ ):
 | W9 Death without SAE report | died (Form H outcome or Helper 4) and no Form Y report with a diagnosis that records the death (Death ticked or outcome Fatal; PI 2026-10-31) |
 | W10 SAE deadline | SAE list row: 24-h notification blank after the start day; the "14 days" date blank within 3 days of, or past, start + 14 days |
 | W11 Converted to SAE, no report | AE row answered Converted to SAE = Yes with no Form Y for that term (urgent item) |
+| W12 Grade 4-5 AE marked not an SAE | AE row grade 4 or 5 answered Converted to SAE = No: confirm it meets no seriousness criterion (PI 2026-12-04) |
 | A1 Review AE grade (advisory, PI 2026-11-04) | AE form row with grade 1–2 or no grade and "Converted to SAE" blank: "review and confirm the AE grade" (blank: "grade not recorded"). Own "Advisory" list and tile; not on the watch list, not in the daily email |
 | M1 / M7 / M8 | existing Dashboard tasks: daily logs ≥ 2 days missing, Form C missing, delivered without Form B |
 | M2 Cranial USG | a Form F schedule window (< 28 wk or < 1000 g: Day 1–3, 4–7, 10–14, 28, 36 and 40 wk PMA; else Day 4–7, 10–14, 28, 40 wk PMA) ended 2 days ago with no scan in it (± tolerance), skipping windows after the stay ended |

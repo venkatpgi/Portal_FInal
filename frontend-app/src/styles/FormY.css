@@ -524,3 +524,6 @@ p.fy-hint { margin-bottom: 10px; }
 /* an SAE written as "Death": date of death only (PI 2026-12-04) */
 .fy-death-only { margin: 6px 0 10px; padding: 10px 12px; border-radius: 8px; background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; font-size: 13px; line-height: 1.45; }
 .fy-add-death { color: #b91c1c; }
+/* lower-grade AEs listed apart in the SAE picker (PI 2026-12-04) */
+.fy-ae-pick-low { margin-top: 8px; padding-top: 6px; border-top: 1px dashed #cbd5e1; opacity: 0.85; }
+.fy-ae-pick-sub { font-size: 12px; font-weight: 700; color: #64748b; margin-bottom: 2px; }

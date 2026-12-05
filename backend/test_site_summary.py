@@ -231,3 +231,12 @@ def test_cleanup_1125_m6_form_h_only_m4_once_m9_per_item():
     c = {"definition_no": "osteopenia", "description": "Osteopenia", "evidence": "Form H records Osteopenia."}
     m9 = [t for k, t in evaluate(baby(candidates=[c, dict(c)]), TODAY, NOW, None)["missed"] if k == "M9"]
     assert len(m9) == 1 and "Form H records Osteopenia" in m9[0] and "Not an AE" in m9[0]
+
+
+def test_grade_4_5_marked_not_sae_is_flagged():
+    """PI 2026-12-04: a grade 4-5 AE answered Converted to SAE = No is W12."""
+    ev = {"description": "Shock", "grade": "4", "start_date": "2026-11-10", "converted_to_sae": "No"}
+    r = evaluate(baby(ae_events=[ev]), TODAY, NOW, None)
+    assert "W12" in codes(r, "watch")
+    ok = {"description": "Anemia", "grade": "3", "start_date": "2026-11-10", "converted_to_sae": "No"}
+    assert "W12" not in codes(evaluate(baby(ae_events=[ok]), TODAY, NOW, None), "watch")
