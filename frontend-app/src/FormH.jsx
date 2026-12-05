@@ -3629,6 +3629,25 @@ const renderSectionRefillBox = (domainLabel, prefill, fetchFn, stale, note = nul
         </button>
       </div>
     </div>
+  ) : prefill && prefill.has_data === false ? (
+    // Source has nothing for this baby yet (e.g. no Helper 4 days): say so
+    // instead of hiding the box, so the buttons are not just missing.
+    <div className="fh-refill-box" role="group" aria-label={`${domainLabel} answers from the daily logs`}>
+      <div className="fh-refill-box-text">
+        <strong>Nothing to fill yet.</strong>{" "}
+        {domainLabel === "ROP"
+          ? "No Helper 4 days or Form G (ROP Screening) for this baby yet."
+          : helperFallback && helperFallback !== "The daily log"
+            ? `No ${helperFallback} entries for this baby yet.`
+            : "No daily-log entries for this baby yet."}
+        {" "}Fill that form, then press Check again.{note ? ` ${note}` : ""}
+      </div>
+      <div className="fh-refill-box-actions">
+        <button type="button" className="fh-refill-btn" onClick={() => fetchFn()}>
+          Check again
+        </button>
+      </div>
+    </div>
   ) : note ? (
     <div className="fh-refill-box" role="note">
       <div className="fh-refill-box-text">{note}</div>
