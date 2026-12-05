@@ -2321,6 +2321,7 @@ const PREFILL_FIELD_LABELS = {
   osteopenia: "Osteopenia",
   aki: "AKI", aki_stage1: "AKI Stage 1", aki_stage2: "AKI Stage 2", aki_stage3: "AKI Stage 3",
   aki_dialysis: "Dialysis/CRRT",
+  line_comp_none: "Line complications: None",
   jaundice_intervention: "Jaundice", phototherapy: "Phototherapy",
   dvet: "Exchange Transfusion", prbc: "PRBC Transfusion",
   platelets: "Platelet Transfusion", ffp_cryo: "FFP/Cryo Transfusion",
@@ -2448,6 +2449,31 @@ const fetchVascularAccessPrefill = async ({ force = false } = {}) => {
           stale[field] = true;
         }
       });
+      // Q211 Line complications (PI 2026-12-05). Helper 4 logs only whether a
+      // complication happened, not its type: no complication ticks "None";
+      // a logged one never guesses Phlebitis / Infection, it flags a ticked
+      // "None" as "Answers differ". A type already ticked is left alone.
+      const noneSrc = data.line_comp_none;
+      if (noneSrc === true || noneSrc === false) {
+        const typeTicked = !!(next.line_comp_phlebitis || next.line_comp_infection || next.line_comp_thrombosis);
+        if (noneSrc === true) {
+          if (!next.line_comp_none && (!typeTicked || force)) {
+            next.line_comp_none = true;
+            next.line_comp_phlebitis = false;
+            next.line_comp_infection = false;
+            next.line_comp_thrombosis = false;
+            filled.line_comp_none = true;
+          } else if (typeTicked && !sourceKept(data, "line_comp_none", prev)) {
+            stale.line_comp_none = true;
+          }
+        } else if (next.line_comp_none) {
+          if (force) {
+            next.line_comp_none = false;
+          } else if (!sourceKept(data, "line_comp_none", prev)) {
+            stale.line_comp_none = true;
+          }
+        }
+      }
       return next;
     });
     if (Object.keys(filled).length) {
@@ -11022,9 +11048,10 @@ const peripheralStatus= getPeripheralStatus();
         ? [{ name: "line_comp_thrombosis", label: "Thrombosis (legacy)", checked: formData.line_comp_thrombosis }]
         : []),
     ]}
-    onToggle={(name, checked) => handleChange({ target: { name, type: "checkbox", checked } })}
+    onToggle={(name, checked) => { clearVascularAutoFilled("line_comp_none"); handleChange({ target: { name, type: "checkbox", checked } }); }}
     error={errors.line_comp_group}
   />
+  {vascularAutoFilled.line_comp_none && <span className="field-hint-auto-inline">from daily logs</span>}
 
   </div>
   </CollapsibleCard>
