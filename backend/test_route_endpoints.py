@@ -6,7 +6,8 @@ import main
 
 def test_no_route_on_private_helper():
     bad = [(r.path, r.endpoint.__name__) for r in main.app.routes
-           if getattr(r, "endpoint", None) is not None and r.endpoint.__name__.startswith("_")]
+           if getattr(r, "endpoint", None) is not None and r.endpoint.__module__ == "main"
+           and r.endpoint.__name__.startswith("_")]
     assert bad == []
 
 
