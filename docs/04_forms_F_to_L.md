@@ -97,6 +97,9 @@ outcome + discharge date + sign-off + all infection windows reviewed + no
 field error (chapter 06). **Discharge date here is the "discharge date"
 everywhere** (helper cut-off, death/alive checks, suggestions).
 
+### Saving one module at a time (PI 2026-12-05)
+Each module (H1 Neurological ... H12 Hospital Course) has its own **Save <module>** button under it. It sends only that module's fields (`components/formh/formHSectionFields.js`, generated from FormH.jsx by `node scripts/formh-section-map.js`; a test fails when it is stale) plus any field no module claims that changed since the last load or save. The other modules keep their saved values, so a value refused in one module (for example a range rule) does not block saving another. The "Answers differ" confirm only lists that module's fields. The bottom **Save** still saves the whole form; **Submit** keeps all its checks. The follow-up calendar saves H12 only before booking.
+
 ### The 10 auto-fill domains (each = one `GET /neonatal-morbidities/<x>-prefill`)
 
 | Domain (CRF) | Source | What is derived | Deliberately manual |

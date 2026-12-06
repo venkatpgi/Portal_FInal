@@ -28,6 +28,7 @@ import {
 import { isPgimerBaby } from "./utils/helperLocation";
 import PortalDateInput from "./components/PortalDateInput";
 import { linkPnald } from "./utils/pnaldLink";
+import FORMH_SECTION_FIELDS from "./components/formh/formHSectionFields";
 
 // PDA medical Rx agents (#127) and their per-drug courses / cumulative
 // dose fields (#128–129).
@@ -307,6 +308,11 @@ const jumpNavContentRef = React.useRef(null);
 // already existed for this enrollment before this page load. Used to gate
 // the Cranial USG (IVH/cPVL) auto-force-sync below — see its own comment.
 const formHRecordExistedOnLoadRef = React.useRef(null);
+// The Form H row as the server last returned it: "Save this module" sends a
+// field of another module only if it is not in FORMH_SECTION_FIELDS and has
+// changed since (PI 2026-12-05: each module has its own Save).
+const formHSavedRowRef = React.useRef(null);
+const [sectionSaved, setSectionSaved] = useState(null); // { section, at }
 const goToCategory = (key) => {
   setActiveCategory(key);
   // Scroll the content area (not the whole page) back to the top of
@@ -953,6 +959,7 @@ useEffect(() => {
         // duplicate when any exist from the old always-insert bug).
         const existing = rows.length ? rows[rows.length - 1] : null;
         formHRecordExistedOnLoadRef.current = !!existing;
+        formHSavedRowRef.current = existing || null;
         if (!existing) return;
 
         setFormData(prev => {
@@ -3855,7 +3862,7 @@ const FORM_H_CONFLICT_DOMAINS = [
 // Show true / false as Yes / No in the save warning (never raw codes).
 const conflictWord = (v) => (v === true || v === "true" ? "Yes" : v === false || v === "false" ? "No" : String(v));
 
-const confirmFormHConflicts = async () => {
+const confirmFormHConflicts = async (onlyFields = null) => {
   const conflicts = [];
   const places = new Set();
   await Promise.all(
@@ -3869,6 +3876,7 @@ const confirmFormHConflicts = async () => {
       }
       if (!live || !live.has_data) return;
       fields.forEach((field) => {
+        if (onlyFields && !onlyFields.has(field)) return;
         const liveValue = live[field];
         if (isBlank(liveValue)) return;
         const savedValue = formData[field];
@@ -5664,19 +5672,48 @@ useEffect(() => {
   // eslint-disable-next-line react-hooks/exhaustive-deps
 }, [courseFill]);
 
-  // "Save" on the bottom nav bar — saves without leaving the page.
-  const saveFormH = async () => {
-    if (!(await confirmFormHConflicts())) return false;
+  // Payload for one module's own Save (PI 2026-12-05): its fields, plus any
+  // field no module claims that changed since the last load / save. Other
+  // modules' answers are left as saved, so a value refused there (e.g. a
+  // range rule) never blocks this module.
+  const sectionPayload = (full, section) => {
+    const own = new Set(FORMH_SECTION_FIELDS[section] || []);
+    const claimed = new Set(Object.values(FORMH_SECTION_FIELDS).flat());
+    const saved = formHSavedRowRef.current || {};
+    const same = (a, b) => {
+      const blank = (v) => v === undefined || v === null || v === "";
+      if (blank(a) && blank(b)) return true;
+      if (typeof a === "object" || typeof b === "object") return JSON.stringify(a) === JSON.stringify(b);
+      return String(a) === String(b);
+    };
+    const out = { enrollment_id: full.enrollment_id, is_complete: full.is_complete };
+    Object.keys(full).forEach((k) => {
+      if (own.has(k) || (!claimed.has(k) && k in saved && !same(full[k], saved[k]))) {
+        out[k] = full[k];
+      }
+    });
+    delete out._record_id;
+    return out;
+  };
+
+  // section = null: the whole form ("Save" on the bottom nav bar); else one
+  // module's key from FORMH_CATEGORIES. Saves without leaving the page.
+  const doSaveFormH = async (section = null) => {
+    const only = section ? new Set(FORMH_SECTION_FIELDS[section] || []) : null;
+    if (!(await confirmFormHConflicts(only))) return false;
     try {
-      const payload = buildPayload();
+      const full = buildPayload();
+      const payload = section ? sectionPayload(full, section) : full;
+      let res;
       if (formData._record_id) {
-        await api.put(`/neonatal-morbidities/${enrollmentId}`, payload);
+        res = await api.put(`/neonatal-morbidities/${enrollmentId}`, payload);
       } else {
-        const res = await api.post("/neonatal-morbidities/", payload);
+        res = await api.post("/neonatal-morbidities/", payload);
         if (res?.data?.id) {
           setFormData((prev) => ({ ...prev, _record_id: res.data.id }));
         }
       }
+      if (res?.data) formHSavedRowRef.current = res.data;
       // Detected infection trigger windows (see fetchInfectionWindows)
       // must be reviewed/addressed before Form H counts as complete —
       // this never blocks saving, only the "done" tick.
@@ -5686,7 +5723,10 @@ useEffect(() => {
       fetchNecStageSuggestion();
       setIsSaved(true);
       setFormHSaveCount((n) => n + 1);
-      setSaveMessage("✅ Saved");
+      const meta = section && FORMH_CATEGORIES.find((c) => c.key === section);
+      const what = meta ? `${meta.code} ${meta.label}` : "";
+      setSaveMessage(meta ? `✅ Saved ${what}` : "✅ Saved");
+      if (section) setSectionSaved({ section, at: new Date() });
       return true;
     } catch (err) {
       console.error("❌ BACKEND ERROR:", err.response?.data);
@@ -5698,6 +5738,8 @@ useEffect(() => {
       setTimeout(() => setSaveMessage(""), 3000);
     }
   };
+  const saveFormH = () => doSaveFormH(null);
+  const saveFormHSection = (section) => doSaveFormH(section);
 
   // Bottom nav bar — Back to Form G (ROP Screening).
   const handleNavBack = async () => {
@@ -11881,7 +11923,7 @@ const peripheralStatus= getPeripheralStatus();
     enrollmentId={enrollmentId}
     outcome={formData.outcome}
     dischargeDate={formData.discharge_date}
-    saveFormH={saveFormH}
+    saveFormH={() => saveFormHSection("summary")}
     savedCount={formHSaveCount}
     onStatus={setFollowupBooked}
   />
@@ -11935,7 +11977,24 @@ const peripheralStatus= getPeripheralStatus();
   </div>
 </div>
 
-
+{(() => {
+  const meta = FORMH_CATEGORIES.find((c) => c.key === activeCategory);
+  if (!meta) return null;
+  const done = sectionSaved && sectionSaved.section === meta.key;
+  return (
+    <div className="fh-module-save">
+      <button type="button" className="fh-module-save-btn" onClick={() => saveFormHSection(meta.key)}>
+        Save {meta.code} {meta.label}
+      </button>
+      <span className="fh-module-save-note">
+        {done
+          ? `Saved at ${sectionSaved.at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}. `
+          : ""}
+        Saves this module only; the other modules stay as they were last saved.
+      </span>
+    </div>
+  );
+})()}
 
     </form>
 
