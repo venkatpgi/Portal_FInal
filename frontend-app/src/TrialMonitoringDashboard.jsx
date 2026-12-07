@@ -10,6 +10,7 @@ import DashboardWorkspaceLayout from "./components/dashboard/DashboardWorkspaceL
 import GlobalSiteFilter, { siteQueryParams } from "./components/dashboard/GlobalSiteFilter";
 import { isGlobalUser, canSeeAnalytics } from "./utils/roles";
 import { siteShortCode } from "./utils/siteNames";
+import { openConsortPrint } from "./utils/consortPrint";
 import "./TrialMonitoringDashboard.css";
 import DataQuality from "./DataQuality";
 import ClinicalQuality from "./ClinicalQuality";
@@ -182,6 +183,17 @@ export default function TrialMonitoringDashboard() {
           )}
           {canSeeAnalytics(user) && consortData && activeSection === "consort" && (
             <button className="tmd-csv-btn" onClick={downloadCsv}>Download CSV</button>
+          )}
+          {consortData && !consortLoading && !consortError && activeSection === "consort" && (
+            <button
+              className="tmd-csv-btn"
+              title="CONSORT diagram and site table; choose 'Save as PDF' in the print box"
+              onClick={() => {
+                if (!openConsortPrint(consortData)) alert("Allow pop-ups for this site to download the PDF.");
+              }}
+            >
+              Download PDF
+            </button>
           )}
         </div>
       </div>
