@@ -138,6 +138,9 @@ RULES: tuple[Rule, ...] = (
     R("h_discharge_weight", "Form H", "Discharge weight", "g", "neonatal_morbidities", "discharge_weight",
       1000, 4000, 800, 8000),
     R("h_los", "Form H", "Length of stay", "days", "neonatal_morbidities", "total_los_days", None, 150, 0, 365),
+    # Form K external hospital visit (audit 2026-12-07; same limits as Form J / Helper 2)
+    R("k_fio2", "Form K", "FiO2", "%", "external_hospital_assessments", "fio2", None, None, 21, 100),
+    R("k_flow", "Form K", "Flow rate", "L/min", "external_hospital_assessments", "flow_rate", None, 20, 0, 30),
 )
 BY_TABLE: dict[str, list[Rule]] = {}
 for _r in RULES:

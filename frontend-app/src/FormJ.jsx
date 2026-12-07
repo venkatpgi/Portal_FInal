@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
+import React, { createContext, useContext, useState, useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import api from "./api/axios";
@@ -133,13 +133,19 @@ function ChipGroup({ options, value, onChange }) {
   );
 }
 
+// Date of birth for the visit's date boxes: from birth to today unless a box
+// says otherwise (audit 2026-12-07; the server refuses others too,
+// external_visit_rules.py).
+const VisitDobContext = createContext("");
+
 function DateField({ value, onChange, placeholder = "dd/mm/yyyy", minDate, maxDate }) {
+  const dob = useContext(VisitDobContext);
   return (
     <DatePicker
       selected={value ? parseDateOnly(value) : null}
       onChange={(date) => onChange(date ? toDateOnlyValue(date) : "")}
-      minDate={minDate}
-      maxDate={maxDate}
+      minDate={minDate === undefined ? dobOnwardMinDate(dob) : minDate}
+      maxDate={maxDate === undefined ? dobOnwardMaxDate() : maxDate}
       dateFormat="dd/MM/yyyy"
       placeholderText={placeholder}
       className="fj-input"
@@ -335,8 +341,26 @@ function mapApiToForm(row) {
   };
 }
 
+// A detail only stands while the answer above it shows it (audit 2026-12-07:
+// Death = No still saved its cause, date and time).
+const HIDDEN_UNLESS_YES = {
+  death: ["death_cause", "death_date", "death_time", "death_age_days"],
+  resp_support: ["resp_mode", "flow_rate", "fio2", "radiographic_lung"],
+  nec: ["nec_stage", "nec_date", "nec_surgery"],
+  sepsis: ["sepsis_episodes"],
+  treat_right: ["treat_date_right"],
+  treat_left: ["treat_date_left"],
+};
+export function withoutHiddenVisitAnswers(payload, data) {
+  const out = { ...payload };
+  Object.entries(HIDDEN_UNLESS_YES).forEach(([parent, subs]) => {
+    if (data?.[parent] !== "Yes") subs.forEach((k) => { if (k in out) out[k] = null; });
+  });
+  return out;
+}
+
 function buildPayload(enrollmentId, motherName, dob, data) {
-  return {
+  return withoutHiddenVisitAnswers({
     enrollment_id: enrollmentId,
     assessment_weeks: Number(data.assessment_weeks),
     mother_name: emptyToNull(motherName),
@@ -383,7 +407,7 @@ function buildPayload(enrollmentId, motherName, dob, data) {
     designation: emptyToNull(data.designation),
     hospital: emptyToNull(data.hospital),
     completion_date: emptyToNull(data.completion_date),
-  };
+  }, data);
 }
 
 function SideGradePanel({
@@ -678,7 +702,14 @@ export default function FormJ() {
       return res.data;
     } catch (err) {
       console.error(err?.response?.data || err);
-      setSaveMessage("❌ Save failed — see console");
+      const d = err?.response?.data?.detail;
+      const why = typeof d === "string" ? d
+        : Array.isArray(d) ? d.map((x) => x?.msg || String(x)).join(" ")
+        : "Check the connection and try again.";
+      setSaveMessage("❌ Save failed");
+      alert(`Form K was not saved.
+
+${why}`);
       setTimeout(() => setSaveMessage(""), 3000);
       return null;
     }
@@ -706,6 +737,7 @@ export default function FormJ() {
   const weeksLabel = formData.assessment_weeks || "____";
 
   return (
+    <VisitDobContext.Provider value={dob}>
     <form className="screening-form form-j-page" onSubmit={handleSubmit}>
       <div className="form-header-action-row">
         <div className="form-header-title-area">
@@ -737,7 +769,7 @@ export default function FormJ() {
           </div>
           <div className="form-group">
             <label>2. DOB of baby</label>
-            <DateField value={dob} onChange={(v) => { setDob(v); setIsSaved(false); }} />
+            <DateField value={dob} minDate={null} onChange={(v) => { setDob(v); setIsSaved(false); }} />
           </div>
           <div className="form-group">
             <label>Enrollment ID</label>
@@ -1044,5 +1076,6 @@ export default function FormJ() {
         isSaved={isSaved}
       />
     </form>
+    </VisitDobContext.Provider>
   );
 }

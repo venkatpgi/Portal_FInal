@@ -60,6 +60,9 @@ export const RANGE_RULES = [
   R("h3_fio2", "FiO₂", "%", null, null, 21, 100),
   // Form H
   R("h_discharge_weight", "Discharge weight", "g", 1000, 4000, 800, 8000, ["discharge_weight"]),
+  // Form K (external hospital visit)
+  R("k_fio2", "FiO₂", "%", null, null, 21, 100),
+  R("k_flow", "Flow rate", "L/min", null, 20, 0, 30),
 ];
 
 export const RANGE_BY_KEY = Object.fromEntries(RANGE_RULES.map((r) => [r.key, r]));

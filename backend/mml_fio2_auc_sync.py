@@ -304,3 +304,8 @@ def sync_fio2_auc_from_minimal_monitoring(
     record.fio2_logs = merge_dms_fio2_logs(
         record.fio2_logs, nicu_day, w1, w2, birth_time=tob
     )
+    # Totals follow the logs (audit 2026-12-07: they stayed behind until the
+    # page was next opened and autosaved).
+    from fio2_auc_rules import fio2_totals
+    for k, v in fio2_totals(record.fio2_logs).items():
+        setattr(record, k, v)

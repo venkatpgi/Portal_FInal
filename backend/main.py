@@ -9,6 +9,8 @@ from datetime import datetime, date, time, timedelta, timezone
 from birth_time_rules import birth_time_error
 from discharge_rules import discharge_error
 from study_outcome_rules import DEATHS, OTHER_DATES, study_outcome_errors
+from fio2_auc_rules import fio2_log_errors, fio2_totals
+from external_visit_rules import DATES as VISIT_DATES, visit_errors, visit_week_error
 import random, string
 import json
 import re
@@ -6639,10 +6641,6 @@ def upsert_external_hospital_assessment(
         raise HTTPException(status_code=400, detail="assessment_weeks must be a positive number")
     weeks = int(data.assessment_weeks)
 
-    allowed = set(ExternalHospitalAssessment.__table__.columns.keys()) - {"id", "created_at", "updated_at"}
-    payload = {k: v for k, v in data.model_dump().items() if k in allowed}
-    payload["assessment_weeks"] = weeks
-
     existing = (
         db.query(ExternalHospitalAssessment)
         .filter(
@@ -6651,6 +6649,26 @@ def upsert_external_hospital_assessment(
         )
         .first()
     )
+    # Only the answers sent change an existing visit (audit 2026-12-07: a
+    # save with only some answers emptied all the others).
+    allowed = set(ExternalHospitalAssessment.__table__.columns.keys()) - {"id", "created_at", "updated_at"}
+    sent = data.model_dump(exclude_unset=True) if existing else data.model_dump()
+    payload = {k: v for k, v in sent.items() if k in allowed}
+    payload["assessment_weeks"] = weeks
+
+    br = db.query(BirthResuscitation).filter(BirthResuscitation.enrollment_id == data.enrollment_id).first()
+    errs = []
+    if not existing:
+        week_err = visit_week_error(weeks, br.gestation_weeks if br else None)
+        if week_err:
+            errs.append(week_err)
+    old = {k: getattr(existing, k, None) if existing else None for k in (*VISIT_DATES, "death_time")}
+    new = {k: payload.get(k, old[k]) for k in old}
+    errs += visit_errors(new, old, br.date_of_birth if br else None,
+                         br.time_of_birth if br else None, clinical_now())
+    if errs:
+        raise HTTPException(status_code=422, detail="Form K: " + " ".join(errs))
+
     if existing:
         for key, value in payload.items():
             if key in ("enrollment_id", "assessment_weeks"):
@@ -6692,6 +6710,25 @@ def get_external_hospital_assessments(
 # FIO2 AUC LOGGING ENDPOINTS
 # ============================================================================
 
+def save_fio2_auc_logs(db: Session, enrollment_id: str, record, incoming_logs):
+    """Merge the sent windows, refuse impossible ones (fio2_auc_rules.py) and
+    work the totals out from the saved logs. The client's own totals are
+    ignored: a save without them no longer wipes them (audit 2026-12-07)."""
+    old_logs = list(record.fio2_logs or []) if record else []
+    merged = merge_fio2_logs(old_logs, incoming_logs) if record else list(incoming_logs or [])
+    br = db.query(BirthResuscitation).filter(BirthResuscitation.enrollment_id == enrollment_id).first()
+    errs = fio2_log_errors(old_logs, merged, br.date_of_birth if br else None, clinical_now().date())
+    if errs:
+        raise HTTPException(status_code=422, detail="Form J: " + " ".join(errs))
+    if not record:
+        record = FiO2AUC(enrollment_id=enrollment_id)
+        db.add(record)
+    record.fio2_logs = merged
+    for k, v in fio2_totals(merged).items():
+        setattr(record, k, v)
+    return record
+
+
 @app.post("/fio2-auc/", response_model=FiO2AUCLogOut)
 def create_fio2_auc(
     data: FiO2AUCLogCreate,
@@ -6707,15 +6744,7 @@ def create_fio2_auc(
         .order_by(FiO2AUC.created_at.desc())
         .first()
     )
-    if not record:
-        record = FiO2AUC(enrollment_id=data.enrollment_id)
-        db.add(record)
-        record.fio2_logs = data.fio2_logs
-    else:
-        record.fio2_logs = merge_fio2_logs(record.fio2_logs, data.fio2_logs)
-    record.total_auc = data.total_auc
-    record.mean_daily_fio2 = data.mean_daily_fio2
-    record.excess_o2_auc = data.excess_o2_auc
+    record = save_fio2_auc_logs(db, data.enrollment_id, record, data.fio2_logs)
     db.commit()
     db.refresh(record)
     return record
@@ -6749,15 +6778,7 @@ def update_fio2_auc(
         .order_by(FiO2AUC.created_at.desc())
         .first()
     )
-    if not record:
-        record = FiO2AUC(enrollment_id=enrollment_id)
-        db.add(record)
-        record.fio2_logs = data.fio2_logs
-    else:
-        record.fio2_logs = merge_fio2_logs(record.fio2_logs, data.fio2_logs)
-    record.total_auc       = data.total_auc
-    record.mean_daily_fio2 = data.mean_daily_fio2
-    record.excess_o2_auc   = data.excess_o2_auc
+    record = save_fio2_auc_logs(db, enrollment_id, record, data.fio2_logs)
     db.commit()
     db.refresh(record)
     return record

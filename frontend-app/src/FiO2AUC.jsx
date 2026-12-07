@@ -70,6 +70,14 @@ const dayFromLogs = (dayNum, logs, expand, birthTimeHhmm = "") => {
 /** Saved fio2_logs often stub every day 1–7 from the old form — only keep days with real values. */
 const savedDayHasEnteredData = (dayNum, logs) => dayHasEnteredData(dayFromLogs(dayNum, logs, false));
 
+// The server's reason for a refused save (e.g. a duration over 12 h).
+const serverReason = (err, fallback) => {
+  const d = err?.response?.data?.detail;
+  if (typeof d === "string") return d;
+  if (Array.isArray(d)) return d.map((x) => x?.msg || String(x)).join(" ");
+  return fallback;
+};
+
 const rowAUC      = (fio2, dur) => ((parseFloat(fio2) || 0) / 100) * (parseFloat(dur) || 0);
 const windowAUC   = rows => rows.reduce((s, r) => s + rowAUC(r.fio2, r.dur), 0);
 const windowHours = rows => rows.reduce((s, r) => s + (parseFloat(r.dur) || 0), 0);
@@ -728,6 +736,7 @@ export default function Fio2AUCForm() {
     } catch (err) {
       console.error("Auto-save failed:", err);
       setAutoSaveStatus("error");
+      if (err?.response?.status === 422) setMessage(serverReason(err, ""));
       setTimeout(() => setAutoSaveStatus(""), 3000);
     }
   }, [enrollmentId, hasUnsavedChanges]);
@@ -762,8 +771,8 @@ export default function Fio2AUCForm() {
           for (const row of day[win]) {
             const fio2 = parseFloat(row.fio2);
             const dur = parseFloat(row.dur);
-            if (row.fio2 && (isNaN(fio2) || fio2 < 0 || fio2 > 100)) {
-              setMessage(`FiO2 must be 0-100 (Day ${day.day}, ${win === "w1" ? "0-12h" : "12-24h"})`);
+            if (row.fio2 && (isNaN(fio2) || fio2 < 21 || fio2 > 100)) {
+              setMessage(`FiO2 must be 21-100 (Day ${day.day}, ${win === "w1" ? "0-12h" : "12-24h"})`);
               return false;
             }
             if (row.dur && (isNaN(dur) || dur <= 0 || dur > 12)) {
@@ -803,7 +812,7 @@ export default function Fio2AUCForm() {
       return true;
     } catch (err) {
       console.error(err);
-      setMessage("Error saving FiO2 data");
+      setMessage(serverReason(err, "Error saving FiO2 data"));
       return false;
     }
   };
@@ -829,7 +838,7 @@ export default function Fio2AUCForm() {
       return true;
     } catch (err) {
       console.error("Draft save failed:", err);
-      setMessage("Draft save failed.");
+      setMessage(serverReason(err, "Draft save failed."));
       return false;
     }
   };
