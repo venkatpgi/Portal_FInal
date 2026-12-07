@@ -190,7 +190,11 @@ export function flowsheetSlotIsBeforeBirth(anchorYmd, slotHm, minTimeHm, dobYmd 
   if (minT && minT.h < DMS_DAY_START_HOUR && slotT && slotT.h < DMS_DAY_START_HOUR) {
     if (slotT.minutes < minT.minutes) return true;
   }
-  if (dob && anchor === dob && tobT && slotT && slotT.h < DMS_DAY_START_HOUR) {
+  // Clock-time check only for a slot that is really on the date of birth:
+  // the 00:00-07:00 slots of a first sheet that starts after 08:00 fall on
+  // the next morning (birth 10:00 -> 01:00 is 15 h after birth, not before).
+  if (dob && anchor === dob && tobT && slotT && slotT.h < DMS_DAY_START_HOUR
+      && dmsSlotCalendarDate(anchorYmd, slotHm) === dob) {
     if (slotT.minutes < tobT.minutes) return true;
   }
   if (minTimeHm) {
