@@ -10258,6 +10258,12 @@ def _upsert_minimal_monitoring_for_date(
         raise HTTPException(status_code=422, detail=f"A reading at {late[0]} is after the time of death. "
                                                     "Correct its time or remove it.")
     if "entries_json" in payload:
+        _br = db.query(BirthResuscitation).filter(BirthResuscitation.enrollment_id == enrollment_id).first()
+        wrong = dms_sheets.misplaced_readings(record_date, payload["entries_json"], sheet_saved,
+                                              _br.date_of_birth if _br else None,
+                                              _br.time_of_birth if _br else None)
+        if wrong:
+            raise HTTPException(status_code=422, detail=" ".join(wrong))
         ahead = dms_sheets.future_readings(record_date, payload["entries_json"], sheet_saved, clinical_now())
         if ahead:
             raise HTTPException(status_code=422, detail=(
