@@ -131,3 +131,14 @@ test("3:29 PM typed on the 1 Dec sheet is stored as 1 Dec, not today", () => {
   expect(aligned.date).toBe("2026-12-01");
   expect(aligned.time).toBe("15:29");
 });
+
+test("born 10:00: the night slots of the first sheet are the next morning, not before birth", () => {
+  const dob = "2026-12-07";
+  for (const s of ["08:00", "09:00"]) {
+    expect(flowsheetSlotIsBeforeBirth(dob, s, "10:00", dob, "10:00")).toBe(true);
+  }
+  for (const s of ["10:00", "14:00", "23:00", "00:00", "03:00", "07:00"]) {
+    expect(flowsheetSlotIsBeforeBirth(dob, s, "10:00", dob, "10:00")).toBe(false);
+  }
+  expect(dmsSlotCalendarDate(dob, "01:00")).toBe("2026-12-08");
+});
