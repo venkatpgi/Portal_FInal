@@ -105,7 +105,27 @@ def is_blank_helper_day(values: dict) -> bool:
     return True
 
 
+def future_day_refusal(first_sheet: date | None, nicu_day: int | None, now) -> str | None:
+    """A Helper day whose sheet has not started yet (PI 2026-12-06). Sheet N =
+    first sheet date + N - 1 (sheet_day.py); the current sheet is today's from
+    08:00, yesterday's before. Without a first sheet (no Form B) nothing is refused."""
+    if first_sheet is None or nicu_day is None:
+        return None
+    current = now.date() - timedelta(days=1) if now.hour < 8 else now.date()
+    starts = first_sheet + timedelta(days=int(nicu_day) - 1)
+    if starts <= current:
+        return None
+    return (f"Day {nicu_day} has not started yet: it starts on {starts.strftime('%d %b %Y')} at 08:00. "
+            "Enter it on that day.")
+
+
 def refuse_after_stay(db, enrollment_id: str, nicu_day: int | None = None, on_date: str | None = None) -> None:
     message = refusal(stay_end(db, enrollment_id), nicu_day, on_date)
+    if not message and nicu_day is not None:
+        from clinical_time import clinical_now
+        from models import BirthResuscitation
+        from sheet_day import first_sheet_for
+        br = db.query(BirthResuscitation).filter(BirthResuscitation.enrollment_id == enrollment_id).first()
+        message = future_day_refusal(first_sheet_for(br), nicu_day, clinical_now())
     if message:
         raise HTTPException(status_code=422, detail=message)

@@ -70,3 +70,16 @@ def test_twins_are_not_a_split_baby():
              {"screening_id": "s", "site_name": "P", "enrollment_id": "2", "baby_number": 2}]
     assert check({**ctx, "formb": twins}) == []
     assert len(check({**ctx, "formb": [twins[0], {**twins[1], "baby_number": None}]})) == 1
+
+
+# A Helper day whose sheet has not started yet is refused (PI 2026-12-06).
+def test_future_day_refused():
+    from datetime import date, datetime
+    from stay_end import future_day_refusal
+    first = date(2026, 10, 30)                      # day 38 = 6 Dec
+    assert future_day_refusal(first, 38, datetime(2026, 12, 6, 11, 44)) is None
+    assert future_day_refusal(first, 37, datetime(2026, 12, 6, 7, 30)) is None
+    assert "Day 39 has not started yet" in future_day_refusal(first, 39, datetime(2026, 12, 6, 11, 44))
+    assert "Day 38 has not started yet" in future_day_refusal(first, 38, datetime(2026, 12, 6, 7, 59))
+    assert future_day_refusal(None, 99, datetime(2026, 12, 6, 11, 44)) is None
+    assert future_day_refusal(first, None, datetime(2026, 12, 6, 11, 44)) is None

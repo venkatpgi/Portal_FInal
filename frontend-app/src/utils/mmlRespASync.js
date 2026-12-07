@@ -234,8 +234,12 @@ export function respModesUnionLooksSourced(currentModes, union) {
 export function modesArraysEqual(a, b) {
   const na = normalizeHelperSupportModes(a || []);
   const nb = normalizeHelperSupportModes(b || []);
-  if (!na.length && !nb.length) return true;
-  return respModesUnionLooksSourced(na, nb) && respModesUnionLooksSourced(nb, na);
+  // Plain set equality. respModesUnionLooksSourced counts an empty list as
+  // matching anything, so an empty Helper 2 Mode never took the DMS modes
+  // (and empty vasoactive drugs never took the DMS drugs), PI 2026-12-07.
+  if (na.length !== nb.length) return false;
+  const sb = new Set(nb);
+  return na.every((m) => sb.has(m));
 }
 
 /** Parse "08:00–14:00" / "8:00 AM - 2:00 PM" / a single time into {from, to} 24h HH:MM. */

@@ -1331,6 +1331,15 @@ function expectedSlots(frequencyHours) {
  *  slot_time doesn't match the current frequency's own boundaries (e.g. left
  *  over from a since-changed cadence) shown as its own row rather than
  *  dropped. */
+/** A saved reading in an hour still to come: it can't have happened yet. */
+function FutureReadingNote() {
+  return (
+    <div className="mml-flowsheet-future-note" role="alert">
+      Not due yet: this hour hasn't come. Clear it, or correct its time.
+    </div>
+  );
+}
+
 function occupiesFlowsheetView(entry, valueKeys, openedSlots, showAllSavedRows = false) {
   if (!valueKeys || !valueKeys.length) return true;
   if (valueKeys.some(k => ans(entry?.[k]))) return true;
@@ -1397,24 +1406,26 @@ function buildFlowsheetRows(
   const rows = [];
   for (const slot of slots) {
     const matched = bySlot.get(slot);
+    const slotMin = hhmmToMinutes(slot);
+    const slotYmd = anchorYmd ? dmsSlotCalendarDate(anchorYmd, slot) : anchorYmd;
+    const isBeforeBirth = flowsheetSlotIsBeforeBirth(
+      anchorYmd, slot, minTimeHm, dobYmd, tobHm,
+    );
+    let isFuture = false;
+    if (!isBeforeBirth && isToday && anchorYmd) {
+      const d = new Date();
+      const nowHm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+      const slotPos = minutesFromWindowStart(anchorYmd, slotYmd, slot, dobYmd, tobHm);
+      const nowPos = minutesFromWindowStart(anchorYmd, realCalendarDateYmd(), nowHm, dobYmd, tobHm);
+      if (slotPos != null && nowPos != null) isFuture = slotPos > nowPos;
+    } else if (isToday && slotMin != null) {
+      isFuture = slotMin > nowMinutes;
+    }
     if (matched && matched.length) {
-      matched.forEach(e => rows.push({ kind: "filled", slot, entry: e }));
+      // A saved reading in an hour still to come (the old "Same as previous
+      // hour" button filled them, PI 2026-12-06) is flagged for the nurse.
+      matched.forEach(e => rows.push({ kind: "filled", slot, entry: e, future: isFuture && hasEntryData(e) }));
     } else {
-      const slotMin = hhmmToMinutes(slot);
-      const slotYmd = anchorYmd ? dmsSlotCalendarDate(anchorYmd, slot) : anchorYmd;
-      const isBeforeBirth = flowsheetSlotIsBeforeBirth(
-        anchorYmd, slot, minTimeHm, dobYmd, tobHm,
-      );
-      let isFuture = false;
-      if (!isBeforeBirth && isToday && anchorYmd) {
-        const d = new Date();
-        const nowHm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-        const slotPos = minutesFromWindowStart(anchorYmd, slotYmd, slot, dobYmd, tobHm);
-        const nowPos = minutesFromWindowStart(anchorYmd, realCalendarDateYmd(), nowHm, dobYmd, tobHm);
-        if (slotPos != null && nowPos != null) isFuture = slotPos > nowPos;
-      } else if (isToday && slotMin != null) {
-        isFuture = slotMin > nowMinutes;
-      }
       rows.push({
         kind: isBeforeBirth ? "before-birth" : isFuture ? "upcoming" : "missing",
         slot,
@@ -1573,9 +1584,9 @@ function GiFeedFlowsheet({
               const err = errors[`gi_a.${e.id}.volume_ml`] || errors[`gi_a.${e.id}.milk_type`];
               return (
                 <tr key={e.id}
-                  className={`mml-flowsheet-row${err ? " mml-flowsheet-row--error" : ""}`}
+                  className={`mml-flowsheet-row${err || row.future ? " mml-flowsheet-row--error" : ""}`}
                   title={row.orphan ? "Doesn't match the current frequency's slots — kept as its own reading" : undefined}>
-                  <td className="mml-flowsheet-slot">{row.slot ? slotLabel(row.slot) : "—"}</td>
+                  <td className="mml-flowsheet-slot">{row.slot ? slotLabel(row.slot) : "—"}{row.future && <FutureReadingNote />}</td>
                   <td>
                     <input type="time" className="mml-flowsheet-time-input" value={e.time || ""}
                       max={timeMax} disabled={disabled}
@@ -1758,9 +1769,9 @@ function RespiratorySupportFlowsheet({
                 || errors[`resp_a_hourly.${e.id}.max_map_cpap_secondary`];
               return (
                 <tr key={e.id}
-                  className={`mml-flowsheet-row${rowErr ? " mml-flowsheet-row--error" : ""}`}
+                  className={`mml-flowsheet-row${rowErr || row.future ? " mml-flowsheet-row--error" : ""}`}
                   title={row.orphan ? "Outside scheduled slots — kept as saved" : undefined}>
-                  <td className="mml-flowsheet-slot">{row.slot ? slotLabel(row.slot) : "—"}</td>
+                  <td className="mml-flowsheet-slot">{row.slot ? slotLabel(row.slot) : "—"}{row.future && <FutureReadingNote />}</td>
                   <td className="mml-resp-flowsheet-mode">
                     <PillMulti
                       options={RESP_MODE_OPTIONS}
@@ -2016,9 +2027,9 @@ function ScheduledFlowsheet({
               const err = columns.some(col => errors[`${blockKey}.${e.id}.${col.key}`]);
               return (
                 <tr key={e.id}
-                  className={`mml-flowsheet-row${err ? " mml-flowsheet-row--error" : ""}`}
+                  className={`mml-flowsheet-row${err || row.future ? " mml-flowsheet-row--error" : ""}`}
                   title={row.orphan ? "Doesn't match the current frequency's slots — kept as its own reading" : undefined}>
-                  <td className="mml-flowsheet-slot">{row.slot ? slotLabel(row.slot) : "—"}</td>
+                  <td className="mml-flowsheet-slot">{row.slot ? slotLabel(row.slot) : "—"}{row.future && <FutureReadingNote />}</td>
                   <td>
                     <input type="time" className="mml-flowsheet-time-input" value={e.time || ""}
                       max={timeMax} disabled={disabled}
@@ -2428,6 +2439,7 @@ function FieldsList({ sectionKey, counts, notRequired, onOpen, onBack }) {
    MAIN COMPONENT
 ══════════════════════════════════════════════════════ */
 
+
 export default function MinimalMonitoringLog() {
   const params = useParams();
   const navigate = useNavigate();
@@ -2465,6 +2477,15 @@ export default function MinimalMonitoringLog() {
   // save — used so navigating away or an incidental background save does not
   // get treated as "the user changed something".
   const dirtyRef = useRef(false);
+  // Counts edits. A save clears "unsaved" only when no edit came after it
+  // started: comparing entry objects failed when another save's reply
+  // re-rendered the sheet, and the date switch then still warned of unsaved
+  // changes (PI 2026-12-06).
+  const editSeqRef = useRef(0);
+  const markDirty = () => {
+    dirtyRef.current = true;
+    editSeqRef.current += 1;
+  };
   const entriesRef = useRef(entries);
   // Row ids removed on this screen since the sheet was loaded — see
   // mergeServerOnlyEntries.
@@ -2609,7 +2630,7 @@ export default function MinimalMonitoringLog() {
     });
     setErrors(prev => ({ ...prev, [`${block}.${idx}.${key}`]: null }));
     setSaveTick((t) => t + 1);
-    dirtyRef.current = true;
+    markDirty();
   };
 
   // Adding a blank row changes nothing the server stores (blank rows are
@@ -2631,7 +2652,7 @@ export default function MinimalMonitoringLog() {
     });
     if (save) {
       setSaveTick((t) => t + 1);
-      dirtyRef.current = true;
+      markDirty();
     }
   };
 
@@ -2654,7 +2675,7 @@ export default function MinimalMonitoringLog() {
       return { ...prev, [block]: list };
     });
     setSaveTick((t) => t + 1);
-    dirtyRef.current = true;
+    markDirty();
   };
 
   /* ── Scheduled-flowsheet mutation (gi_a, met_a, cv_a) — keyed by id, not
@@ -2680,7 +2701,7 @@ export default function MinimalMonitoringLog() {
     }));
     setErrors(prev => ({ ...prev, [`${block}.${id}.${key}`]: null }));
     setSaveTick(t => t + 1);
-    dirtyRef.current = true;
+    markDirty();
   };
 
   const addFlowsheetEntry = (block, slotTime, extraFields = {}) => {
@@ -2705,7 +2726,7 @@ export default function MinimalMonitoringLog() {
     deletedIdsRef.current.add(id);
     setEntries(prev => ({ ...prev, [block]: (prev[block] || []).filter(e => e.id !== id) }));
     setSaveTick(t => t + 1);
-    dirtyRef.current = true;
+    markDirty();
   };
 
   const openVitalsSlot = (view, slot) => {
@@ -2748,7 +2769,7 @@ export default function MinimalMonitoringLog() {
       });
     }
     setSaveTick(t => t + 1);
-    dirtyRef.current = true;
+    markDirty();
   };
 
   const toggleNotRequired = (blockKey) => {
@@ -2759,31 +2780,31 @@ export default function MinimalMonitoringLog() {
       return on ? prev.filter(b => !blocks.includes(b)) : [...new Set([...prev, ...blocks])];
     });
     setSaveTick(t => t + 1);
-    dirtyRef.current = true;
+    markDirty();
   };
 
   const changeGiFrequency = (hours) => {
     setGiFeedFrequencyHours(hours);
     setSaveTick(t => t + 1);
-    dirtyRef.current = true;
+    markDirty();
   };
 
   const changeGlucoseFrequency = (hours) => {
     setGlucoseFrequencyHours(hours);
     setSaveTick(t => t + 1);
-    dirtyRef.current = true;
+    markDirty();
   };
 
   const changeVitalsFrequency = (hours) => {
     setVitalsFrequencyHours(hours);
     setSaveTick(t => t + 1);
-    dirtyRef.current = true;
+    markDirty();
   };
 
   const changeWeightFrequency = (hours) => {
     setWeightFrequencyHours(hours);
     setSaveTick(t => t + 1);
-    dirtyRef.current = true;
+    markDirty();
   };
 
   useEffect(() => {
@@ -3129,6 +3150,7 @@ export default function MinimalMonitoringLog() {
   } = {}) => {
     const dateYmd = sheetDateRef.current;
     if (!enrollmentId || !dateYmd) return false;
+    const editSeqAtStart = editSeqRef.current;
     if (runValidate && !validate()) return false;
     let snapshot = entriesSnapshot ?? entriesRef.current;
     if (commitDrafts && dirtyRef.current) {
@@ -3191,7 +3213,7 @@ export default function MinimalMonitoringLog() {
       sheetDateRef.current = savedDate;
       rememberMmlSheetDate(enrollmentId, savedDate);
       // Edits made while this save was in flight are still unsaved.
-      if (entriesRef.current === snapshot) dirtyRef.current = false;
+      if (editSeqRef.current === editSeqAtStart) dirtyRef.current = false;
       if (res?.data) {
         const sentIds = new Set(
           Object.values(snapshot || {}).flat().map(e => e?.id).filter(Boolean),

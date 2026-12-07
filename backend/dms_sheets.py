@@ -149,6 +149,19 @@ def _has_value(entry) -> bool:
         k not in META and v not in (None, "", [], False) for k, v in entry.items())
 
 
+def combine_stored(*raws) -> dict:
+    """One sheet's saved readings from several records. A sheet runs 08:00 to
+    07:59, so its after-midnight readings may sit on the next date's record;
+    the web sends them back with the sheet's save (PI 2026-12-06: a correction
+    on an earlier sheet was refused as a "new reading" and stayed unsaved)."""
+    out: dict = {}
+    for raw in raws:
+        for block, rows in _parse(raw).items():
+            if isinstance(rows, list):
+                out.setdefault(block, []).extend(rows)
+    return out
+
+
 def new_readings(stored_raw, incoming_raw) -> list[str]:
     """Readings in a save that the sheet does not already hold, as 'block time'."""
     stored = _parse(stored_raw)
@@ -167,3 +180,37 @@ def new_readings(stored_raw, incoming_raw) -> list[str]:
                 continue
             out.append(f"{block} {e.get('time') or e.get('time_range') or ''}".strip())
     return out
+
+FUTURE_GRACE_MIN = 5     # clock drift between a tablet and the server
+
+
+def future_readings(record_date: str, incoming_raw, stored_raw, now: datetime) -> list[str]:
+    """Times of readings in a save that have not happened yet (PI 2026-12-06:
+    "Same as previous hour" had filled hours still to come). A clock time
+    belongs to the sheet's NICU day: 08:00-23:59 on record_date, 00:00-07:59
+    the next morning. A reading already saved unchanged is left alone, so old
+    data never blocks a save."""
+    try:
+        day = datetime.strptime(str(record_date), "%Y-%m-%d").date()
+    except (TypeError, ValueError):
+        return []
+    same = {json.dumps(e, sort_keys=True) for rows in _parse(stored_raw).values()
+            if isinstance(rows, list) for e in rows if isinstance(e, dict)}
+    limit = now + timedelta(minutes=FUTURE_GRACE_MIN)
+    out = []
+    for rows in _parse(incoming_raw).values():
+        for e in rows if isinstance(rows, list) else []:
+            if not _has_value(e) or json.dumps(e, sort_keys=True) in same:
+                continue
+            hm = str(e.get("time") or e.get("slot_time") or e.get("time_range") or "")[:5]
+            try:
+                t = datetime.strptime(hm, "%H:%M").time()
+            except ValueError:
+                continue
+            try:    # the reading's own date when it has one: older records kept
+                on = datetime.strptime(str(e.get("date"))[:10], "%Y-%m-%d").date()
+            except ValueError:   # after-midnight readings under their calendar date
+                on = day if t.hour >= CUTOFF_HOUR else day + timedelta(days=1)
+            if datetime.combine(on, t) > limit:
+                out.append(hm)
+    return sorted(set(out))

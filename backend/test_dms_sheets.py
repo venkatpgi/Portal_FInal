@@ -68,3 +68,70 @@ def test_sheet_list_before_0800_ends_at_yesterday():
     early = sheet_dates(None, "x", MORNING)
     assert early[0]["date"] == "2026-11-02" and early[0]["mode"] == "open"
     assert sheet_dates(None, "x", NOON)[0]["date"] == "2026-11-03"
+
+
+# --- readings in the future (PI 2026-12-06) ---------------------------------
+import json as _json
+from datetime import datetime as _dt
+
+from dms_sheets import future_readings
+
+
+def _hourly(*rows, fio2=21):
+    return _json.dumps({"resp_a_hourly": [
+        {"id": str(i), "slot_time": t, "time": t, "max_fio2": fio2} for i, t in enumerate(rows)]})
+
+
+NOW = _dt(2026, 12, 6, 11, 44)
+
+
+def test_future_hours_on_todays_sheet_are_refused():
+    assert future_readings("2026-12-06", _hourly("11:00", "12:00", "14:00"), None, NOW) == ["12:00", "14:00"]
+
+
+def test_a_few_minutes_of_clock_drift_is_allowed():
+    assert future_readings("2026-12-06", _hourly("11:48"), None, NOW) == []
+
+
+def test_after_midnight_belongs_to_the_next_morning():
+    assert future_readings("2026-12-05", _hourly("07:00"), None, NOW) == []
+    assert future_readings("2026-12-06", _hourly("09:00"), None, _dt(2026, 12, 6, 7, 30)) == ["09:00"]
+
+
+def test_saved_readings_never_block_a_save_unless_edited():
+    stored = _hourly("12:00")
+    assert future_readings("2026-12-06", stored, stored, NOW) == []
+    assert future_readings("2026-12-06", _hourly("12:00", fio2=30), stored, NOW) == ["12:00"]
+
+
+def test_blank_rows_and_time_ranges():
+    assert future_readings("2026-12-06", _json.dumps({"gi_a": [{"id": "9", "time": "14:00"}]}), None, NOW) == []
+    raw = _json.dumps({"resp_a": [{"id": "r", "time_range": "13:00-14:00", "mode": "CPAP"}]})
+    assert future_readings("2026-12-06", raw, None, NOW) == ["13:00"]
+
+
+# A correction on an earlier sheet sends back its after-midnight readings,
+# which sit on the next date's record: they are not new (PI 2026-12-06).
+def test_next_morning_readings_are_not_new():
+    import json
+    from dms_sheets import combine_stored, new_readings
+    this = json.dumps({"resp_a_hourly": [{"id": "a", "time": "09:00", "fio2": 30}]})
+    nxt = json.dumps({"resp_a_hourly": [{"id": "b", "time": "02:00", "fio2": 25}]})
+    sent = json.dumps({"resp_a_hourly": [{"id": "a", "time": "09:00", "fio2": 35},
+                                         {"id": "b", "time": "02:00", "fio2": 25}]})
+    assert new_readings(this, sent) == ["resp_a_hourly 02:00"]
+    assert new_readings(combine_stored(this, nxt), sent) == []
+    assert new_readings(combine_stored(this, None), json.dumps(
+        {"resp_a_hourly": [{"id": "c", "time": "03:00", "fio2": 25}]})) == ["resp_a_hourly 03:00"]
+
+
+# A reading that carries its own date is judged by it (older records kept the
+# after-midnight readings under their calendar date).
+def test_future_check_uses_the_readings_own_date():
+    import json
+    from dms_sheets import future_readings
+    now = datetime(2026, 12, 7, 9, 5)
+    raw = lambda d, t: json.dumps({"resp_b": [{"id": "x", "date": d, "time": t, "ph": 7.3}]})
+    assert future_readings("2026-12-07", raw("2026-12-07", "07:00"), None, now) == []
+    assert future_readings("2026-12-07", raw("2026-12-08", "07:00"), None, now) == ["07:00"]
+    assert future_readings("2026-12-07", raw("2026-12-07", "11:00"), None, now) == ["11:00"]
