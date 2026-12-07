@@ -593,18 +593,6 @@ def mirror_consent_signature_fields(entry: Screening) -> None:
         entry.consent_signature_captured_at = entry.consent_datetime
 
 
-def drop_signature_unless_consented(entry: Screening) -> None:
-    """The ICF signature belongs to a "Yes" only (spec Form A: signature pad
-    only for Yes). When consent is No / Not approached -- including a PI
-    correcting a mistaken "Yes" -- a signature left from before is removed,
-    so the record never shows a refusal as signed (PI 2026-12-07). The old
-    image stays in the audit log. Called on save only, never on read."""
-    if (entry.consent_given or "") != "Yes":
-        entry.consent_signature_image = None
-        entry.consent_obtained_by_signature = None
-        entry.consent_signature_captured_at = None
-
-
 def heal_screening_status(entry, db: Session | None = None) -> bool:
     """Recompute and optionally persist screening_status. Returns True if changed."""
     new_status = compute_screening_status(entry)
@@ -1479,7 +1467,6 @@ def create_screening(
             )
             stamp_created(db_screening, current_user)
             mirror_consent_signature_fields(db_screening)
-            drop_signature_unless_consented(db_screening)
 
             upsert_participant_pii(
                 db,
@@ -1647,7 +1634,6 @@ def update_screening(
             setattr(entry, key, value)
 
         mirror_consent_signature_fields(entry)
-        drop_signature_unless_consented(entry)
 
         # FIX: screening_status was only ever computed once, at creation
         # (compute_screening_status() call in create_screening). Every

@@ -67,6 +67,15 @@ and, once saved, links back to the log entry (`PATCH /ga-check/{id}/link`).
 
 ---
 
+### Form A save rules (audit 2026-12-07)
+- **Gestation days 0–6** on the server too (`schemas.ScreeningCreate`); "30w 7d" was refused only on the web.
+- **Consent and signature times** are the IST wall clock, like every other time on the form and the tablet
+  (they were saved as UTC, 5.5 h early).
+- **Signatures are not removed by the system.** The audit proposed dropping the ICF signature whenever consent
+  is not "Yes"; the PI has **not** decided this (2026-12-07), so it was taken out: a refused Form A keeps any
+  signature it already has (13 trial records on 7 Dec). Changing the answer on a saved Form A still clears the
+  old answer's details on screen, as before.
+
 ## Form B — Birth & resuscitation (`birth_resuscitation`)
 
 **Key derived values**
@@ -153,6 +162,18 @@ direct API call), not just the browser's own sidebar lock.
 
 ---
 
+### Form B save rules (audit 2026-12-07)
+- **Date / time of birth** (`birth_time_rules.py`): refused (422) if in the future (5 min clock grace) or
+  before the Form A screening date-time, **only when it changes**, so an older record still saves.
+- **Removing an answer** (`cleared_fields`, `utils/formBClearedFields.js` = `main.FORM_B_NEVER_CLEAR`): the
+  server skips empty values (a tablet half-save keeps the other half), so the web form lists the fields it holds
+  a saved value for and now sends empty, and the server empties them. Never cleared this way: IDs, twin
+  numbering, completion flags, the randomised-in-error answer and the mother's identity fields. Caution: a saved
+  number outside the form's own range (e.g. an SpO2 of 0) is sent empty and so would be removed on the next save;
+  none existed on trial on 7 Dec and the server refuses new ones.
+- **Reading a record never applies the input checks** (`BirthResuscitationOut.check_input_rules = False`): a
+  stored value that breaks a later rule used to make Form B fail to open (500).
+
 ## Form C — Maternal details (`maternal_details`)
 
 - **GPAL consistency** (`computeGpalErrors`): gravida ≥ 1; parity ≤ G−1;
@@ -170,6 +191,10 @@ direct API call), not just the browser's own sidebar lock.
 
 ---
 
+**Hidden sub-answers (audit 2026-12-07).** A sub-question is saved only while its parent answer shows it
+(HDP type only with HDP Yes, MgSO4 date/GA only with MgSO4 Yes, LDDI hours only with "Known", assisted-conception
+method only with Artificial, etc.); otherwise it is sent empty, so a stale answer goes on the next save.
+
 ## Form D — Day-1 postnatal (`postnatal_day1`)
 
 - **GA method NBS**: if the NBS GA differs from Form B GA by > 14 days, a
@@ -180,6 +205,10 @@ direct API call), not just the browser's own sidebar lock.
   < 3rd → SGA "<3rd"; < 10th → SGA "<10th"; > 90th → LGA; else AGA.
 
 ---
+
+**Surfactant details (audit 2026-12-07).** Saved only while Surfactant = Yes, and each sub-detail only while its
+own answer shows it (InSurE premedication, LISA device, adverse effects); "remained intubated" only with ET
+intubation Yes. A typed LISA device that is not in the list reopens as Other + its name.
 
 ## Form E — NICU admission (`nicu_admission`)
 
@@ -199,3 +228,6 @@ direct API call), not just the browser's own sidebar lock.
   **Form I's 36/40/44-week section needs it** — if blank, Form I shows
   "no data" for every checkpoint (chapter 04).
 - `finalized` is set by the explicit Save; `is_complete` from `collectFormEErrors()`.
+
+### Form E save rule (audit 2026-12-07)
+Admission date/time in the future (5 min grace, IST) is refused (422) on the server too, only when it changes.

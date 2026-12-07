@@ -223,6 +223,10 @@ Active / Failure / Pending badge, which showed refused consent as "Pending":
 | Randomised | Form B randomised Yes |
 | Consent withdrawn / Discharged home undelivered / Readmitted, awaiting delivery / Delivered here, Form B missing / Delivered elsewhere / Lost to follow-up (undelivered) | Consented, no Form B: from Form A A6 pregnancy follow-up (`patient_stage.followup_stage`) |
 
+**Outcome column for a baby still in hospital (PI 2026-12-07, `baby_location.py`):** where the baby is now, from
+the latest Helper 4 Location, else the Form E area of admission, with the site's ward name ("In Nursery (AMCC 5A /
+5B)"); "In NICU" only when nothing is recorded.
+
 View Entries shows the same Stage column (both read `GET /screenings/stages`).
 
 ### Participant tiles — View Entries and Dashboard (PI 2026-10-24)
