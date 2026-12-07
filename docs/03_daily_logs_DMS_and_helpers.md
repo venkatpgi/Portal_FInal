@@ -224,3 +224,22 @@ its own module on the page (stored block `cv_a` unchanged; 5.1.B is a UI split).
 Old readings with more than one choice were split by `backend/dms_split_drugs.py`
 (one row each, same date / time / stamps; a dose on a multi-drug reading
 stays on the first drug only).
+
+## Save checks on the DMS and Helpers (Harsh audit, 2026-12-06/07)
+All times IST (`clinical_time.clinical_now`). A reading or value already saved, unchanged, never blocks a save.
+- **DMS readings not yet happened** (`dms_sheets.future_readings`): a new or changed reading timed after now
+  (+5 min clock grace) is refused (422). A clock time belongs to the sheet: 08:00–23:59 on the sheet date,
+  00:00–07:59 the next morning. The old "Same as previous hour" copy button, which filled hours still to come,
+  was removed (PI 2026-12-05); a saved future reading is shown in red with a note.
+- **DMS readings that cannot belong to the sheet** (`dms_sheets.misplaced_readings`): no valid HH:MM time, a
+  date other than the sheet date or the next morning, or a time before birth -> 422. On a first sheet that starts
+  after 08:00, its 00:00–07:00 rows are the next morning, not "before birth" (`dmsDayWindow.flowsheetSlotIsBeforeBirth`).
+- **Corrections on older sheets** compare against the sheet's own record **and** the next date's record (older
+  builds stored the 00:00–07:59 readings under the next calendar date), so editing a saved reading is no longer
+  refused as a "new reading" (`dms_sheets.combine_stored`).
+- **Helper day not started yet** (`stay_end.future_day_refusal`): Helper 2/4/5 Day N is refused until its sheet
+  starts (first sheet + N − 1, 08:00).
+- **Locked days** (`main.refuse_locked_helper_day`): the create (POST) routes now refuse a submitted day without
+  an active Override & Unlock, like the PUT routes (403). A correction saved during an override keeps the day
+  locked: the client's submission status is ignored (`main.helper_day_changes`).
+- Tablet app: these refusals are new; its offline queue must show them rather than retry for ever.

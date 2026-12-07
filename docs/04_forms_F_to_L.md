@@ -124,6 +124,18 @@ Plus:
 - **Survival check** — a Helper 4 "did not survive" day shows a banner offering
   Force refill of all domains at once (`get_survival_check`).
 
+### Form H save rules and new suggestions (audit 2026-12-05 / 07)
+- **Dates** (`discharge_rules.py`, `main.apply_form_h_changes`): discharge / death date not in the future and not
+  before the date of birth; time of death HH:MM, not in the future, not before the time of birth. Checked only when
+  outcome, date or time changes. Changing the outcome away from Died clears the time of death.
+- **Suggestions from the logs:** IVH / cPVL "Diagnosed" = **No** when Form F has a dated scan and every grade is
+  None (a later graded scan turns it Yes and shows "Answers differ"); hypoglycaemia episodes = Helper 4's count for
+  each saved day, else the DMS glucose readings < 45 on that sheet; Q211 line complications "None" = no day logged
+  one; ages (NEC onset, apnoea onset, age at death) never below 0.
+- **Columns:** four Yes/No columns made BOOLEAN by an old migration (`nec_resection`, `nec_stoma`, `aki_dialysis`,
+  `aki_oliguria`) are turned back into text keeping each answer (`FORM_H_YES_NO_TEXT_PATCHES`); already text on
+  trial (7 Dec), the fix was for training.
+
 ## Form I — Study outcomes (`study_outcomes`)
 
 **Reason for loss to follow-up (PI 2026-11-06; not on the paper CRF).** At
@@ -146,11 +158,31 @@ at home): README "Follow-up due" (`followup_due.py`, PI 2026-11-17).
 | I.3–I.5 at 36 / 40 / 44 wk PMA (`get_pma_assessment_prefill`) | Form H, Form F, Form G, Form K, Helpers | death (incremental windows), BPD (36 wk), NEC ≥ IIA, brain injury, ROP — **chapter 05**. Needs Form E Day 1 Date and gestation. |
 | I.6 Overall | Form H prefills | MV/CPAP/HFNC/NIPPV days, sepsis overall (any infection window), in-hospital death + date: Yes from Helper 4 or Form H outcome Died; **No only once the stay has ended** (PI 2026-10-31; a baby still admitted stays blank) |
 
+### Form I and J save rules (audit 2026-12-07)
+- **Form I dates** (`study_outcome_rules.py`): every death date, BPD / NEC / IVH / cPVL / ROP date of diagnosis
+  and the completion date: not in the future, not before birth; times of death HH:MM, not before the time of birth;
+  mortality ≤ 7 / ≤ 28 days must fall within 7 / 28 days of birth. Only changed fields are checked. The page now
+  shows the server's reason instead of "see console".
+- **Form I hidden sub-answers** (`utils/formIVisibleAnswers.js`): a sub-answer whose parent no longer shows it
+  (death No -> its cause/date/time; ROP No -> treated/date; Telephonic only -> "other" method ...) is sent empty.
+- **Form J (FiO2 AUC)** (`fio2_auc_rules.py`): the server works out `total_auc`, `mean_daily_fio2`, `excess_o2_auc`
+  from the saved windows (AUC = Σ FiO2/100 × hours; mean = AUC/hours × 100; excess = AUC − 0.21 × hours); the
+  client's totals are ignored, so a save without them no longer wipes them. A new or changed window is refused if
+  the block is not 0-12h / 12-24h, the day is < 1 or has not come yet, a duration is ≤ 0 or > 12 h, or the rows add
+  up to more than 12 h.
+
 ## Form K — External hospital / follow-up (`external_hospital_assessments`)
 - One row per visit week (36 / 40 / 44…; unique per `assessment_weeks`).
 - Death, respiratory support (BPD), NEC, IVH/cPVL per side, ROP per eye +
   treatment, sepsis, MRI done. **Read by** the BPD, ROP, NEC, brain-injury and
   composite suggestions (a visit is dated at its PMA week).
+
+### Form K save rules (audit 2026-12-07)
+- Only the answers sent change an existing visit (a partial save used to empty the others).
+- A new visit's week must be 22–60 weeks PMA and not before the gestation at birth.
+- Dates (death, respiratory support, NEC, IVH / cPVL, ROP treatment, completion) not in the future and not before
+  birth; time of death HH:MM and not before the time of birth (`external_visit_rules.py`). FiO2 and flow rate
+  ranges: chapter 10.
 
 ## Form L — MRI brain (`mri_brain_assessments`)
 - Selected for MRI subset (25%); if Yes, MRI date + domain findings + overall

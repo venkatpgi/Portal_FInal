@@ -60,3 +60,11 @@ Facts carry the values only, so a confirmed query stays closed until the value i
 
 ## Screen
 `components/RangeWatch.jsx` in `FormLayout` watches typing on every form page: inputs are matched by `name` (Forms B–E, H) or `data-range="<key>"` (DMS flowsheet and blood gas, Helpers 2, 4, 5). Values loaded from the server are left to the data queries. The older per-form checks were aligned to the refuse limits (Form D CPAP / surfactant / FiO₂, Form E temperatures and ventilator settings, Form H discharge weight, DMS and Helper 2 blood gases, Helper 3).
+
+## Form K (audit 2026-12-07)
+| Field | Confirm range | Refuse outside |
+|---|---|---|
+| FiO2 (%) | — | 21–100 |
+| Flow rate (L/min) | up to 20 | 0–30 |
+
+Same limits as Form J / Helper 2 (`range_rules.py` `k_fio2`, `k_flow`).
