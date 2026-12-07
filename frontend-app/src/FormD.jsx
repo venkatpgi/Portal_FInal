@@ -32,6 +32,8 @@ import {
   formDSecondIdLabel,
 } from "./utils/formBabyCarryFromB";
 
+const LISA_DEVICES = ["FOL", "VL", "Magill", "Other"];
+
 /* ══════════════════════════════════════════════════════
    VALIDATION ENGINE
 ══════════════════════════════════════════════════════ */
@@ -680,8 +682,12 @@ export default function FormD() {
           lisa_catheter_type: d.lisa_catheter_type || "",
           lisa_catheter_other: d.lisa_catheter_other || "",
           device_assistance:  fromBool(d.device_assistance),
-          device_type:        d.device_type || "",
-          device_type_other:  d.device_type_other || "",
+          // "Other" is saved as the typed device name (payload below): map a
+          // name that is not a listed device back to Other + its text, or the
+          // reopened form showed no choice (audit 2026-12-07).
+          ...(d.device_type && !LISA_DEVICES.includes(d.device_type)
+            ? { device_type: "Other", device_type_other: d.device_type_other || d.device_type }
+            : { device_type: d.device_type || "", device_type_other: d.device_type_other || "" }),
 
           adverse_effects:    fromBool(d.adverse_effects),
           adverse_type:       adverseTypeArray,
@@ -863,6 +869,16 @@ export default function FormD() {
   };
 
   /* ── Payload builder (shared by save, auto-save, save-for-later) ── */
+  // Surfactant details are saved only while Surfactant = Yes (and each
+  // sub-detail only while its own answer shows it): the form hides them but
+  // kept the old answers, so Surfactant Yes -> No still saved the brand,
+  // dose, method... (audit 2026-12-07). Stale values go on the next save.
+  const surf = formData.surfactant_required === "Yes";
+  const insure = surf && formData.surfactant_method === "InSurE";
+  const premed = insure && formData.premedication_given === "Yes";
+  const lisa = surf && formData.surfactant_method === "LISA";
+  const device = lisa && formData.device_assistance === "Yes";
+  const adverse = surf && formData.adverse_effects === "Yes";
   const buildAutoPayload = useCallback((forSave = false) => ({
     enrollment_id:      formData.enrollment_id,
     gestation_weeks:    num(formData.gestation_weeks),
@@ -876,32 +892,33 @@ export default function FormD() {
     growth_status:      formData.growth_status || null,
     sga_centile:        formData.sga_centile || null,
     plastic_wrap:       yesNoToBool(formData.plastic_wrap),
-    remained_intubated: yesNoToBool(formData.remained_intubated),
+    remained_intubated: formData.et_intubation === "Yes" ? yesNoToBool(formData.remained_intubated) : null,
     et_intubation:      yesNoToBool(formData.et_intubation),
     labored_breathing:  yesNoToBool(formData.labored_breathing),
     surfactant_required:   yesNoToBool(formData.surfactant_required),
-    surfactant_indication: formData.surfactant_indication,
-    cpap_cm:     num(formData.cpap_cm),
-    fio2_percent: num(formData.fio2_percent),
-    surfactant_method: formData.surfactant_method,
-    premedication_given: yesNoToBool(formData.premedication_given),
-    premedication_drugs: formData.premedication_drugs,
-    premedication_other: formData.premedication_other,
-    surfactant_brand:  formData.surfactant_brand,
-    surfactant_dose:   num(formData.surfactant_dose),
-    adverse_effects:   yesNoToBool(formData.adverse_effects),
-    adverse_type:      formData.adverse_type.join(", "),
+    surfactant_indication: surf ? formData.surfactant_indication : null,
+    cpap_cm:     surf ? num(formData.cpap_cm) : null,
+    fio2_percent: surf ? num(formData.fio2_percent) : null,
+    surfactant_method: surf ? formData.surfactant_method : null,
+    premedication_given: insure ? yesNoToBool(formData.premedication_given) : null,
+    premedication_drugs: premed ? formData.premedication_drugs : null,
+    premedication_other: premed ? formData.premedication_other : null,
+    surfactant_brand:  surf ? formData.surfactant_brand : null,
+    surfactant_dose:   surf ? num(formData.surfactant_dose) : null,
+    adverse_effects:   surf ? yesNoToBool(formData.adverse_effects) : null,
+    adverse_type:      adverse ? formData.adverse_type.join(", ") : null,
     early_cpap:        yesNoToBool(formData.early_cpap),
     humidified_gas:    yesNoToBool(formData.humidified_gas),
     max_fio2_1hr:      num(formData.max_fio2_1hr),
-    surfactant_brand_other: formData.surfactant_brand_other,
+    surfactant_brand_other: surf && formData.surfactant_brand === "Other" ? formData.surfactant_brand_other : null,
     lisa_catheter: formData.lisa_catheter,
-    lisa_catheter_type: formData.lisa_catheter_type,
-    lisa_catheter_other: formData.lisa_catheter_type === "Other" ? (formData.lisa_catheter_other || null) : null,
-    device_assistance:  yesNoToBool(formData.device_assistance),
-    device_type: formData.device_type === "Other" ? formData.device_type_other : formData.device_type,
-    device_type_other: formData.device_type === "Other" ? (formData.device_type_other || null) : null,
-    adverse_type_other:  formData.adverse_type_other,
+    lisa_catheter_type: lisa ? formData.lisa_catheter_type : null,
+    lisa_catheter_other: lisa && formData.lisa_catheter_type === "Other" ? (formData.lisa_catheter_other || null) : null,
+    device_assistance:  lisa ? yesNoToBool(formData.device_assistance) : null,
+    device_type: !device ? null
+      : formData.device_type === "Other" ? formData.device_type_other : formData.device_type,
+    device_type_other: device && formData.device_type === "Other" ? (formData.device_type_other || null) : null,
+    adverse_type_other:  adverse ? formData.adverse_type_other : null,
     mode_of_support:     formData.mode_of_support.join(", "),
     caffeine:            yesNoToBool(formData.caffeine),
     caffeine_dose:       num(formData.caffeine_dose),
@@ -1627,7 +1644,7 @@ export default function FormD() {
                     formData={formData} touched={touched}
                                 label="11 (n) Type" required={isRequired("device_type")}>
                                 <SegmentedToggle name="device_type" value={formData.device_type}
-                                  options={["FOL","VL","Magill","Other"]}
+                                  options={LISA_DEVICES}
                                   onChange={handleToggle} disabled={!isFieldEditable} />
                               </FieldWrap>
                               {formData.device_type === "Other" && (
