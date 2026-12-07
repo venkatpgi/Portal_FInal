@@ -1335,6 +1335,11 @@ export default function FormC() {
   formCompleteRef.current = Object.keys(validate()).length === 0;
 
   /* ── Build payload ── */
+  // A sub-question is saved only while its parent answer shows it: the form
+  // hides it but keeps the old answer, so HDP Yes -> No used to save the HDP
+  // type anyway (audit 2026-12-07). Old stale values go on the next save.
+  const yes = (f) => formData[f] === "Yes";
+  const mgso4Yes = yes("antenatal_mgso4");
   const buildPayload = useCallback((explicitlySaved = false) => ({
     enrollment_id: formData.enrollment_id || null,
     mother_age: toInt(formData.mother_age),
@@ -1350,15 +1355,16 @@ export default function FormC() {
     abortions: formData.abortions || null, live: formData.live || null, still: formData.still || null,
     anc_visits: formData.anc_visits || null, booked: formData.booked || null,
     multiple: formData.multiple || null,
-    multiple_other: formData.multiple_other || null,
+    multiple_other: formData.multiple === "Other" ? (formData.multiple_other || null) : null,
     // Snapshot of LMP/EDD at save time for audit/history only. On load the
     // display always prefers Form A's current lmp_date / expected_delivery_date
     // (see fetchData); these columns are informational, not the source of truth.
     lmp: formData.lmp ? toDateOnlyValue(formData.lmp) : null,
     edd: formData.edd ? toDateOnlyValue(formData.edd) : null,
     conception: formData.conception || null,
-    artificial_type: formData.artificial_type || null,
-    artificial_other: formData.artificial_other || null,
+    artificial_type: formData.conception === "Artificial" ? (formData.artificial_type || null) : null,
+    artificial_other: formData.conception === "Artificial" && formData.artificial_type === "Other"
+      ? (formData.artificial_other || null) : null,
     antenatal_steroids: formData.antenatal_steroids || null,
     steroid_drug: formData.steroid_drug || null,
     steroid_beta_doses: hasSteroidDrug(formData.steroid_drug, "Betamethasone")
@@ -1388,16 +1394,16 @@ export default function FormC() {
       };
     })(),
     lddi_known: formData.lddi_known || null,
-    lddi_hours: formData.lddi_hours || null,
+    lddi_hours: formData.lddi_known === "Known" ? (formData.lddi_hours || null) : null,
     steroid_beta_lddi_known: formData.steroid_beta_lddi_known || null,
-    steroid_beta_lddi_hours: formData.steroid_beta_lddi_hours || null,
+    steroid_beta_lddi_hours: formData.steroid_beta_lddi_known === "Known" ? (formData.steroid_beta_lddi_hours || null) : null,
     steroid_dexa_lddi_known: formData.steroid_dexa_lddi_known || null,
-    steroid_dexa_lddi_hours: formData.steroid_dexa_lddi_hours || null,
+    steroid_dexa_lddi_hours: formData.steroid_dexa_lddi_known === "Known" ? (formData.steroid_dexa_lddi_hours || null) : null,
     antenatal_mgso4: formData.antenatal_mgso4 || null,
     gestation_at_steroids: formData.gestation_at_steroids || null,
-    mgso4_date: formData.mgso4_date ? toDateOnlyValue(formData.mgso4_date) : null,
-    mgso4_gestation_weeks: toInt(formData.mgso4_gestation_weeks),
-    mgso4_gestation_days: toInt(formData.mgso4_gestation_days),
+    mgso4_date: mgso4Yes && formData.mgso4_date ? toDateOnlyValue(formData.mgso4_date) : null,
+    mgso4_gestation_weeks: mgso4Yes ? toInt(formData.mgso4_gestation_weeks) : null,
+    mgso4_gestation_days: mgso4Yes ? toInt(formData.mgso4_gestation_days) : null,
     chronic_hypertension: formData.chronic_hypertension||false,
     hepatitis: formData.hepatitis||false, heart_disease: formData.heart_disease||false,
     renal_disease: formData.renal_disease||false, vdrl_positive: formData.vdrl_positive||false,
@@ -1407,18 +1413,21 @@ export default function FormC() {
     hypothyroidism: formData.hypothyroidism||false,
     hyperthyroidism: formData.hyperthyroidism||false,
     tb: formData.tb||false, malaria: formData.malaria||false, severe_anemia: formData.severe_anemia||false,
-    other_medical_disorder: formData.other_medical_disorder||null,
-    hdp: formData.hdp||null, hdp_type: formData.hdp_type||null,
-    gdm: formData.gdm||null, gdm_rx: formData.gdm_rx.join(", ")||null,
-    liquor: formData.liquor||null, fgr: formData.fgr||null, fgr_centile: formData.fgr_centile||null,
-    doppler: formData.doppler||null, doppler_other: formData.doppler_other||null,
+    other_medical_disorder: formData.other_medical_checkbox ? (formData.other_medical_disorder||null) : null,
+    hdp: formData.hdp||null, hdp_type: yes("hdp") ? (formData.hdp_type||null) : null,
+    gdm: formData.gdm||null, gdm_rx: yes("gdm") ? (formData.gdm_rx.join(", ")||null) : null,
+    liquor: formData.liquor||null, fgr: formData.fgr||null, fgr_centile: yes("fgr") ? (formData.fgr_centile||null) : null,
+    doppler: formData.doppler||null, doppler_other: formData.doppler === "Other" ? (formData.doppler_other||null) : null,
     placental_abnormality: formData.placental_abnormality||null,
-    placental_type: formData.placental_type||null, placental_other: formData.placental_other||null,
+    placental_type: yes("placental_abnormality") ? (formData.placental_type||null) : null,
+    placental_other: yes("placental_abnormality") && ["Other", "Others"].includes(formData.placental_type)
+      ? (formData.placental_other||null) : null,
     retroplacental_collection: formData.retroplacental_collection||null,
-    aph: formData.aph||null, aph_type: formData.aph_type||null, aph_other: formData.aph_other||null,
+    aph: formData.aph||null, aph_type: yes("aph") ? (formData.aph_type||null) : null,
+    aph_other: yes("aph") && formData.aph_type === "Other" ? (formData.aph_other||null) : null,
     isoimmunization: formData.isoimmunization||null,
     isoimmunization_type: formData.isoimmunization==="Yes" ? (formData.isoimmunization_type||null) : null,
-    pprom: formData.pprom||null, pprom_duration: formData.pprom_duration||null,
+    pprom: formData.pprom||null, pprom_duration: yes("pprom") ? (formData.pprom_duration||null) : null,
     preterm_labor: formData.preterm_labor||null, triple_i: formData.triple_i||null,
     maternal_fever: formData.maternal_fever||null, fetal_tachycardia: formData.fetal_tachycardia||null,
     maternal_tlc_high: formData.maternal_tlc_high||null,
@@ -1428,11 +1437,11 @@ export default function FormC() {
     maternal_uti: formData.maternal_uti||null, maternal_diarrhea: formData.maternal_diarrhea||null,
     msl: formData.msl||null, non_reactive_nst: formData.non_reactive_nst||null,
     reduced_fm: formData.reduced_fm||null, prolonged_labor: formData.prolonged_labor||null,
-    cord_accident: formData.cord_accident||null, cord_accident_type: formData.cord_accident_type||null,
+    cord_accident: formData.cord_accident||null, cord_accident_type: yes("cord_accident") ? (formData.cord_accident_type||null) : null,
     fetal_bradycardia: formData.fetal_bradycardia||null,
     fetal_tachycardia_intrapartum: formData.fetal_tachycardia_intrapartum||null,
     duration_rom: formData.duration_rom||null,
-    uterotonic: formData.uterotonic||null, uterotonic_timing: formData.uterotonic_timing||null,
+    uterotonic: formData.uterotonic||null, uterotonic_timing: yes("uterotonic") ? (formData.uterotonic_timing||null) : null,
     ...(explicitlySaved
       ? { explicitly_saved: true, is_complete: formCompleteRef.current }
       : {}),

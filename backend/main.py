@@ -1974,7 +1974,7 @@ def check_birth_time_change(db: Session, screening_id, new_dob, new_tob, old=Non
         return
     scr = (db.query(Screening).filter(Screening.screening_id == screening_id).first()
            if screening_id else None)
-    err = birth_time_error(dob, tob, getattr(scr, "screening_datetime", None), datetime.now())
+    err = birth_time_error(dob, tob, getattr(scr, "screening_datetime", None), clinical_now())   # IST even on a UTC server
     if err:
         raise HTTPException(status_code=422, detail=err)
 
@@ -2575,6 +2575,13 @@ def _validate_admission_after_birth(db: Session, enrollment_id: str, admission_d
     """Reject NICU admission date/time earlier than the baby's recorded date/time of birth (Form B)."""
     if admission_datetime is None:
         return
+    # Not in the future (audit 2026-12-07: only the web checked it). Only when
+    # the time CHANGES, so a record saved before this rule still saves.
+    _adm = admission_datetime.replace(tzinfo=None) if admission_datetime.tzinfo else admission_datetime
+    _stored = db.query(NICUAdmission.admission_datetime).filter(
+        NICUAdmission.enrollment_id == enrollment_id).scalar()
+    if _adm != _stored and _adm > clinical_now() + timedelta(minutes=5):
+        raise HTTPException(status_code=422, detail="Admission date/time cannot be in the future.")
     birth = db.query(BirthResuscitation).filter(
         BirthResuscitation.enrollment_id == enrollment_id
     ).first()
