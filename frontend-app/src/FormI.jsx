@@ -2,6 +2,7 @@ import React, { useState, useEffect, useLayoutEffect, useRef, createContext, use
 import { createPortal } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
 import api from "./api/axios";
+import { withoutHiddenFormIAnswers } from "./utils/formIVisibleAnswers";
 import { isFormIComplete } from "./utils/formCompletion";
 import "./styles/global.css";
 import "./styles/FormComponents.css";
@@ -222,6 +223,10 @@ function MiniDate({ label, name }) {
           clearAutoFilled?.(name);
           setFormData((p) => ({ ...p, [name]: date ? toDateOnlyValue(date) : "" }));
         }}
+        // From birth to today (audit 2026-12-07; the server refuses others,
+        // study_outcome_rules.py).
+        minDate={dobOnwardMinDate(formData.dob)}
+        maxDate={dobOnwardMaxDate()}
         dateFormat="dd/MM/yyyy"
         placeholderText="DD/MM/YYYY"
         className="crf-text"
@@ -1476,7 +1481,8 @@ export default function FormI() {
     return parts.length ? parts.join(" • ") : "Not filled";
   };
 
-  const buildPayload = () => ({
+  // Hidden sub-answers go as null (utils/formIVisibleAnswers.js).
+  const buildPayload = () => withoutHiddenFormIAnswers({
     enrollment_id: formData.enrollment_id,
     baby_uid: emptyToNull(formData.baby_uid),
     gestation_weeks: numOrNull(formData.gestation_weeks),
@@ -1610,7 +1616,15 @@ export default function FormI() {
     completed_by: emptyToNull(formData.completed_by),
     designation: emptyToNull(formData.designation),
     completion_date: emptyToNull(formData.completion_date),
-  });
+  }, formData);
+
+  // The server's reason (e.g. a date of death before birth), not "see console".
+  const saveErrorText = (err) => {
+    const d = err?.response?.data?.detail;
+    if (typeof d === "string") return d;
+    if (Array.isArray(d)) return d.map((x) => x?.msg || String(x)).join(" ");
+    return "Could not save Form I. Check the connection and try again.";
+  };
 
   // Real-time check at the exact moment of save: does a manually-entered
   // brain-injury answer (IVH Grade≥III / cPVL Grade≥II) at any of the 3
@@ -1676,7 +1690,8 @@ export default function FormI() {
       setSaveMessage("✅ Saved");
     } catch (err) {
       console.error("❌ BACKEND ERROR:", err.response?.data);
-      setSaveMessage("❌ Save failed — see console");
+      setSaveMessage("❌ Save failed");
+      alert(saveErrorText(err));
     } finally {
       setTimeout(() => setSaveMessage(""), 3000);
     }
@@ -1692,7 +1707,9 @@ export default function FormI() {
       navigate(`/fio2-auc/${formData.enrollment_id}`);
     } catch (err) {
       console.error(err.response?.data || err);
-      alert("❌ Error submitting Form I");
+      alert(`❌ Form I was not submitted.
+
+${saveErrorText(err)}`);
     }
   };
 

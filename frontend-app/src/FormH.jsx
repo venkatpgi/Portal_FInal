@@ -13,7 +13,7 @@ import { useParams } from "react-router-dom";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import { toDateOnlyValue, parseDateOnly, formatDateToDDMMYYYY } from "./utils/datetime";
-import { dobOnwardMinDate, dobOnwardMaxDate } from "./utils/clinicalDateBounds";
+import { dobOnwardMinDate, dobOnwardMaxDate, calendarDateError } from "./utils/clinicalDateBounds";
 import { Plus, Trash2, Brain, Wind, Utensils, Activity, HeartPulse, Droplets, Eye, Thermometer, Syringe, Bug, ClipboardList, Home, CheckCircle2, Circle, AlertTriangle, ArrowRight } from "lucide-react";
 import FormNavBar from "./components/FormNavBar";
 import { PillSelect, ChipMultiSelect, CollapsibleCard, FieldRow } from "./components/formh/FormHFields";
@@ -286,6 +286,22 @@ export default function FormH({ hospitalCourseOnly = false }) {
   const [formHSaveCount, setFormHSaveCount] = useState(0); // H12.6 calendar reloads after every save
   const [saveMessage, setSaveMessage] = useState("");
   const { enrollmentId } = useParams();
+  // Birth date / time from Form B, for the discharge / death checks. The
+  // patient context only has them after Form B or D was opened this visit.
+  const [formBBirth, setFormBBirth] = useState(null);
+  useEffect(() => {
+    if (!enrollmentId) return;
+    let alive = true;
+    api.get(`/birth-resuscitation/${enrollmentId}`)
+      .then((r) => {
+        const d = Array.isArray(r.data) ? r.data[r.data.length - 1] : r.data;
+        if (alive && d) setFormBBirth({ dob: d.date_of_birth, tob: d.time_of_birth });
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [enrollmentId]);
+  const patientDob = String(formBBirth?.dob || patientData?.date_of_birth || patientData?.dob || "").slice(0, 10);
+  const patientTob = formBBirth?.tob || "";
   const isPgimerBackRef = useMemo(
     () => isPgimerBaby({
       enrollmentId,
@@ -1265,12 +1281,26 @@ const validateSummary = (name, value, updatedForm = formData) => {
 
     // ---------------- REQUIRED ----------------
     case "outcome":
+      if (!value) error = "Required";
+      break;
+
+    // Not before birth, not in the future (audit 2026-12-07; the server
+    // refuses both too, discharge_rules.py).
     case "discharge_date":
       if (!value) error = "Required";
+      else error = calendarDateError(value, { minYmd: patientDob || undefined }) || "";
       break;
 
     case "death_time":
       if (updatedForm.outcome === "Died" && !value) error = "Required";
+      else if (updatedForm.outcome === "Died" && value && updatedForm.discharge_date) {
+        const at = new Date(`${updatedForm.discharge_date}T${value}`);
+        if (at.getTime() > Date.now() + 5 * 60 * 1000) error = "Cannot be in the future";
+        else if (patientDob && patientTob
+          && at < new Date(`${patientDob}T${String(patientTob).slice(0, 5)}`)) {
+          error = "Cannot be before the time of birth";
+        }
+      }
       break;
 
     // ---------------- LOS ----------------
@@ -5448,6 +5478,8 @@ const num = (v) => {
     return {
       ...formData,
       _record_id: undefined, // UI-only; never send to API
+      // Time of death only stands under outcome Died (audit 2026-12-07).
+      death_time: formData.outcome === "Died" ? formData.death_time || null : null,
 
       // PDA #128–129: each drug keeps its own courses / dose, and only
       // while that drug is ticked under Medical Rx = Yes.
@@ -6774,7 +6806,7 @@ const peripheralStatus= getPeripheralStatus();
          <div className="form-header-title-area">
            <div className="form-breadcrumb">
              <Home size={12}/>
-             {hospitalCourseOnly ? "FORM H1" : "FORM H"}
+             {hospitalCourseOnly ? "FORM H12" : "FORM H"}
            </div>
            <h2 className="form-main-title fh-page-title">
              <span className="fh-page-title-icon"><activeCategoryMeta.Icon size={20} /></span>
@@ -11765,6 +11797,8 @@ const peripheralStatus= getPeripheralStatus();
         <PortalDateInput
           name="discharge_date"
           value={formData.discharge_date || ""}
+          min={patientDob || undefined}
+          max={toDateOnlyValue(new Date())}
           onChange={handleChange}
           onBlur={handleBlur}
         />
@@ -11820,6 +11854,8 @@ const peripheralStatus= getPeripheralStatus();
           <PortalDateInput
             name="discharge_date"
             value={formData.discharge_date || ""}
+            min={patientDob || undefined}
+            max={toDateOnlyValue(new Date())}
             onChange={handleChange}
             onBlur={handleBlur}
           />
@@ -11968,7 +12004,7 @@ const peripheralStatus= getPeripheralStatus();
           const v = date ? toDateOnlyValue(date) : "";
           setFormData((prev) => ({ ...prev, completion_date: v }));
         }}
-        minDate={dobOnwardMinDate(patientData?.date_of_birth || patientData?.dob)}
+        minDate={dobOnwardMinDate(patientDob)}
         maxDate={dobOnwardMaxDate()}
         dateFormat="dd/MM/yyyy"
         placeholderText="Select date"

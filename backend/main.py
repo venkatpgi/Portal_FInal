@@ -7,6 +7,8 @@ from rate_limit import get_real_client_ip
 from sqlalchemy.orm import Session
 from datetime import datetime, date, time, timedelta, timezone
 from birth_time_rules import birth_time_error
+from discharge_rules import discharge_error
+from study_outcome_rules import DEATHS, OTHER_DATES, study_outcome_errors
 import random, string
 import json
 import re
@@ -2866,6 +2868,28 @@ def update_day1_date(
 # FORM F  -  NEONATAL MORBIDITIES ENDPOINTS
 # ============================================================================
 
+def apply_form_h_changes(db: Session, record, changes: dict) -> None:
+    """Form H save rules (audit 2026-12-07). Refuses a discharge / death date
+    before birth or in the future, and a time of death in the future or
+    before birth, when one of them changes. A time of death is kept only
+    under outcome Died: changing the outcome away from Died clears it."""
+    old = {k: getattr(record, k, None) for k in ("outcome", "discharge_date", "death_time")}
+    new = {k: (changes[k] if k in changes else old[k]) for k in old}
+    if "outcome" in changes and new["outcome"] != "Died" and new["death_time"]:
+        changes["death_time"] = new["death_time"] = None
+    if new != old:
+        br = db.query(BirthResuscitation).filter(
+            BirthResuscitation.enrollment_id == (record.enrollment_id or changes.get("enrollment_id"))).first()
+        err = discharge_error(new["outcome"], new["discharge_date"], new["death_time"],
+                              br.date_of_birth if br else None,
+                              br.time_of_birth if br else None, clinical_now())
+        if err:
+            raise HTTPException(status_code=422, detail=err)
+    for key, value in changes.items():
+        if hasattr(record, key) and key != "enrollment_id":
+            setattr(record, key, value)
+
+
 @app.post("/neonatal-morbidities/", response_model=NeonatalMorbiditiesOut)
 def create_neonatal_morbidities(
     data: NeonatalMorbiditiesCreate,
@@ -2882,14 +2906,13 @@ def create_neonatal_morbidities(
         .first()
     )
     if existing:
-        for key, value in data.model_dump(exclude_unset=True).items():
-            if hasattr(existing, key) and key != "enrollment_id":
-                setattr(existing, key, value)
+        apply_form_h_changes(db, existing, data.model_dump(exclude_unset=True))
         db.commit()
         db.refresh(existing)
         return existing
 
-    record = NeonatalMorbidities(**data.model_dump())
+    record = NeonatalMorbidities(enrollment_id=data.enrollment_id)
+    apply_form_h_changes(db, record, data.model_dump())
     db.add(record)
     db.commit()
     db.refresh(record)
@@ -2912,9 +2935,7 @@ def update_neonatal_morbidities(
     if not record:
         raise HTTPException(status_code=404, detail="Record not found ? use POST to create")
 
-    for key, value in data.model_dump(exclude_unset=True).items():
-        if hasattr(record, key) and key != "enrollment_id":
-            setattr(record, key, value)
+    apply_form_h_changes(db, record, data.model_dump(exclude_unset=True))
 
     db.commit()
     db.refresh(record)
@@ -6434,6 +6455,20 @@ def get_pma_assessment_prefill(
 # FORM G  -  STUDY OUTCOMES ENDPOINTS
 # ============================================================================
 
+def _refuse_bad_study_outcome_dates(db: Session, enrollment_id, existing, changes: dict) -> None:
+    """Form I dates against birth and today (study_outcome_rules.py)."""
+    fields = set(OTHER_DATES) | set(DEATHS) | {t for _, t, _ in DEATHS.values()}
+    old = {k: getattr(existing, k, None) if existing else None for k in fields}
+    new = {k: changes.get(k, old[k]) for k in fields}
+    if new == old:
+        return
+    br = db.query(BirthResuscitation).filter(BirthResuscitation.enrollment_id == enrollment_id).first()
+    errs = study_outcome_errors(new, old, br.date_of_birth if br else None,
+                                br.time_of_birth if br else None, clinical_now())
+    if errs:
+        raise HTTPException(status_code=422, detail=" ".join(errs))
+
+
 @app.post("/study-outcomes/", response_model=StudyOutcomesOut)
 def create_study_outcomes(
     data: StudyOutcomesCreate,
@@ -6451,8 +6486,10 @@ def create_study_outcomes(
         .order_by(StudyOutcomes.id.desc())
         .first()
     )
+    changes = data.model_dump(exclude_unset=True) if existing else data.model_dump()
+    _refuse_bad_study_outcome_dates(db, data.enrollment_id, existing, changes)
     if existing:
-        for key, value in data.model_dump(exclude_unset=True).items():
+        for key, value in changes.items():
             if hasattr(existing, key) and key != "enrollment_id":
                 setattr(existing, key, value)
         db.commit()
