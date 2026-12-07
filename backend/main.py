@@ -8871,6 +8871,28 @@ def _mml_helper1_list_field_autofill(
     )
 
 
+def helper_day_changes(record, changes: dict) -> dict:
+    """A correction saved on a LOCKED day during Override & Unlock keeps the
+    day locked: the client's submission_status ("draft" / "complete") is
+    dropped, so the day locks again when the override window ends instead of
+    staying open to everyone (audit 2026-12-07). Re-locking still clears the
+    override at once (the submit route)."""
+    if (record.submission_status or "") != "submitted":
+        return changes
+    return {k: v for k, v in changes.items()
+            if k not in ("submission_status", "submitted_at", "submitted_by")}
+
+
+def refuse_locked_helper_day(record) -> None:
+    """403 for a submitted (locked) Helper day unless an Override & Unlock is
+    active. The PUT routes had this; the POST routes upsert into an existing
+    day and did not, so a locked day could be changed with no override
+    (audit 2026-12-07: Helper 2 weight 1.2 -> 1.4 on a locked day)."""
+    override_active = record.override_unlocked_until and record.override_unlocked_until > datetime.utcnow()
+    if record.submission_status == "submitted" and not override_active:
+        raise HTTPException(status_code=403, detail="Day is submitted and locked")
+
+
 #  -  POST create day  -
 @app.post("/resp-cv-neuro/")
 def create_resp_cv_neuro_day(
@@ -8892,9 +8914,10 @@ def create_resp_cv_neuro_day(
         .first()
     )
     if existing:
+        refuse_locked_helper_day(existing)
         assert_fresh_write(existing.updated_at, expected_updated_at)
         # Update instead of creating duplicate
-        for key, value in data.model_dump(exclude_unset=True).items():
+        for key, value in helper_day_changes(existing, data.model_dump(exclude_unset=True)).items():
             if hasattr(existing, key):
                 setattr(existing, key, value)
         db.commit()
@@ -8941,7 +8964,7 @@ def update_resp_cv_neuro_day(
 
     assert_fresh_write(record.updated_at, expected_updated_at)
 
-    for key, value in data.model_dump(exclude_unset=True).items():
+    for key, value in helper_day_changes(record, data.model_dump(exclude_unset=True)).items():
         if hasattr(record, key) and key not in ("enrollment_id", "nicu_day"):
             setattr(record, key, value)
 
@@ -9481,8 +9504,9 @@ def create_infect_gi_hema_day(
         .first()
     )
     if existing:
+        refuse_locked_helper_day(existing)
         assert_fresh_write(existing.updated_at, expected_updated_at)
-        for key, value in data.model_dump(exclude_unset=True).items():
+        for key, value in helper_day_changes(existing, data.model_dump(exclude_unset=True)).items():
             if hasattr(existing, key):
                 setattr(existing, key, value)
         db.commit()
@@ -9527,7 +9551,7 @@ def update_infect_gi_hema_day(
 
     assert_fresh_write(record.updated_at, expected_updated_at)
 
-    for key, value in data.model_dump(exclude_unset=True).items():
+    for key, value in helper_day_changes(record, data.model_dump(exclude_unset=True)).items():
         if hasattr(record, key) and key not in ("enrollment_id", "nicu_day"):
             setattr(record, key, value)
 
@@ -9813,9 +9837,10 @@ def create_metab_renal_vasc_eye_day(
         MetabRenalVascEyeDayLog.nicu_day      == data.nicu_day,
     ).first()
     if existing:
+        refuse_locked_helper_day(existing)
         assert_fresh_write(existing.updated_at, expected_updated_at)
         sent = _urine_range_rules(db, data.enrollment_id, data.nicu_day, data.model_dump(exclude_unset=True), existing)
-        for key, value in sent.items():
+        for key, value in helper_day_changes(existing, sent).items():
             if hasattr(existing, key): setattr(existing, key, value)
         sync_rop_screening_from_metab_log(
             db, existing.enrollment_id, existing.nicu_day, existing.rop_detected
@@ -9855,7 +9880,7 @@ def update_metab_renal_vasc_eye_day(
         raise HTTPException(status_code=403, detail="Day is submitted and locked")
     assert_fresh_write(record.updated_at, expected_updated_at)
     sent = _urine_range_rules(db, enrollment_id, nicu_day, data.model_dump(exclude_unset=True), record)
-    for key, value in sent.items():
+    for key, value in helper_day_changes(record, sent).items():
         if hasattr(record, key) and key not in ("enrollment_id","nicu_day"):
             setattr(record, key, value)
     sync_rop_screening_from_metab_log(
