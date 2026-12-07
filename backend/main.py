@@ -3077,6 +3077,30 @@ def get_metabolic_prefill(
     glucose_low = glucose_low + [v for v in mm_glucose_all if v < 45]
     glucose_high = glucose_high + [v for v in mm_glucose_all if v > 125]
 
+    def hypo_episodes():
+        """Helper 4's count for each day it saved; for a sheet with no saved
+        Helper 4 count, the DMS readings < 45 on it. Before, a DMS low with
+        Helper 4 not yet saved sent "Yes" with 0 episodes to Form H (PI 2026-12-07)."""
+        counted = {l.nicu_day for l in logs if getattr(l, "hypoglycemia_episodes", None) is not None}
+        total = sum_int("hypoglycemia_episodes")
+        birth = db.query(BirthResuscitation).filter(BirthResuscitation.enrollment_id == enrollment_id).first()
+        first = first_sheet_for(birth)
+        seen = set()
+        for row in _mml_rows_earliest_first(mml_logs):
+            try:
+                day = (datetime.strptime(str(row.record_date)[:10], "%Y-%m-%d").date() - first).days + 1
+            except (TypeError, ValueError):
+                day = None
+            if day is not None and day in counted:
+                continue
+            for entry in _mml_load_entries(row.entries_json).get("met_a") or []:
+                if not _mml_keep_first_entry(entry, seen):
+                    continue
+                val = to_float((entry or {}).get("glucose"))
+                if val is not None and val < 45:
+                    total += 1
+        return total
+
     alp_values = mml_numeric_values("met_b", "alp", "alp")
     calcium_lab_values = mml_numeric_values("met_b", "total_calcium", "total_calcium")
     phosphorus_values = mml_numeric_values("met_b", "phosphorus", "phosphorus")
@@ -3086,7 +3110,7 @@ def get_metabolic_prefill(
         "log_days_count": len(logs),
         "mml_days_count": len(mml_logs),
         "hypoglycemia": "Yes" if glucose_low else "No",
-        "hypoglycemia_episodes": sum_int("hypoglycemia_episodes"),
+        "hypoglycemia_episodes": hypo_episodes(),
         "hypoglycemia_lowest": min(glucose_low) if glucose_low else None,
         "hypoglycemia_rx": "Yes" if any_day("hypoglycemia_rx") else "No",
         "hypoglycemia_rx_duration": count_days("hypoglycemia_rx"),
@@ -10049,13 +10073,38 @@ def _upsert_minimal_monitoring_for_date(
         )
         .first()
     )
+    # What this sheet already holds = its own record + the next date's record:
+    # older builds stored the 00:00-07:59 readings under the next calendar date,
+    # and the web sends them back with this sheet's save. Without the next
+    # record, a correction on an older sheet was refused as a "new reading"
+    # and the page stayed "unsaved" (PI 2026-12-06, B/O Meena 29/11).
+    try:
+        next_ymd = (datetime.strptime(record_date, "%Y-%m-%d") + timedelta(days=1)).strftime("%Y-%m-%d")
+    except (TypeError, ValueError):
+        next_ymd = None
+    next_record = (
+        db.query(MinimalMonitoringDayLog)
+        .filter(
+            MinimalMonitoringDayLog.enrollment_id == enrollment_id,
+            MinimalMonitoringDayLog.record_date == next_ymd,
+        )
+        .first()
+    ) if next_ymd and "entries_json" in payload else None
+    sheet_saved = dms_sheets.combine_stored(record.entries_json if record else None,
+                                            next_record.entries_json if next_record else None)
     late = entries_after_death(stay_end(db, enrollment_id), record_date, payload.get("entries_json"),
                                record.entries_json if record else None)
     if late:
         raise HTTPException(status_code=422, detail=f"A reading at {late[0]} is after the time of death. "
                                                     "Correct its time or remove it.")
+    if "entries_json" in payload:
+        ahead = dms_sheets.future_readings(record_date, payload["entries_json"], sheet_saved, clinical_now())
+        if ahead:
+            raise HTTPException(status_code=422, detail=(
+                f"A reading at {ahead[0]} has not happened yet. Enter it when that time comes, "
+                "or correct its time."))
     if corrections_only and "entries_json" in payload:
-        added = dms_sheets.new_readings(record.entries_json if record else None, payload["entries_json"])
+        added = dms_sheets.new_readings(sheet_saved, payload["entries_json"])
         if added:
             raise HTTPException(status_code=422, detail=(
                 "An earlier sheet takes corrections only: edit or remove a saved reading. "

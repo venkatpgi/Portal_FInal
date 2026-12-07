@@ -5,7 +5,9 @@ const { computeMap, render, SRC, OUT } = require("../../../scripts/formh-section
 
 test("formHSectionFields.js is up to date with FormH.jsx", () => {
   const want = render(computeMap(fs.readFileSync(SRC, "utf8")));
-  expect(fs.readFileSync(OUT, "utf8")).toBe(want);
+  // A Windows checkout has CRLF line ends: compare the text, not the ends.
+  const lf = (t) => t.replace(/\r\n/g, "\n");
+  expect(lf(fs.readFileSync(OUT, "utf8"))).toBe(lf(want));
 });
 
 test("every Form H module has fields and discharge weight sits only in H12", () => {

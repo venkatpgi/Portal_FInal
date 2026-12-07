@@ -102,3 +102,17 @@ describe("DMS 5.2.A → Helper 2", () => {
     expect(second.entries_json.met_a).toEqual([]);
   });
 });
+
+describe("modesArraysEqual (PI 2026-12-07)", () => {
+  const { modesArraysEqual } = require("./mmlRespASync");
+  test("an empty list is not equal to a filled one", () => {
+    expect(modesArraysEqual([], ["CPAP"])).toBe(false);
+    expect(modesArraysEqual(["CPAP"], [])).toBe(false);
+  });
+  test("same modes in any order are equal; A/C is AC", () => {
+    expect(modesArraysEqual([], [])).toBe(true);
+    expect(modesArraysEqual(["CPAP", "NC"], ["NC", "CPAP"])).toBe(true);
+    expect(modesArraysEqual(["A/C"], ["AC"])).toBe(true);
+    expect(modesArraysEqual(["CPAP"], ["CPAP", "NC"])).toBe(false);
+  });
+});
