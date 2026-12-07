@@ -178,6 +178,14 @@ Summary:
 Every row carries a plain-language "where this number comes from" tooltip
 (`_row(..., source=...)`).
 
+**Download PDF** (PI 2026-12-07; `utils/consortPrint.js`): opens the flow as a
+printable page in a new tab and brings up the print box ("Save as PDF").
+Page 1 is a 16:9 slide with the diagram (arms pooled), page 2 on is every box
+and reason by site. Built only from the rows on screen, so it always matches
+the panel and follows its site filter; only sites with at least one count get
+a column. Shown to everyone who can see the panel (counts only). On the
+training site it carries a "TRAINING SITE — practice data" mark.
+
 Invariant the dashboard relies on: **Box 1 ≥ Box 3** (Box 1 − Box 3 = log
 entries that never became a Form A).
 
