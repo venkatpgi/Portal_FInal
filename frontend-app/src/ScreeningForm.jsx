@@ -205,6 +205,7 @@ export default function ScreeningForm() {
   const [errors,           setErrors]           = useState({});
   const [isSaved,          setIsSaved]          = useState(false);
   const [isEditing,        setIsEditing]        = useState(false);
+  const [isInitialLoad,    setIsInitialLoad]    = useState(true);
   const [nurses,           setNurses]           = useState([]);
   const [message,          setMessage]          = useState("");
   const [showMissingModal, setShowMissingModal] = useState(false);
@@ -532,6 +533,7 @@ export default function ScreeningForm() {
       const explicitlySaved = !!d.explicitly_saved;
       setIsSaved(explicitlySaved);
       setIsEditing(!explicitlySaved || !fullyDone); // drafts stay editable; explicit saves reopen read-only unless incomplete
+      setIsInitialLoad(false);
       setDataLoaded(true);
     } catch (err) {
       if (err?.response?.status !== 404) setMessage("⚠️ Could not load saved data.");
@@ -797,11 +799,9 @@ export default function ScreeningForm() {
       // Local (IST) wall clock like every other time here and the tablet app.
       // toISOString() is UTC: consent times were saved 5.5 h early (PI 2026-12-07).
       const dt = needsAttest ? toDateTimeLocalValue(new Date()) : "";
-      // Clear the old answer's details whenever a chosen consent changes.
-      // This used to wait for an isInitialLoad flag that only turned false
-      // after a SAVED record loaded: on a new Form A, Yes -> No kept the signature
-      // (PI 2026-12-07). Loading never goes through here, so no gate needed.
-      if (formData.consent_given && formData.consent_given !== value) {
+      // Signature handling on a consent change left as before: the PI has not
+      // decided that a refusal loses its signature (PI 2026-12-07).
+      if (!isInitialLoad && formData.consent_given !== value) {
         set({
           consent_given:value,
           consent_taken_by:"",
@@ -1120,8 +1120,7 @@ export default function ScreeningForm() {
         ? fd.reason_not_approached_list.join(", ") : null,
       reason_not_approached_other: fd.reason_not_approached_other || null,
       video_pis_shown:           fd.video_pis_shown  || null,
-      // Signature only with "Yes" (spec A5); the server also drops it otherwise.
-      ...(fd.consent_given === "Yes" && fd.consent_signature_image
+      ...(fd.consent_signature_image
         ? {
             consent_signature_image: fd.consent_signature_image,
             ...(fd.consent_signature_captured_at
