@@ -1,7 +1,7 @@
 ﻿from pydantic import BaseModel, Field, field_validator, field_serializer, model_validator
 
 from mobile_numbers import mobile_pair_errors
-from typing import Optional, List, Dict
+from typing import ClassVar, Optional, List, Dict
 from datetime import datetime, date, time, timezone
 
 
@@ -376,7 +376,8 @@ class ScreeningCreate(BaseModel):
     gestation_known: Optional[str] = None
     number_of_fetuses: Optional[int] = Field(None, ge=1, le=4)   # twins / triplets (babies.py)
     gestation_weeks: int
-    gestation_days: int
+    # 0-6 like the web field; 7 days was saved as "30w 7d" (audit 2026-12-07)
+    gestation_days: int = Field(..., ge=0, le=6)
     gestation_method: Optional[str] = None
     expected_delivery_date: Optional[date] = None
     lmp_date: Optional[date] = None 
@@ -538,6 +539,16 @@ ScreeningOut = ScreeningClinicalOut
 # ==========================================================
 
 class BirthResuscitationCreate(BaseModel):
+    # Range / format checks below apply to what is SAVED. BirthResuscitationOut
+    # turns them off: a stored value that breaks a rule (an SpO2 of 0 saved
+    # before the check existed) made GET /birth-resuscitation/{id} fail with a
+    # 500 and Form B would not open at all (audit 2026-12-07).
+    check_input_rules: ClassVar[bool] = True
+    # Answers the web form emptied (it had a value saved). The server skips
+    # empty values so the tablet app's half-record saves keep the other half;
+    # without this list a saved answer could never be removed (audit
+    # 2026-12-07). Not a column: main.py pops it before storing.
+    cleared_fields: Optional[List[str]] = None
     is_complete: Optional[bool] = None  # web green-tick flag (see models)
     screening_id: Optional[str] = None
     enrollment_id: Optional[str] = None
@@ -709,6 +720,8 @@ class BirthResuscitationCreate(BaseModel):
     @field_validator("baby_uid")
     @classmethod
     def validate_baby_uid(cls, v):
+        if not cls.check_input_rules:   # reading a saved record (Out)
+            return v
         if not v:
             return None
         if not v.isdigit():
@@ -723,6 +736,8 @@ class BirthResuscitationCreate(BaseModel):
     def validate_contact(cls, v):
         if not v:
             return None
+        if not cls.check_input_rules:
+            return str(v)
         if not str(v).isdigit():
             raise ValueError("Contact must contain digits only")
         if len(str(v)) != 10:
@@ -749,6 +764,8 @@ class BirthResuscitationCreate(BaseModel):
         if v is None or v == "":
             return None
         letter = str(v).strip().upper()
+        if not cls.check_input_rules:
+            return letter
         if letter not in {"A", "B", "C", "D"}:
             raise ValueError("Blender Unit ID must be A, B, C, or D")
         return letter
@@ -777,7 +794,7 @@ class BirthResuscitationCreate(BaseModel):
     def validate_pgimer_baby_annual_no(self):
         """PGIMER (site 01): baby annual number is exactly 4 digits when provided."""
         ann = self.baby_annual_no
-        if not ann:
+        if not ann or not type(self).check_input_rules:
             return self
         site_code = None
         for candidate in (self.screening_id, self.enrollment_id):
@@ -793,6 +810,8 @@ class BirthResuscitationCreate(BaseModel):
     @field_validator("gestation_weeks", "gestation_rand_weeks")
     @classmethod
     def validate_gestation_weeks(cls, v):
+        if not cls.check_input_rules:   # reading a saved record (Out)
+            return v
         if v is not None and not 18 <= v <= 42:
             raise ValueError("Gestation weeks must be between 18 and 42")
         return v
@@ -800,6 +819,8 @@ class BirthResuscitationCreate(BaseModel):
     @field_validator("gestation_days", "gestation_rand_days")
     @classmethod
     def validate_gestation_days(cls, v):
+        if not cls.check_input_rules:   # reading a saved record (Out)
+            return v
         if v is not None and not 0 <= v <= 6:
             raise ValueError("Gestation days must be between 0 and 6")
         return v
@@ -807,6 +828,8 @@ class BirthResuscitationCreate(BaseModel):
     @field_validator("birth_weight")
     @classmethod
     def validate_birth_weight(cls, v):
+        if not cls.check_input_rules:   # reading a saved record (Out)
+            return v
         if v is not None and not 300 <= v <= 6000:
             raise ValueError("Birth weight must be between 300 and 6000 g")
         return v
@@ -814,6 +837,8 @@ class BirthResuscitationCreate(BaseModel):
     @field_validator("intrauterine_centile")
     @classmethod
     def validate_centile(cls, v):
+        if not cls.check_input_rules:   # reading a saved record (Out)
+            return v
         if v in (None, ""):
             return v
         if v == "<3rd centile":
@@ -825,6 +850,8 @@ class BirthResuscitationCreate(BaseModel):
     @field_validator("spo2_5min")
     @classmethod
     def validate_spo2_5min(cls, v):
+        if not cls.check_input_rules:   # reading a saved record (Out)
+            return v
         if v is not None and not 1 <= v <= 100:
             raise ValueError("SpO2 at 5 min must be between 1 and 100 percent")
         return v
@@ -832,6 +859,8 @@ class BirthResuscitationCreate(BaseModel):
     @field_validator("spo2_exit_trial_gas")
     @classmethod
     def validate_spo2_exit(cls, v):
+        if not cls.check_input_rules:   # reading a saved record (Out)
+            return v
         if v is not None and not 1 <= v <= 100:
             raise ValueError("SpO2 at exit from trial gas must be between 1 and 100 percent")
         return v
@@ -839,6 +868,8 @@ class BirthResuscitationCreate(BaseModel):
     @field_validator("tpiece_flow")
     @classmethod
     def validate_tpiece_flow(cls, v):
+        if not cls.check_input_rules:   # reading a saved record (Out)
+            return v
         if v is not None and not 0 <= v <= 99:
             raise ValueError("T-piece flow rate must be between 0 and 99 L/min")
         return v
@@ -846,6 +877,8 @@ class BirthResuscitationCreate(BaseModel):
     @field_validator("cord_clamp_time")
     @classmethod
     def validate_cord_clamp_time(cls, v):
+        if not cls.check_input_rules:   # reading a saved record (Out)
+            return v
         if v is not None and not 0 <= v <= 300:
             raise ValueError("Cord clamping time must be between 0 and 300 seconds")
         return v
@@ -853,6 +886,8 @@ class BirthResuscitationCreate(BaseModel):
     @field_validator("respiration_hours")
     @classmethod
     def validate_respiration_hours(cls, v):
+        if not cls.check_input_rules:   # reading a saved record (Out)
+            return v
         if v is not None and not 0 <= v <= 23:
             raise ValueError("Respiration hours must be between 0 and 23")
         return v
@@ -860,6 +895,8 @@ class BirthResuscitationCreate(BaseModel):
     @field_validator("cord_ph")
     @classmethod
     def validate_cord_ph(cls, v):
+        if not cls.check_input_rules:   # reading a saved record (Out)
+            return v
         if v is not None and not 6.8 <= v <= 7.8:
             raise ValueError("Cord pH must be between 6.8 and 7.8")
         return v
@@ -867,6 +904,8 @@ class BirthResuscitationCreate(BaseModel):
     @field_validator("cord_sbe")
     @classmethod
     def validate_cord_sbe(cls, v):
+        if not cls.check_input_rules:   # reading a saved record (Out)
+            return v
         if v is not None and not -30 <= v <= 30:
             raise ValueError("Cord SBE must be between -30 and 30")
         return v
@@ -874,12 +913,15 @@ class BirthResuscitationCreate(BaseModel):
     @field_validator("cord_pco2")
     @classmethod
     def validate_cord_pco2(cls, v):
+        if not cls.check_input_rules:   # reading a saved record (Out)
+            return v
         if v is not None and not 0 <= v <= 200:
             raise ValueError("Cord pCO2 must be between 0 and 200 mmHg")
         return v
 
 
 class BirthResuscitationOut(BirthResuscitationCreate):
+    check_input_rules: ClassVar[bool] = False   # show saved data as it is
     id: int
     # Read-only: end of stay, discharge or death (stay_end.py), the helper pages' cut-off.
     discharge_date: Optional[date] = None

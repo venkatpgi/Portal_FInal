@@ -7,7 +7,7 @@ import {
   Tooltip, Legend, ReferenceLine, ResponsiveContainer,
 } from "recharts";
 import "./EnrollmentForecast.css";
-import { formatDateToDDMMYYYY } from "./utils/datetime";
+import { formatDateToDDMMYYYY, toDateOnlyValue } from "./utils/datetime";
 
 const DEFAULT_TARGET = 700;
 const DEFAULT_START  = "2026-08-15";
@@ -20,7 +20,7 @@ function daysBetween(a, b) {
 function addMonths(dateStr, n) {
   const d = new Date(dateStr + "T00:00:00");
   d.setMonth(d.getMonth() + n);
-  return d.toISOString().slice(0, 10);
+  return toDateOnlyValue(d);   // local date: toISOString() is UTC, a day early in IST
 }
 
 function fmtMonthYear(dateStr) {
@@ -51,7 +51,7 @@ export default function EnrollmentForecast() {
   const chartData = useMemo(() => {
     if (!rawData) return [];
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = toDateOnlyValue(new Date());
     const totalDays = daysBetween(startDate, endDate);
 
     // Cumulative map from DB
@@ -100,7 +100,7 @@ export default function EnrollmentForecast() {
   const stats = useMemo(() => {
     if (!rawData || !rawData.by_date.length) return null;
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = toDateOnlyValue(new Date());
     const current = rawData.total_randomised;
     const firstDate = rawData.by_date[0].date;
 
@@ -111,8 +111,7 @@ export default function EnrollmentForecast() {
     // Projected completion at current rate
     const daysToTarget = dailyRate > 0 ? (targetN - current) / dailyRate : Infinity;
     const projectedDate = isFinite(daysToTarget)
-      ? new Date(new Date(today + "T00:00:00").getTime() + daysToTarget * 86400000)
-          .toISOString().slice(0, 10)
+      ? toDateOnlyValue(new Date(new Date(today + "T00:00:00").getTime() + daysToTarget * 86400000))
       : null;
 
     // Ideal count today

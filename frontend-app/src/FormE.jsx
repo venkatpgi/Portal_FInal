@@ -640,7 +640,7 @@ export default function FormE() {
     if (dt.includes("T")) return dt;
     const date = new Date(dt);
     if (isNaN(date)) return "";
-    return date.toISOString().slice(0, 16);
+    return toDateTimeLocalValue(date);   // local time, not UTC
   };
 
   useEffect(() => {

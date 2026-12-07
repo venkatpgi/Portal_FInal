@@ -6,6 +6,7 @@ from slowapi.errors import RateLimitExceeded
 from rate_limit import get_real_client_ip
 from sqlalchemy.orm import Session
 from datetime import datetime, date, time, timedelta, timezone
+from birth_time_rules import birth_time_error
 import random, string
 import json
 import re
@@ -586,6 +587,18 @@ def mirror_consent_signature_fields(entry: Screening) -> None:
 
     if entry.consent_signature_image and not entry.consent_signature_captured_at and entry.consent_datetime:
         entry.consent_signature_captured_at = entry.consent_datetime
+
+
+def drop_signature_unless_consented(entry: Screening) -> None:
+    """The ICF signature belongs to a "Yes" only (spec Form A: signature pad
+    only for Yes). When consent is No / Not approached -- including a PI
+    correcting a mistaken "Yes" -- a signature left from before is removed,
+    so the record never shows a refusal as signed (PI 2026-12-07). The old
+    image stays in the audit log. Called on save only, never on read."""
+    if (entry.consent_given or "") != "Yes":
+        entry.consent_signature_image = None
+        entry.consent_obtained_by_signature = None
+        entry.consent_signature_captured_at = None
 
 
 def heal_screening_status(entry, db: Session | None = None) -> bool:
@@ -1462,6 +1475,7 @@ def create_screening(
             )
             stamp_created(db_screening, current_user)
             mirror_consent_signature_fields(db_screening)
+            drop_signature_unless_consented(db_screening)
 
             upsert_participant_pii(
                 db,
@@ -1629,6 +1643,7 @@ def update_screening(
             setattr(entry, key, value)
 
         mirror_consent_signature_fields(entry)
+        drop_signature_unless_consented(entry)
 
         # FIX: screening_status was only ever computed once, at creation
         # (compute_screening_status() call in create_screening). Every
@@ -1939,6 +1954,42 @@ def check_baby_uid_duplicate(
     }
 
 
+# Never cleared through cleared_fields: ids, twin numbering, completion flags,
+# the randomised-in-error answer (its own rules), and identity (PII) fields.
+FORM_B_NEVER_CLEAR = {
+    "screening_id", "enrollment_id", "baby_number", "number_of_babies",
+    "explicitly_saved", "is_complete", "blender_activated", "blender_letter",
+    "cleared_fields",
+}
+
+
+def check_birth_time_change(db: Session, screening_id, new_dob, new_tob, old=None) -> None:
+    """422 when a CHANGED date / time of birth is in the future or before the
+    Form A screening (birth_time_rules.py). old: the stored Form B row."""
+    old_dob = getattr(old, "date_of_birth", None)
+    old_tob = getattr(old, "time_of_birth", None)
+    dob = new_dob if new_dob is not None else old_dob
+    tob = new_tob if new_tob is not None else old_tob
+    if (dob, tob) == (old_dob, old_tob):
+        return
+    scr = (db.query(Screening).filter(Screening.screening_id == screening_id).first()
+           if screening_id else None)
+    err = birth_time_error(dob, tob, getattr(scr, "screening_datetime", None), datetime.now())
+    if err:
+        raise HTTPException(status_code=422, detail=err)
+
+
+def clear_form_b_fields(entry, names) -> None:
+    """Empty the Form B answers the web form says it cleared (schemas.py
+    cleared_fields). Saves skip None so a tablet half-save cannot wipe the
+    other half; this list is how a nurse removes a wrong answer, e.g. SpO2
+    at 5 min, or the transfusion method after Placental transfusion -> No."""
+    for name in names or []:
+        if (name in BirthResuscitationCreate.model_fields and name not in FORM_B_NEVER_CLEAR
+                and name not in BIRTH_PII_FIELDS and hasattr(entry, name)):
+            setattr(entry, name, None)
+
+
 @app.post("/birth-resuscitation/", response_model=BirthResuscitationOut)
 def create_birth_resuscitation(
     data: BirthResuscitationCreate,
@@ -1971,6 +2022,8 @@ def create_birth_resuscitation(
     prior = (db.query(BirthResuscitation).filter(BirthResuscitation.enrollment_id == enrollment_id).first()
              or next((b for b in babies_of(db, data.screening_id) if baby_no(b) == this_baby), None))
     data = _apply_in_error_rules(data, prior, enrollment_id, current_user)
+    check_birth_time_change(db, data.screening_id or getattr(prior, "screening_id", None),
+                            data.date_of_birth, data.time_of_birth, prior)
     # FIX: this had no try/except at all. enrollment_id is typed in by hand
     # on Form B (there's no backend generator for it, unlike screening_id),
     # and birth_resuscitation.enrollment_id IS unique at the DB level ? so a
@@ -1978,9 +2031,10 @@ def create_birth_resuscitation(
     # an unhandled 500 / raw psycopg2 traceback, the exact same failure mode
     # the screening_id bug had. Now it's caught and returned as a clear 409.
     try:
+        cleared = data.cleared_fields
         payload = split_and_store_pii(
             db,
-            data.model_dump(exclude_unset=True),
+            data.model_dump(exclude_unset=True, exclude={"cleared_fields"}),
             BIRTH_PII_FIELDS,
             enrollment_id=enrollment_id,
             # twin 2+ keeps its own identity row (babies.py)
@@ -2049,6 +2103,7 @@ def create_birth_resuscitation(
                 if value is None:
                     continue
                 setattr(existing, key, value)
+            clear_form_b_fields(existing, cleared)
 
             db.commit()
             db.refresh(existing)
@@ -2225,8 +2280,10 @@ def update_birth_resuscitation(
             )
 
     updated_data = _apply_in_error_rules(updated_data, entry, enrollment_id, current_user)
+    check_birth_time_change(db, entry.screening_id or updated_data.screening_id,
+                            updated_data.date_of_birth, updated_data.time_of_birth, entry)
     try:
-        update_data = updated_data.model_dump(exclude_unset=True)
+        update_data = updated_data.model_dump(exclude_unset=True, exclude={"cleared_fields"})
         update_data.pop("enrollment_id", None)
         _guard_completion_flags_on_partial_update(update_data)
         update_data = split_and_store_pii(
@@ -2250,6 +2307,7 @@ def update_birth_resuscitation(
             if value is None:
                 continue
             setattr(entry, key, value)
+        clear_form_b_fields(entry, updated_data.cleared_fields)
 
         db.commit()
         db.refresh(entry)
