@@ -35,6 +35,7 @@ import {
 } from "lucide-react";
 import ModernTimeInput from "./components/ModernTimeInput";
 import FieldLogicBadge, { FieldLogicLegend } from "./components/FieldLogicBadge";
+import { withClearedFields } from "./utils/formBClearedFields";
 
 /* ── Safe localStorage helpers ──
    localStorage.setItem coerces its value with String(), so
@@ -392,6 +393,11 @@ export default function BirthResuscitationForm() {
   /** Snapshot when entering Edit on a saved form — restored on Done Editing. */
   const editBaselineRef = useRef(null);
   const buildPayloadRef = useRef(null);
+  // The record as the server last returned it (load or save). A field it
+  // holds that the form now sends empty goes in cleared_fields, so the server
+  // removes it: it otherwise skips empty values (audit 2026-12-07: a cleared
+  // SpO2 or a stale transfusion method came back after reload).
+  const serverRecordRef = useRef(null);
   const isFormBLoadedRef = useRef(false);
   const autoSaveRef = useRef(null);
   const offlineQueueRef = useRef(false);
@@ -952,7 +958,7 @@ export default function BirthResuscitationForm() {
       values, so partially-filled forms persist without corrupting clinical
       data or tripping the backend range validators. */
   const buildPayloadFrom = useCallback((fd, explicitlySaved = false) => {
-    return {
+    return withClearedFields({
       screening_id:        fd.screening_id || null,
       enrollment_id:       fd.enrollment_id || null,
       baby_number:         babyNumberRef.current,
@@ -1074,7 +1080,7 @@ export default function BirthResuscitationForm() {
       ...(explicitlySaved
         ? { explicitly_saved: true, is_complete: formCompleteRef.current }
         : {}),
-    };
+    }, serverRecordRef.current);
   }, []);
 
   const buildPayload = useCallback(
@@ -1349,6 +1355,7 @@ export default function BirthResuscitationForm() {
         throw new Error("Server returned an empty response. Please try saving again.");
       }
 
+      serverRecordRef.current = res.data;
       const eid = res.data.enrollment_id;
       const savedSid = res.data.screening_id;
       setStoredId("current_enrollment_id", eid);
@@ -1425,6 +1432,7 @@ export default function BirthResuscitationForm() {
         throw new Error("Server returned an empty response. Please try saving again.");
       }
 
+      serverRecordRef.current = res.data;
       const eid = res.data.enrollment_id;
       const savedSid = res.data.screening_id;
       setStoredId("current_enrollment_id", eid);
@@ -1530,6 +1538,7 @@ export default function BirthResuscitationForm() {
         throw new Error("Server returned an empty response.");
       }
 
+      serverRecordRef.current = res.data;
       const newEid = res.data.enrollment_id || eid;
       const savedSid = res.data.screening_id;
       setStoredId("current_enrollment_id", newEid);
@@ -1619,6 +1628,7 @@ export default function BirthResuscitationForm() {
     if(!confirmedEnrollmentId) return;
     const eid = confirmedEnrollmentId;
     hasBirthRecordRef.current = false;
+    serverRecordRef.current = null;
     api.get(`/birth-resuscitation/${eid}`)
       .then(r=>{
         const d=r.data;
@@ -1742,6 +1752,7 @@ export default function BirthResuscitationForm() {
           clearEnrollmentResusFailureLock();
         }
         hasBirthRecordRef.current = true;
+        serverRecordRef.current = d;
         isInitialRender.current = true;
         const explicitlySaved = !!d.explicitly_saved;
         setIsFormBLoaded(true);
@@ -1763,6 +1774,7 @@ export default function BirthResuscitationForm() {
     /* Reset load/autosave state when switching patients */
     setIsFormBLoaded(false);
     hasBirthRecordRef.current = false;
+    serverRecordRef.current = null;
     isInitialRender.current = true;
 
     // Sync session IDs immediately (before the async screening fetch).
