@@ -214,3 +214,46 @@ def future_readings(record_date: str, incoming_raw, stored_raw, now: datetime) -
             if datetime.combine(on, t) > limit:
                 out.append(hm)
     return sorted(set(out))
+
+
+def misplaced_readings(record_date: str, incoming_raw, stored_raw, dob: date | None,
+                       tob=None) -> list[str]:
+    """Readings in a save that cannot belong to this sheet (audit 2026-12-07):
+    no time or a time that is not HH:MM, a date other than the sheet's day or
+    the next morning (a reading dated another day slipped past the
+    corrections-only rule for older sheets), or a time before birth. A reading
+    already saved unchanged is left alone. Returns messages."""
+    try:
+        day = datetime.strptime(str(record_date), "%Y-%m-%d").date()
+    except (TypeError, ValueError):
+        return []
+    same = {json.dumps(e, sort_keys=True) for rows in _parse(stored_raw).values()
+            if isinstance(rows, list) for e in rows if isinstance(e, dict)}
+    born = datetime.combine(dob, tob) if dob and tob else None
+    out = []
+    for rows in _parse(incoming_raw).values():
+        for e in rows if isinstance(rows, list) else []:
+            if not _has_value(e) or json.dumps(e, sort_keys=True) in same:
+                continue
+            raw_t = str(e.get("time") or e.get("slot_time") or e.get("time_range") or "")
+            try:
+                t = datetime.strptime(raw_t[:5], "%H:%M").time()
+            except ValueError:
+                out.append(f"A reading has no valid time ({raw_t or 'blank'}); enter it as HH:MM.")
+                continue
+            raw_d = str(e.get("date") or "")[:10]
+            if raw_d:
+                try:
+                    on = datetime.strptime(raw_d, "%Y-%m-%d").date()
+                except ValueError:
+                    out.append(f"The reading at {raw_t[:5]} has an invalid date ({raw_d}).")
+                    continue
+                if on not in (day, day + timedelta(days=1)):
+                    out.append(f"The reading at {raw_t[:5]} is dated {on:%d/%m/%Y}, which is not on this "
+                               f"sheet ({day:%d/%m/%Y} 08:00 to the next morning 07:59).")
+                    continue
+            else:
+                on = day if t.hour >= CUTOFF_HOUR else day + timedelta(days=1)
+            if born and datetime.combine(on, t) < born:
+                out.append(f"The reading at {raw_t[:5]} is before birth ({born:%d/%m/%Y %H:%M}).")
+    return sorted(set(out))
