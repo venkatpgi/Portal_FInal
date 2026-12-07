@@ -1256,8 +1256,20 @@ def get_screening_stages(
         died = {eid for (eid,) in db.query(MetabRenalVascEyeDayLog.enrollment_id).filter(
             MetabRenalVascEyeDayLog.enrollment_id.in_(list(eids)),
             MetabRenalVascEyeDayLog.survived_the_day.is_(False))}
+        # Still in hospital: where the baby is now (baby_location.py), from
+        # Helper 4 4.6 Location, else Form E area of admission (PI 2026-12-07).
+        from baby_location import current_area, location_label
+        loc_days = {}
+        for eid, day, loc in (db.query(MetabRenalVascEyeDayLog.enrollment_id,
+                                       MetabRenalVascEyeDayLog.nicu_day,
+                                       MetabRenalVascEyeDayLog.location)
+                              .filter(MetabRenalVascEyeDayLog.enrollment_id.in_(list(eids)))):
+            loc_days.setdefault(eid, []).append((day, loc))
+        admit = dict(db.query(NICUAdmission.enrollment_id, NICUAdmission.area_of_admission)
+                     .filter(NICUAdmission.enrollment_id.in_(list(eids))))
         for eid, sid in eids.items():
-            label = fh.get(eid) or ("Died" if eid in died else "In NICU")
+            label = fh.get(eid) or ("Died" if eid in died else location_label(
+                eid, current_area(loc_days.get(eid), admit.get(eid))))
             out.setdefault(sid, {}).setdefault("outcomes", {})[eid] = label
     return out
 
