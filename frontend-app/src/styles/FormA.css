@@ -1774,3 +1774,27 @@
 }
 .baby-switch-btn.is-current { background: var(--primary, #0284c7); color: #fff; cursor: default; }
 .baby-switch-btn.is-missing:not(.is-current) { border-style: dashed; color: #b45309; border-color: #b45309; }
+
+/* Enrollment ID not next in its blender series (PI 2026-12-08): check, not an error. */
+.sequence-warn {
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* Next Enrollment ID for the blender, shown while typing (PI 2026-12-08). */
+.sequence-hint {
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e3a8a;
+  font-size: 12px;
+  line-height: 1.4;
+}
