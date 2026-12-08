@@ -71,8 +71,16 @@ export default function FormModals({ session, onKeepEditing, onGoToDashboard }) 
                 setTimeout(() => {
                   const first = missingFields[0];
                   const name = typeof first === "string" ? first : first?.fieldName;
-                  const el = name ? document.querySelector(`[name="${name}"], #${name}`) : null;
-                  if (el) { el.scrollIntoView({ behavior: "smooth", block: "center" }); el.focus?.(); }
+                  // A typed box has name=…; button groups and tick lists carry
+                  // data-field=…. Anything else: the first error on the page.
+                  const safe = name ? String(name).replace(/[^\w-]/g, "") : "";
+                  const el = (safe && document.querySelector(`[name="${safe}"], [data-field="${safe}"]`))
+                    || document.querySelector(".field-error, .input-error, .fc-toggle-error");
+                  if (el) {
+                    el.scrollIntoView({ behavior: "smooth", block: "center" });
+                    const target = el.matches("input, select, textarea, button") ? el : el.querySelector("input, select, textarea, button");
+                    target?.focus?.({ preventScroll: true });
+                  }
                 }, 100);
               }}>
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none"

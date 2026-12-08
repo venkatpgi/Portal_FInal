@@ -51,10 +51,10 @@ function YesNoToggle({ label, name, value, onChange, disabled = false, eligibleW
         <div className="yn-thumb" aria-hidden="true" />
         <button type="button"
           className={`yn-btn yn-yes${value === "Yes" ? " yn-active" : ""}`}
-          onClick={() => fire("Yes")} disabled={disabled}>YES</button>
+          onClick={() => fire("Yes")} disabled={disabled}>Yes</button>
         <button type="button"
           className={`yn-btn yn-no${value === "No" ? " yn-active" : ""}`}
-          onClick={() => fire("No")} disabled={disabled}>NO</button>
+          onClick={() => fire("No")} disabled={disabled}>No</button>
       </div>
     </div>
   );

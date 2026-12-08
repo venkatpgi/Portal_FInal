@@ -60,8 +60,8 @@
   font-size: 12px;
   font-weight: 700;
   font-family: 'Inter', system-ui, sans-serif;
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
+  letter-spacing: 0;
+  text-transform: none; /* sentence case, PI 2026-12-08 */
   border: none !important;
   border-radius: 0 !important;
   background: #fff;
@@ -235,4 +235,87 @@
     justify-self: start;
     align-items: flex-start;
   }
+}
+
+/* C4 Obstetric problems (PI 2026-12-08): options wrap onto the next line
+   instead of running past the card and being cut off. Each option is its
+   own bordered button so a wrapped row still reads clearly. */
+.screening-form .obstetric-subcard .fc-toggle-group {
+  flex-wrap: wrap !important;
+  width: auto !important;
+  max-width: 100%;
+  gap: 6px;
+  border: none !important;
+  border-radius: 0;
+  overflow: visible;
+  background: transparent;
+}
+.screening-form .obstetric-subcard .fc-toggle-btn {
+  border: 1.5px solid #e2e8f0 !important;
+  border-radius: 8px !important;
+  white-space: normal;
+  height: auto;
+  min-height: 36px;
+  padding: 6px 16px;
+  line-height: 1.25;
+}
+.screening-form .obstetric-subcard .fc-toggle-btn.fc-active.fc-yes   { border-color: #16a34a !important; }
+.screening-form .obstetric-subcard .fc-toggle-btn.fc-active.fc-no    { border-color: #dc2626 !important; }
+.screening-form .obstetric-subcard .fc-toggle-btn.fc-active.fc-other { border-color: #2563eb !important; }
+/* Undo the segmented "next to the active one" border colour: each option keeps its own grey border. */
+.screening-form .obstetric-subcard .fc-toggle-group .fc-toggle-btn.fc-toggle-btn:not(.fc-active) {
+  border-color: #e2e8f0 !important;
+}
+.screening-form .obstetric-subcard .fc-toggle-group.fc-toggle-error .fc-toggle-btn.fc-toggle-btn:not(.fc-active) {
+  border-color: #fca5a5 !important;
+}
+
+/* 24 (a) "Centile not known" tick box: a plain checkbox, not the form's
+   restyled input (PI 2026-12-08). Repeated class beats the !important input rules. */
+.screening-form input[type="checkbox"].fgr-nk-check.fgr-nk-check {
+  appearance: auto !important;
+  width: 16px !important;
+  height: 16px !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border-radius: 3px !important;
+  box-shadow: none !important;
+  accent-color: #2563eb;
+  flex: 0 0 auto;
+}
+
+/* ── Form C answer colours (PI 2026-12-08): Yes = green, No = red, any
+   other answer (Not known, Not done, Normal, Twin…) = blue, the same in every
+   section. C5 (infection) used to colour the other way round (Yes red, No
+   green), so the same "No" showed in two colours. Scoped to Form C
+   (.form-c-page); Forms D and E share these styles. C5 buttons carry
+   fc-c5-abn for Yes, fc-c5-nl for No, fc-c5-unk for the rest. */
+.screening-form.form-c-page .fc-toggle-group .fc-toggle-btn.fc-active.fc-yes,
+.screening-form.form-c-page .fc-toggle-group .fc-toggle-btn.fc-active.fc-c5-abn {
+  background: #16a34a !important; color: #fff !important; border-color: #16a34a !important;
+}
+.screening-form.form-c-page .fc-toggle-group .fc-toggle-btn.fc-active.fc-no,
+.screening-form.form-c-page .fc-toggle-group .fc-toggle-btn.fc-active.fc-c5-nl {
+  background: #dc2626 !important; color: #fff !important; border-color: #dc2626 !important;
+}
+.screening-form.form-c-page .fc-toggle-group .fc-toggle-btn.fc-active.fc-other,
+.screening-form.form-c-page .fc-toggle-group .fc-toggle-btn.fc-active.fc-c5-unk {
+  background: #2563eb !important; color: #fff !important; border-color: #2563eb !important;
+}
+.screening-form.form-c-page .fc-toggle-group.fc-toggle-group:has(.fc-c5-abn) { border-color: #16a34a !important; }
+.screening-form.form-c-page .fc-toggle-group.fc-toggle-group:has(.fc-c5-nl)  { border-color: #dc2626 !important; }
+.screening-form.form-c-page .fc-toggle-group.fc-toggle-group:has(.fc-c5-unk) { border-color: #2563eb !important; }
+.screening-form.form-c-page .fc-toggle-group .fc-toggle-btn.fc-active.fc-c5-abn + .fc-toggle-btn.fc-divider { border-left-color: #16a34a !important; }
+.screening-form.form-c-page .fc-toggle-group .fc-toggle-btn.fc-active.fc-c5-nl + .fc-toggle-btn.fc-divider  { border-left-color: #dc2626 !important; }
+.screening-form.form-c-page .fc-toggle-group .fc-toggle-btn.fc-active.fc-c5-unk + .fc-toggle-btn.fc-divider { border-left-color: #2563eb !important; }
+/* C5 rows: edge matches the answer (Yes green, No red, other blue) */
+.screening-form.form-c-page .c5-inf-row--yes     { border-left-color: #16a34a; background: #f7fdf9; }
+.screening-form.form-c-page .c5-inf-row--no      { border-left-color: #dc2626; background: #fff7f7; }
+.screening-form.form-c-page .c5-inf-row--neutral { border-left-color: #2563eb; background: #f8fafc; }
+/* C4/C6 cards: each option has its own border, no group border */
+.screening-form.form-c-page .obstetric-subcard .fc-toggle-group.fc-toggle-group { border: none !important; }
+/* C4/C6 cards: the option after the selected one keeps its own grey border */
+.screening-form.form-c-page .obstetric-subcard .fc-toggle-group .fc-toggle-btn.fc-toggle-btn:not(.fc-active) {
+  border-color: #e2e8f0 !important;
 }

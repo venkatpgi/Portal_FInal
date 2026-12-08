@@ -116,7 +116,7 @@ function LetterToggle({
 
 function YesNoToggle({
   label, name, value, onChange, disabled = false,
-  yesLabel = "YES", noLabel = "NO", yesDisabled = false, yesTitle,
+  yesLabel = "Yes", noLabel = "No", yesDisabled = false, yesTitle,
 }) {
   const fire = (val) => {
     if (disabled || (val === "Yes" && yesDisabled)) return;
@@ -124,7 +124,7 @@ function YesNoToggle({
   };
   // 0 = neither selected yet (no slide position), 1 = Yes, 2 = No
   const pos = value === "Yes" ? 1 : value === "No" ? 2 : 0;
-  const wide = yesLabel !== "YES" || noLabel !== "NO";
+  const wide = yesLabel !== "Yes" || noLabel !== "No";
   return (
     <div className={`yes-no-toggle${disabled ? " yn-disabled" : ""}`}>
       <span className="yes-no-label">{label}</span>

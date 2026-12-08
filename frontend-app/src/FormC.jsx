@@ -146,7 +146,7 @@ const FIELD_LABELS = {
   hdp: "Hypertensive Disorders of Pregnancy (HDP)",
   hdp_type: "HDP type",
   gdm: "Gestational Diabetes Mellitus (GDM)",
-  gdm_rx: "GDM treatment (Rx)",
+  gdm_rx: "GDM treatment",
   liquor: "Liquor abnormalities",
   fgr: "Fetal Growth Restriction (FGR)",
   fgr_centile: "FGR centile",
@@ -184,10 +184,14 @@ const FIELD_LABELS = {
   uterotonic_timing: "Uterotonic timing",
 };
 
-const missingFieldModalLabel = (fieldName, msg) => ({
-  label: (msg && msg !== "Required") ? msg : `${FIELD_LABELS[fieldName] || fieldName} is required`,
-  fieldName,
-});
+// Every line names its field (PI 2026-12-08): "Select at least one" alone
+// did not say which question it was about.
+const missingFieldModalLabel = (fieldName, msg) => {
+  const name = FIELD_LABELS[fieldName] || fieldName;
+  if (!msg || msg === "Required") return { label: `${name} is required`, fieldName };
+  const label = msg.toLowerCase().includes(String(name).toLowerCase()) ? msg : `${name}: ${msg}`;
+  return { label, fieldName };
+};
 
 /**
  * Per-drug course computation from dose count.
@@ -269,6 +273,25 @@ function buildLegacySteroidSummary(steroidDrug, betaDoses, dexaDoses) {
 }
 
 /* ── Toggle component — matches YesNoToggle (Form A/B) exactly ── */
+/* 24 (a): FGR is known but its centile is not (PI 2026-12-08). Stored as
+   this text in fgr_centile, which is a text column. */
+const FGR_CENTILE_NOT_KNOWN = "Not known";
+
+/* Form B "Indication for delivery" lists pPROM (stored as a comma-separated
+   string, or an array on older drafts). */
+/* 33. Baseline fetal tachycardia (C5) and 47. Fetal tachycardia (C6) are the
+   same observation: one Yes and the other No is a conflict to check
+   (PI 2026-12-08). "Not known" is not a conflict. */
+const fetalTachyConflict = (c5, c6) =>
+  (c5 === "Yes" && c6 === "No") || (c5 === "No" && c6 === "Yes");
+const FETAL_TACHY_MSG =
+  "33. Baseline fetal tachycardia and 47. Fetal tachycardia disagree (one Yes, one No).";
+
+const indicationHasPprom = (raw) => {
+  const list = Array.isArray(raw) ? raw : String(raw || "").split(",");
+  return list.some(v => /pprom/i.test(String(v)));
+};
+
 function Toggle({ name, value, options, onChange, disabled, error, variant }) {
   const isActive = (opt) => {
     const v = typeof opt === "object" ? opt.value : opt;
@@ -281,11 +304,13 @@ function Toggle({ name, value, options, onChange, disabled, error, variant }) {
   return (
     <>
       <div style={{ display: "block", lineHeight: 0 }}>
-        <div className={`fc-toggle-group${variant === "infection" ? " fc-c5-toggle" : ""}${disabled ? " fc-disabled" : ""}${error ? " fc-toggle-error" : ""}`}>
+        <div data-field={name} className={`fc-toggle-group${variant === "infection" ? " fc-c5-toggle" : ""}${disabled ? " fc-disabled" : ""}${error ? " fc-toggle-error" : ""}`}>
           {options.map((opt, idx) => {
             const v = typeof opt === "object" ? opt.value : opt;
             const l = typeof opt === "object" ? opt.label : opt;
             const active = isActive(opt);
+            // One option can be switched off on its own: { value, label, disabled, title }
+            const optOff = typeof opt === "object" && !!opt.disabled;
             const sv = String(v).toLowerCase();
             let activeCls = "";
             if (active) {
@@ -305,9 +330,11 @@ function Toggle({ name, value, options, onChange, disabled, error, variant }) {
               <button
                 key={String(v)}
                 type="button"
-                disabled={disabled}
+                disabled={disabled || optOff}
+                title={optOff ? opt.title : undefined}
+                style={optOff ? { opacity: 0.35, cursor: "not-allowed" } : undefined}
                 className={`fc-toggle-btn${active ? " fc-active" + activeCls : ""}${idx > 0 ? " fc-divider" : ""}`}
-                onClick={() => !disabled && onChange(name, v)}
+                onClick={() => !disabled && !optOff && onChange(name, v)}
               >
                 {l}
               </button>
@@ -424,6 +451,15 @@ export default function FormC() {
   // "Previous" button can navigate to the correct Form B record instead of
   // relying on browser history.
   const [screeningIdForBack, setScreeningIdForBack] = useState("");
+  // Gestation Log entry says single pregnancy (and Form A / Form B agree):
+  // 14. Multiple pregnancy = Yes is not offered (PI 2026-12-08).
+  const [singletonFromLog, setSingletonFromLog] = useState(false);
+  // Form B's indication for delivery includes pPROM: 30. pPROM = No is a
+  // conflict to check (PI 2026-12-08). The ref keeps Save from asking twice.
+  const [formBPprom, setFormBPprom] = useState(false);
+  const ppromCheckedRef = useRef(false);
+  // 33 vs 47 confirmed for this pair of answers ("Yes|No"), so Save asks once.
+  const fetalTachyCheckedRef = useRef("");
   const [errors,         setErrors]         = useState({});
   const [touched,        setTouched]        = useState({});
   // session state managed by useFormSession hook
@@ -716,6 +752,14 @@ export default function FormC() {
           formAData = resA.data;
           if (formAData?.screening_id) {
             setScreeningIdForBack(formAData.screening_id);
+            api.get(`/screenings/${formAData.screening_id}/babies`).then(r => {
+              const d = r?.data || {};
+              setSingletonFromLog(
+                Number(d.gestation_log_babies) === 1
+                && (Number(d.pregnancy_babies) || 1) <= 1
+                && (Number(d.number_of_babies) || 1) <= 1
+              );
+            }).catch(() => setSingletonFromLog(false));
             try {
               const piiRes = await api.get(`/pii/screening/${formAData.screening_id}`);
               formAData = { ...formAData, ...piiRes.data };
@@ -750,6 +794,7 @@ export default function FormC() {
         try {
           const resB = await api.get(`/birth-resuscitation/${enrollmentId}`);
           formBData = resB?.data || null;
+          setFormBPprom(indicationHasPprom(formBData?.indication_for_delivery));
         } catch (_) {}
 
         if (formCData) disordersLoadedFromDb.current = true;
@@ -1006,7 +1051,11 @@ export default function FormC() {
       case "liquor": return value ? "" : "Required";
       case "fgr": return value ? "" : "Required";
       case "fgr_centile":
-        if (d.fgr !== "Yes" || value === "" || value == null) return "";
+        // FGR can be known without its centile (PI 2026-12-08): a centile
+        // 1–100, or "Not known" ticked, once FGR = Yes.
+        if (d.fgr !== "Yes") return "";
+        if (value === "" || value == null) return "Enter centile or tick Not known";
+        if (value === FGR_CENTILE_NOT_KNOWN) return "";
         if (Number(value) < 1 || Number(value) > 100) return "1–100";
         return "";
       case "doppler": return value ? "" : "Required";
@@ -1279,7 +1328,9 @@ export default function FormC() {
     if (data.gdm==="Yes"&&data.gdm_rx.length===0) e.gdm_rx = "Select at least one";
     if (!data.liquor) e.liquor = "Required";
     if (!data.fgr) e.fgr = "Required";
-    if (data.fgr==="Yes" && data.fgr_centile && (Number(data.fgr_centile)<1||Number(data.fgr_centile)>100))
+    if (data.fgr==="Yes" && !data.fgr_centile)
+      e.fgr_centile = "Enter centile or tick Not known";
+    else if (data.fgr==="Yes" && data.fgr_centile !== FGR_CENTILE_NOT_KNOWN && (Number(data.fgr_centile)<1||Number(data.fgr_centile)>100))
       e.fgr_centile = "Enter centile 1–100";
     if (!data.doppler) e.doppler = "Required";
     if (data.doppler==="Other") e.doppler = "Select Normal, AEDF, REDF, Not done, or Not known";
@@ -1465,6 +1516,28 @@ export default function FormC() {
       session.showMissing(list);
       return false;
     }
+    if (formBPprom && formData.pprom === "No" && !ppromCheckedRef.current) {
+      if (!window.confirm(
+        "Form B (Indication for delivery) lists pPROM, but 30. Preterm premature rupture of membranes (pPROM) is No.\n\n"
+        + "OK = save with pPROM = No, Cancel = go back and check."
+      )) {
+        document.querySelector('[data-field="pprom"]')?.closest(".c5-inf-row")?.scrollIntoView({ block: "center" });
+        return false;
+      }
+      ppromCheckedRef.current = true;
+    }
+    const tachyPair = `${formData.fetal_tachycardia}|${formData.fetal_tachycardia_intrapartum}`;
+    if (fetalTachyConflict(formData.fetal_tachycardia, formData.fetal_tachycardia_intrapartum)
+        && fetalTachyCheckedRef.current !== tachyPair) {
+      if (!window.confirm(
+        `${FETAL_TACHY_MSG}\n\n33 is ${formData.fetal_tachycardia}, 47 is ${formData.fetal_tachycardia_intrapartum}.\n\n`
+        + "OK = save as they are, Cancel = go back and check."
+      )) {
+        document.querySelector('[data-field="fetal_tachycardia"]')?.closest(".c5-inf-row")?.scrollIntoView({ block: "center" });
+        return false;
+      }
+      fetalTachyCheckedRef.current = tachyPair;
+    }
     try {
       if (isFormCLoaded) {
         await api.put(`/maternal-details/${formData.enrollment_id}`, buildPayload(true));
@@ -1485,7 +1558,7 @@ export default function FormC() {
       setMessage("❌ Save failed — " + (err?.response?.data?.detail || err.message));
       return false;
     }
-  }, [formData, isFormCLoaded, buildPayload, markFormCompleted, session]); // eslint-disable-line
+  }, [formData, isFormCLoaded, buildPayload, markFormCompleted, session, formBPprom]); // eslint-disable-line
 
   const handleNext = async () => {
     const ok = await saveForm();
@@ -1566,7 +1639,7 @@ export default function FormC() {
         </div>
       )}
 
-      <form className={`screening-form${isSaved&&!isEditing?" readonly":""}`}
+      <form className={`screening-form form-c-page${isSaved&&!isEditing?" readonly":""}`}
         onSubmit={e => { e.preventDefault(); saveForm(); }}>
         <fieldset>
           <div className="form-inner">
@@ -1811,11 +1884,22 @@ export default function FormC() {
                     <label>14. Multiple Pregnancy<span className="required">*</span></label>
                     <Toggle name="multiple_yn"
                       value={formData.multiple==="No" ? "No" : "Yes"}
-                      options={["Yes","No"]}
+                      options={[
+                        { value: "Yes", label: "Yes",
+                          disabled: singletonFromLog && formData.multiple === "No",
+                          title: "Gestation Log entry is a single pregnancy" },
+                        "No",
+                      ]}
                       onChange={(_,val) => {
                         if (val==="No") handleToggle("multiple","No");
                         else if (formData.multiple==="No") handleToggle("multiple","Twin");
                       }} disabled={!isFieldEditable}/>
+                    {singletonFromLog && formData.multiple === "No" && isFieldEditable && (
+                      <div className="field-note" style={{ marginTop: 6 }}>
+                        Yes is not available: the Gestation Log entry is a single pregnancy.
+                        If this is a twin or more, correct the number of babies on Form A first.
+                      </div>
+                    )}
                   </div>
                   {formData.multiple!=="No" && (
                     <div className="form-group">
@@ -2263,7 +2347,13 @@ export default function FormC() {
                       <div className="form-group">
                         <label>21 (<span className="crf-subnum">a</span>) If yes, Type<span className="required">*</span></label>
                         <Toggle name="hdp_type" value={formData.hdp_type}
-                          options={["Gest HTN","PE","Severe PE","Eclampsia"]}
+                          options={[
+                            // Full words on screen, short codes stored (PI 2026-12-08: no abbreviations)
+                            { value: "Gest HTN", label: "Gestational hypertension" },
+                            { value: "PE", label: "Pre-eclampsia" },
+                            { value: "Severe PE", label: "Severe pre-eclampsia" },
+                            "Eclampsia",
+                          ]}
                           onChange={handleToggle} disabled={!isFieldEditable} error={E("hdp_type")}/>
                       </div>
                     )}
@@ -2282,9 +2372,9 @@ export default function FormC() {
                   </div>
                   {formData.gdm==="Yes" && (
                     <div className="followup-box">
-                      <label className="followup-label">22 (<span className="crf-subnum">a</span>) If yes, Rx <span className="required">*</span> <span style={{fontSize:11,fontWeight:400,color:"#6b7280"}}>(multiple allowed)</span></label>
-                      <div className="rx-horizontal-group">
-                        {[{label:"MNT",value:"MNT"},{label:"Insulin",value:"Insulin"},{label:"oral anti-diabetic drugs",value:"Oral"}].map(item => (
+                      <label className="followup-label">22 (<span className="crf-subnum">a</span>) If yes, Treatment <span className="required">*</span> <span style={{fontSize:11,fontWeight:400,color:"#6b7280"}}>(multiple allowed)</span></label>
+                      <div className="rx-horizontal-group" data-field="gdm_rx">
+                        {[{label:"Medical Nutrition Therapy",value:"MNT"},{label:"Insulin",value:"Insulin"},{label:"Oral anti-diabetic drugs",value:"Oral"}].map(item => (
                           <button key={item.value} type="button"
                             className={`rx-horizontal-btn${formData.gdm_rx.includes(item.value)?" active":""}`}
                             onClick={() => isFieldEditable&&handleGdmRxChange(item.value)}>
@@ -2320,11 +2410,24 @@ export default function FormC() {
                     </div>
                     {formData.fgr==="Yes" && (
                       <div className="form-group">
-                        <label>24 (<span className="crf-subnum">a</span>) If yes, Centile</label>
-                        <input type="number" name="fgr_centile" value={formData.fgr_centile||""}
-                          onChange={handleChange} onBlur={handleBlur} min="1" max="100" placeholder="1–100"
-                          readOnly={!isFieldEditable} className={E("fgr_centile")?"input-error":""}/>
+                        <label>24 (<span className="crf-subnum">a</span>) If yes, Centile<span className="required">*</span></label>
+                        <input type={formData.fgr_centile === FGR_CENTILE_NOT_KNOWN ? "text" : "number"} name="fgr_centile"
+                          value={formData.fgr_centile === FGR_CENTILE_NOT_KNOWN ? "" : (formData.fgr_centile||"")}
+                          onChange={handleChange} onBlur={handleBlur} min="1" max="100"
+                          placeholder={formData.fgr_centile === FGR_CENTILE_NOT_KNOWN ? "Not known" : "1–100"}
+                          readOnly={!isFieldEditable || formData.fgr_centile === FGR_CENTILE_NOT_KNOWN}
+                          className={E("fgr_centile")?"input-error":(formData.fgr_centile === FGR_CENTILE_NOT_KNOWN ? "readonly-input" : "")}/>
+                        {/* One block for the tick and the error: the question box is a
+                            3-row grid (question, answer, error) in the wide layout. */}
+                        <div>
+                        <label style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, fontWeight: 500, fontSize: 13, textTransform: "none", letterSpacing: 0, cursor: isFieldEditable ? "pointer" : "default" }}>
+                          <input type="checkbox" className="fgr-nk-check fgr-nk-check" checked={formData.fgr_centile === FGR_CENTILE_NOT_KNOWN}
+                            disabled={!isFieldEditable}
+                            onChange={e => handleToggle("fgr_centile", e.target.checked ? FGR_CENTILE_NOT_KNOWN : "")}/>
+                          <span style={{ textTransform: "none", letterSpacing: 0, fontSize: 13, color: "#334155" }}>Centile not known</span>
+                        </label>
                         <FieldError msg={E("fgr_centile")}/>
+                        </div>
                       </div>
                     )}
                     <div/>
@@ -2450,6 +2553,12 @@ export default function FormC() {
                         variant="infection"/>
                     </div>
                   </div>
+                  {formBPprom && formData.pprom === "No" && (
+                    <div className="sequence-warn" style={{ margin: "6px 12px" }}>
+                      Check: Form B lists pPROM as an indication for delivery, but 30. pPROM is No.
+                      Correct one of them, or Save will ask you to confirm.
+                    </div>
+                  )}
                   {formData.pprom==="Yes" && (
                     <div className="c5-inf-row c5-inf-row--sub">
                       <span className="c5-inf-num">30 (<span className="crf-subnum">a</span>)</span>
@@ -2470,7 +2579,8 @@ export default function FormC() {
                     { num: "35", name: "maternal_tachycardia", label: "Maternal Tachycardia", options: ["Yes","No"] },
                     { num: "36", name: "maternal_abdominal_tenderness", label: "Maternal Abdominal Tenderness", options: ["Yes","No"] },
                   ].map(row => (
-                    <div key={row.name} className={`c5-inf-row c5-inf-row--${c5InfectionTone(formData[row.name])}`}>
+                    <React.Fragment key={row.name}>
+                    <div className={`c5-inf-row c5-inf-row--${c5InfectionTone(formData[row.name])}`}>
                       <span className="c5-inf-num">{row.num}</span>
                       <label className="c5-inf-label">{row.label}<span className="required">*</span></label>
                       <div className="c5-inf-pills">
@@ -2479,6 +2589,14 @@ export default function FormC() {
                           variant="infection"/>
                       </div>
                     </div>
+                    {row.name === "fetal_tachycardia"
+                      && fetalTachyConflict(formData.fetal_tachycardia, formData.fetal_tachycardia_intrapartum) && (
+                      <div className="sequence-warn" style={{ margin: "6px 12px" }}>
+                        Check: {FETAL_TACHY_MSG} 47 (C6 Intrapartum events) is {formData.fetal_tachycardia_intrapartum}.
+                        Correct one of them, or Save will ask you to confirm.
+                      </div>
+                    )}
+                    </React.Fragment>
                   ))}
                   <div className={`c5-inf-row c5-inf-row--triple c5-inf-row--${c5InfectionTone(computeTripleI(formData))}`}>
                     <span className="c5-inf-num">37</span>
@@ -2583,6 +2701,11 @@ export default function FormC() {
                       <Toggle name="fetal_tachycardia_intrapartum" value={formData.fetal_tachycardia_intrapartum}
                         options={["Yes","No","Not known"]} onChange={handleToggle}
                         disabled={!isFieldEditable} error={E("fetal_tachycardia_intrapartum")}/>
+                      {fetalTachyConflict(formData.fetal_tachycardia, formData.fetal_tachycardia_intrapartum) && (
+                        <div className="sequence-warn">
+                          Check: {FETAL_TACHY_MSG} 33 (C5 Evidence of infection) is {formData.fetal_tachycardia}.
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>

@@ -635,13 +635,13 @@ body.portal-training-site .form-navigation {
   font-size: 12px;
   font-weight: 700;
   font-family: var(--font-family, 'Inter', sans-serif);
-  letter-spacing: 0.5px;
+  letter-spacing: 0;
   border: none;
   background: #ffffff;
   color: #94a3b8;
   cursor: pointer;
   transition: all 0.15s ease;
-  text-transform: uppercase;
+  text-transform: none; /* sentence case, PI 2026-12-08 */
 }
 
 .yn-btn:first-child {

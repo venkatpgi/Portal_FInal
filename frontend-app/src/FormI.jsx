@@ -58,12 +58,12 @@ function YesNoToggle({ label, name, value, onChange, onBlur, required = false, d
           className={`yn-btn yn-yes${value === "Yes" ? " yn-active" : ""}`}
           onClick={() => fire("Yes")}
           onBlur={onBlur ? () => onBlur({ target: { name, value } }) : undefined}
-          disabled={disabled}>YES</button>
+          disabled={disabled}>Yes</button>
         <button type="button"
           className={`yn-btn yn-no${value === "No" ? " yn-active" : ""}`}
           onClick={() => fire("No")}
           onBlur={onBlur ? () => onBlur({ target: { name, value } }) : undefined}
-          disabled={disabled}>NO</button>
+          disabled={disabled}>No</button>
       </div>
     </div>
   );
@@ -132,8 +132,8 @@ function RYesNo({ name, required }) {
     <>
       <div className={`yes-no-buttons yn-pos-${pos} crf-yn`} aria-required={required}>
         <div className="yn-thumb" aria-hidden="true" />
-        <button type="button" className={`yn-btn yn-yes${value === "Yes" ? " yn-active" : ""}`} onClick={() => fire("Yes")}>YES</button>
-        <button type="button" className={`yn-btn yn-no${value === "No" ? " yn-active" : ""}`} onClick={() => fire("No")}>NO</button>
+        <button type="button" className={`yn-btn yn-yes${value === "Yes" ? " yn-active" : ""}`} onClick={() => fire("Yes")}>Yes</button>
+        <button type="button" className={`yn-btn yn-no${value === "No" ? " yn-active" : ""}`} onClick={() => fire("No")}>No</button>
       </div>
       <AutoFilledBadge name={name} />
     </>
