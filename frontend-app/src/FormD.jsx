@@ -1920,6 +1920,8 @@ export default function FormD() {
                       <div className="fd-location-pills">
                         {helperLocationOptions({
                           noDR: true,
+                          enrollmentId: formData.enrollment_id,
+                          site: formData.site_name,
                           selected: formData.transferred_out_location
                             ? [formData.transferred_out_location]
                             : [],

@@ -37,6 +37,17 @@ SITE_WARDS = {
         "Transitional nursery": "AMCC 1C, LR nursery",
         "KMC nursery": "AMCC 5C",
     },
+    "02": {   # GMCH Chandigarh, PI 2026-12-07
+        "DR": "CLR",
+        "NICU": "NICU",
+        "Nursery": "ICN",
+        "Transitional nursery": "Post natal ward",
+    },
+    "06": {   # AMC Dibrugarh, PI 2026-12-07 (CICU: not a newborn unit)
+        "HDU": "HDU",
+        "Transitional nursery": "Post natal ward",
+        "Other ICU": "CICU",
+    },
 }
 
 
@@ -71,4 +82,6 @@ def location_label(enrollment_id: str, area: str | None) -> str:
         return "In other area"
     prefix = str(enrollment_id or "")[:2]
     ward = SITE_WARDS.get(prefix, {}).get(area)
-    return f"In {area} ({ward})" if ward else f"In {area}"
+    if not ward or ward.strip().lower() == area.strip().lower():
+        return f"In {area}"
+    return f"In {area} ({ward})"
