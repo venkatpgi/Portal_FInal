@@ -26,7 +26,8 @@ import {
   randomisationDateMaxYmd,
   isBirthDateTimeInFuture,
   isBirthBeforeScreening,
-  clampBirthHmsToScreening,
+  birthClockPick,
+  screeningClockLabel,
   maxBirthClockHms,
 } from "./utils/clinicalDateBounds";
 import {
@@ -115,10 +116,10 @@ function LetterToggle({
 
 function YesNoToggle({
   label, name, value, onChange, disabled = false,
-  yesLabel = "YES", noLabel = "NO",
+  yesLabel = "YES", noLabel = "NO", yesDisabled = false, yesTitle,
 }) {
   const fire = (val) => {
-    if (disabled) return;
+    if (disabled || (val === "Yes" && yesDisabled)) return;
     onChange({ target: { name, value: val } });
   };
   // 0 = neither selected yet (no slide position), 1 = Yes, 2 = No
@@ -131,7 +132,9 @@ function YesNoToggle({
         <div className="yn-thumb" aria-hidden="true" />
         <button type="button"
           className={`yn-btn yn-yes${value === "Yes" ? " yn-active" : ""}`}
-          onClick={() => fire("Yes")} disabled={disabled}>{yesLabel}</button>
+          onClick={() => fire("Yes")} disabled={disabled || yesDisabled}
+          title={yesDisabled ? yesTitle : undefined}
+          style={yesDisabled ? { opacity: 0.35, cursor: "not-allowed" } : undefined}>{yesLabel}</button>
         <button type="button"
           className={`yn-btn yn-no${value === "No" ? " yn-active" : ""}`}
           onClick={() => fire("No")} disabled={disabled}>{noLabel}</button>
@@ -270,18 +273,6 @@ const cordClampElapsedSeconds = (timeOfBirth, cordClampedAt) => {
   return elapsed;
 };
 
-/** Inverse of the above: birth clock + elapsed seconds → clamp clock (HH:MM:SS),
-    wrapping past midnight if the birth was late enough in the day. */
-const clampTimestampFromElapsed = (timeOfBirth, elapsedSeconds) => {
-  const birth = clockTimeToSeconds(timeOfBirth);
-  if (birth === null || elapsedSeconds === null || elapsedSeconds === "" || Number.isNaN(Number(elapsedSeconds))) return null;
-  const totalSeconds = ((birth + Number(elapsedSeconds)) % 86400 + 86400) % 86400;
-  const hh = Math.floor(totalSeconds / 3600);
-  const mm = Math.floor((totalSeconds % 3600) / 60);
-  const ss = totalSeconds % 60;
-  return `${String(hh).padStart(2,"0")}:${String(mm).padStart(2,"0")}:${String(ss).padStart(2,"0")}`;
-};
-
 function DurationField({ mode, value, onChange, disabled, placeholder, hasError }) {
   const parts = parseDurationParts(value, mode);
   if (mode === "hms") {
@@ -301,6 +292,7 @@ function DurationField({ mode, value, onChange, disabled, placeholder, hasError 
   return (
     <ModernTimeInput
       format="ms"
+      variant="clock"
       minute={parts.mm}
       second={parts.ss}
       placeholder={placeholder || "MM:SS"}
@@ -365,6 +357,11 @@ export default function BirthResuscitationForm() {
   const [piName,          setPiName]            = useState("");
   const [babyUidDuplicateWarn, setBabyUidDuplicateWarn] = useState("");
   const [enrollmentDuplicateWarn, setEnrollmentDuplicateWarn] = useState("");
+  // Not next in its blender series (PI 2026-12-08): asked to check, not blocked.
+  const [enrollmentSequenceWarn, setEnrollmentSequenceWarn] = useState("");
+  const sequenceCheckedRef = useRef("");  // the ID the nurse said is right
+  // While the number is still being typed: the next one for this blender.
+  const [enrollmentNextHint, setEnrollmentNextHint] = useState(null);
   const SITE_ID_MAP = {
     PGIMER: "01", GMCH: "02", IOG: "03", AFMC: "04", "GMCH-A": "05", AMC: "06",
   };
@@ -618,6 +615,8 @@ export default function BirthResuscitationForm() {
         const elapsed = cordClampElapsedSeconds(birth, clamp);
         if (elapsed !== null) {
           updated.cord_clamp_time = String(elapsed);
+        } else if (!clamp) {
+          updated.cord_clamp_time = "";  // 35 is never typed (PI 2026-12-08)
         }
       }
       return updated;
@@ -641,42 +640,30 @@ export default function BirthResuscitationForm() {
      minutes still 00, screening 05:50), lift to the screening time so
      05:53 can be composed. Earlier calendar days are already blocked by
      the DatePicker. */
+  // PI 2026-12-08: the picked time is kept (no snapping to the screening
+  // time, no dropped clicks); a time past now comes back to now, and a time
+  // before Form A's screening time is kept with a message (Save refuses it).
   const handleTimeOfBirthChange = (h, m, s) => {
-    let hour = Number(h ?? 0);
-    let minute = Number(m ?? 0);
-    let second = Number(s ?? 0);
-    const clock = `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:${String(second).padStart(2, "0")}`;
-    if (formData.date_of_birth && isBirthDateTimeInFuture(formData.date_of_birth, clock)) {
-      setErrors(p => ({
-        ...p,
-        time_of_birth: "Cannot be in the future",
-      }));
-      return;
-    }
-    if (formData.date_of_birth && formData.screening_datetime) {
-      const next = clampBirthHmsToScreening(
-        hour,
-        minute,
-        second,
-        formData.date_of_birth,
-        formData.screening_datetime,
-      );
-      if (next.blocked) {
-        setErrors(p => ({
-          ...p,
-          time_of_birth: "Cannot be before the Screening Date & Time (Form A)",
-        }));
-        return;
-      }
-      hour = next.hour;
-      minute = next.minute;
-      second = next.second;
-    }
-    setErrors(p => (p.time_of_birth ? { ...p, time_of_birth: "" } : p));
-    handleTimeChange("time_of_birth", hour, minute, second);
+    const next = birthClockPick(h, m, s, formData.date_of_birth, formData.screening_datetime);
+    setErrors(p => ({
+      ...p,
+      time_of_birth: next.beforeScreening
+        ? `Before the Form A screening time (${screeningClockLabel(formData.screening_datetime)}). If the baby was born earlier, correct the Screening Date & Time in Form A.`
+        : next.cappedToNow
+          ? "Cannot be in the future: set to the current time."
+          : "",
+    }));
+    handleTimeChange("time_of_birth", next.hour, next.minute, next.second);
   };
 
-  const birthClockCap = maxBirthClockHms(formData.date_of_birth);
+  // "Now" for the picker's upper limit, refreshed every 30 s while the
+  // birth date is today: a page left open no longer keeps an old limit.
+  const [clockNow, setClockNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setClockNow(new Date()), 30000);
+    return () => clearInterval(t);
+  }, []);
+  const birthClockCap = maxBirthClockHms(formData.date_of_birth, clockNow);
 
   const endParticipation = formData.required_resuscitation === "No";
   const times = ["1","5","10","15","20"];
@@ -706,6 +693,20 @@ export default function BirthResuscitationForm() {
     const t = durationToSeconds(formatDurationMs(total));
     return r != null && t != null && r > t;
   };
+  /** Field 28 (PPV duration, sec) must not be shorter than field 36 (time to
+   *  spontaneous respiratory efforts, sec): PI 2026-12-08. */
+  const ppvShorterThanEfforts = (ppv, resp) => {
+    if (isResusFailureNa(resp)) return false;
+    const p = optionalNum(ppv);
+    const r = optionalNum(resp);
+    return p != null && r != null && p < r;
+  };
+  /** 36 holds a real time (not N/A): the baby responded, so 43.
+   *  Resuscitation failure = Yes would be a mismatch (PI 2026-12-08). */
+  const babyMadeEfforts =
+    !isResusFailureNa(formData.time_to_respiration)
+    && optionalNum(formData.time_to_respiration) != null;
+  const PPV_EFFORTS_MSG = "28. Duration of PPV must be ≥ 36. Time to spontaneous respiratory efforts";
 
   useEffect(() => {
     if (siteName === "IOG" && formData.baby_admission_no !== formData.baby_uid) {
@@ -871,14 +872,14 @@ export default function BirthResuscitationForm() {
     if (String(formData.cord_clamp_time ?? "") === asStr) {
       setErrors(p => ({
         ...p,
-        cord_clamp_time: valid ? "" : "Must be ≤ 300 sec",
+        cord_clamp_time: valid ? "" : "Must be ≤ 300 sec: check 11. Time of Birth and 34. Cord clamped at",
       }));
       return;
     }
     set({ cord_clamp_time: asStr });
     setErrors(p => ({
       ...p,
-      cord_clamp_time: valid ? "" : "Must be ≤ 300 sec",
+      cord_clamp_time: valid ? "" : "Must be ≤ 300 sec: check 11. Time of Birth and 34. Cord clamped at",
     }));
   }, [formData.time_of_birth, formData.cord_clamp_timestamp]); // eslint-disable-line
 
@@ -1249,6 +1250,8 @@ export default function BirthResuscitationForm() {
           add("B4. Time to Respiratory Efforts must be a whole number of seconds", "time_to_respiration");
         if(spontaneousExceedsApgar(formData.time_to_respiration, formData.total_resus_time))
           add("B4. Time to spontaneous respiratory efforts must be ≤ 45. Total time from APGAR timer", "time_to_respiration");
+        if(formData.randomised!=="No" && ppvShorterThanEfforts(formData.ppv_duration, formData.time_to_respiration))
+          add("B4. " + PPV_EFFORTS_MSG, "ppv_duration");
       }
       if(formData.time_to_spo2_80 && durationToSeconds(formatDurationMs(formData.time_to_spo2_80))===null)
         add("B4. Time to SpO2 >80% must be MM:SS", "time_to_spo2_80");
@@ -1308,6 +1311,18 @@ export default function BirthResuscitationForm() {
     setMessage("");
     const missing = validate();
     if(missing.length>0){setMissingFields(missing);setShowMissingModal(true);return false;}
+    const seqEid = String(formData.enrollment_id || "").trim();
+    if (enrollmentSequenceWarn && sequenceCheckedRef.current !== seqEid) {
+      // PI 2026-12-08: ask once per ID; the blender's number may truly skip.
+      if (!window.confirm(`${enrollmentSequenceWarn}
+
+Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
+        setErrors(p => ({ ...p, enrollment_id: "" }));
+        document.querySelector('input[name="enrollment_id"]')?.focus();
+        return false;
+      }
+      sequenceCheckedRef.current = seqEid;
+    }
     const payload = buildPayloadFrom(formData, true);
     try {
       const payloadEid = String(payload.enrollment_id || "").trim();
@@ -1944,18 +1959,45 @@ export default function BirthResuscitationForm() {
     screeningId, confirmedEnrollmentId, isFormBLoaded,
   ]); // eslint-disable-line
 
+  /* ── Next number for the blender series, as soon as the letter is typed
+        (PI 2026-12-08), so the nurse sees it before finishing the ID ── */
+  const enrollmentSeries = (() => {
+    const m = /^(\d{2}-[A-D])-\d{0,2}$/.exec(String(formData.enrollment_id || "").trim());
+    return m ? m[1] : "";
+  })();
+  useEffect(() => {
+    const sid = String(formData.screening_id || screeningId || "").trim();
+    if (!enrollmentSeries || !sid || !isFormBLoaded) { setEnrollmentNextHint(null); return; }
+    let cancelled = false;
+    (async () => {
+      try {
+        const params = new URLSearchParams({
+          series: enrollmentSeries, screening_id: sid, baby_number: String(babyNumberRef.current),
+        });
+        const r = await api.get(`/birth-resuscitation/next-enrollment-id?${params}`);
+        if (!cancelled) setEnrollmentNextHint(r.data?.expected ? r.data : null);
+      } catch {
+        if (!cancelled) setEnrollmentNextHint(null);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [enrollmentSeries, formData.screening_id, screeningId, isFormBLoaded]); // eslint-disable-line
+
   /* ── Enrollment ID duplicate (as soon as format is complete) ── */
   useEffect(() => {
     const eid = String(formData.enrollment_id || "").trim();
     const sid = String(formData.screening_id || screeningId || "").trim();
     if (!isCompleteEnrollmentId(eid) || !sid || !isFormBLoaded) {
       setEnrollmentDuplicateWarn("");
+      setEnrollmentSequenceWarn("");
       return;
     }
     let cancelled = false;
     (async () => {
       try {
-        const params = new URLSearchParams({ enrollment_id: eid, screening_id: sid });
+        const params = new URLSearchParams({
+          enrollment_id: eid, screening_id: sid, baby_number: String(babyNumberRef.current),
+        });
         const r = await api.get(`/birth-resuscitation/check-enrollment-id?${params}`);
         if (cancelled) return;
         if (r.data?.duplicate) {
@@ -1966,8 +2008,11 @@ export default function BirthResuscitationForm() {
         } else {
           setEnrollmentDuplicateWarn("");
         }
+        setEnrollmentSequenceWarn(
+          !r.data?.duplicate && r.data?.out_of_sequence ? (r.data.sequence_message || "") : "",
+        );
       } catch {
-        if (!cancelled) setEnrollmentDuplicateWarn("");
+        if (!cancelled) { setEnrollmentDuplicateWarn(""); setEnrollmentSequenceWarn(""); }
       }
     })();
     return () => { cancelled = true; };
@@ -2220,6 +2265,7 @@ export default function BirthResuscitationForm() {
                   <div className="form-group">
                     <label>11. Time of Birth<span className="required">*</span></label>
                     <ModernTimeInput
+                      variant="clock"
                       hour={getTimePart("time_of_birth","h")}
                       minute={getTimePart("time_of_birth","m")}
                       second={getTimePart("time_of_birth","s")}
@@ -2487,6 +2533,16 @@ export default function BirthResuscitationForm() {
                           {enrollmentDuplicateWarn && !errors.enrollment_id && (
                             <div className="duplicate-warn">{enrollmentDuplicateWarn}</div>
                           )}
+                          {enrollmentSequenceWarn && !enrollmentDuplicateWarn && !errors.enrollment_id && isFieldEditable && (
+                            <div className="sequence-warn">⚠️ {enrollmentSequenceWarn}</div>
+                          )}
+                          {enrollmentNextHint && enrollmentSeries && isFieldEditable && (
+                            <div className="sequence-hint">
+                              Next for blender {enrollmentSeries.slice(-1)}: <strong>{enrollmentNextHint.expected}</strong>
+                              {enrollmentNextHint.last ? ` (last used ${enrollmentNextHint.last})` : " (first in this series)"}.
+                              {" "}Type the number shown by the blender.
+                            </div>
+                          )}
                           <span className="field-note">Kept for good: this allocation is used.</span>
                         </div>
                         <div className="form-group">
@@ -2597,6 +2653,16 @@ export default function BirthResuscitationForm() {
                             readOnly={!isFieldEditable}/>
                           {enrollmentDuplicateWarn && !errors.enrollment_id && (
                             <div className="duplicate-warn">{enrollmentDuplicateWarn}</div>
+                          )}
+                          {enrollmentSequenceWarn && !enrollmentDuplicateWarn && !errors.enrollment_id && isFieldEditable && (
+                            <div className="sequence-warn">⚠️ {enrollmentSequenceWarn}</div>
+                          )}
+                          {enrollmentNextHint && enrollmentSeries && isFieldEditable && (
+                            <div className="sequence-hint">
+                              Next for blender {enrollmentSeries.slice(-1)}: <strong>{enrollmentNextHint.expected}</strong>
+                              {enrollmentNextHint.last ? ` (last used ${enrollmentNextHint.last})` : " (first in this series)"}.
+                              {" "}Type the number shown by the blender.
+                            </div>
                           )}
                           {errors.enrollment_id && (
                             <div className="field-error">{errors.enrollment_id}</div>
@@ -2739,10 +2805,14 @@ export default function BirthResuscitationForm() {
                         </select>
                       </div>
                       <div className="form-group">
-                        <label>28. Duration of PPV (sec){requiredMark} <span className="field-note">from APGAR timer</span></label>
+                        <label>28. Duration of PPV (sec){requiredMark} <span className="field-note">from APGAR timer</span> <FieldLogicBadge type="validated" title="Must be ≥ 36. Time to spontaneous respiratory efforts (PI 2026-12-08)" /></label>
                         <input type="text" name="ppv_duration" value={formData.ppv_duration||""}
                           inputMode="numeric" maxLength={4} placeholder="seconds" readOnly={!isFieldEditable}
+                          className={ppvShorterThanEfforts(formData.ppv_duration, formData.time_to_respiration) ? "input-error" : ""}
                           onChange={e=>{if(/^\d{0,4}$/.test(e.target.value))set({ppv_duration:e.target.value});}}/>
+                        {ppvShorterThanEfforts(formData.ppv_duration, formData.time_to_respiration) && (
+                          <div className="field-error">Must be ≥ 36. Time to spontaneous respiratory efforts ({formData.time_to_respiration} sec)</div>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -2855,6 +2925,7 @@ export default function BirthResuscitationForm() {
                     <div className="form-group">
                       <label>34. Cord clamped at (HH:MM:SS){requiredMark}</label>
                       <ModernTimeInput
+                        variant="clock"
                         hour={getTimePart("cord_clamp_timestamp","h")}
                         minute={getTimePart("cord_clamp_timestamp","m")}
                         second={getTimePart("cord_clamp_timestamp","s")}
@@ -2864,23 +2935,14 @@ export default function BirthResuscitationForm() {
                   </div>
                   <div className="form-grid-2">
                     <div className="form-group">
-                      <label>35. Cord clamping time from birth (sec) <FieldLogicBadge type="auto" title="Auto from 11. Time of Birth + 34. Cord clamped at — or type here to auto-fill 34" /></label>
+                      <label>35. Cord clamping time from birth (sec) <FieldLogicBadge type="auto" title="Auto from 11. Time of Birth and 34. Cord clamped at; not typed (PI 2026-12-08)" /></label>
                       <input type="text" name="cord_clamp_time"
                         value={formData.cord_clamp_time === 0 || formData.cord_clamp_time === "0"
                           ? "0"
                           : (formData.cord_clamp_time ?? "")}
-                        inputMode="numeric" maxLength={3} placeholder="0–300"
-                        readOnly={!isFieldEditable}
-                        className={errors.cord_clamp_time?"input-error":""}
-                        onChange={e=>{
-                          const v=e.target.value;
-                          if(!(/^\d{0,3}$/.test(v)&&(v===""||Number(v)<=300))) return;
-                          if (formData.time_of_birth && v !== "") {
-                            const derivedTimestamp = clampTimestampFromElapsed(formData.time_of_birth, v);
-                            if (derivedTimestamp) { set({ cord_clamp_time:v, cord_clamp_timestamp:derivedTimestamp }); return; }
-                          }
-                          set({cord_clamp_time:v});
-                        }}/>
+                        placeholder="Auto from 11 and 34"
+                        readOnly tabIndex={-1}
+                        className={`readonly-input${errors.cord_clamp_time ? " input-error" : ""}`}/>
                       {errors.cord_clamp_time&&<div className="field-error">{errors.cord_clamp_time}</div>}
                       {!formData.time_of_birth && (formData.cord_clamp_timestamp || formData.cord_clamp_time) && (
                         <div className="field-error">Enter 11. Time of Birth first to auto-calculate.</div>
@@ -2892,11 +2954,11 @@ export default function BirthResuscitationForm() {
                   {/* Timings 36–38 */}
                   <div className="form-grid-2" style={{marginTop:16}}>
                     <div className="form-group">
-                      <label>36. Time to spontaneous respiratory efforts <span className="field-note">(fill from Stop watch / Apgar timer)</span> <FieldLogicBadge type="validated" title="Must be ≤ 45. Total time from APGAR timer" /></label>
+                      <label>36. Time to spontaneous respiratory efforts <span className="field-note">(fill from Stop watch / Apgar timer)</span> <FieldLogicBadge type="validated" title="Must be ≤ 45. Total time from APGAR timer, and ≤ 28. Duration of PPV" /></label>
                       <input type="text" name="time_to_respiration" value={formData.time_to_respiration||""}
                         inputMode="numeric" maxLength={4} placeholder="Enter seconds"
                         readOnly={!isFieldEditable || formData.resus_failure === "Yes"}
-                        className={(errors.time_to_respiration || spontaneousExceedsApgar(formData.time_to_respiration, formData.total_resus_time)) ? "input-error" : ""}
+                        className={(errors.time_to_respiration || spontaneousExceedsApgar(formData.time_to_respiration, formData.total_resus_time) || ppvShorterThanEfforts(formData.ppv_duration, formData.time_to_respiration)) ? "input-error" : ""}
                         onChange={e => {
                           const v = e.target.value;
                           if (v !== "" && !/^\d{1,4}$/.test(v)) return;
@@ -2909,6 +2971,9 @@ export default function BirthResuscitationForm() {
                           }));
                         }}/>
                       {errors.time_to_respiration && <div className="field-error">{errors.time_to_respiration}</div>}
+                      {ppvShorterThanEfforts(formData.ppv_duration, formData.time_to_respiration) && (
+                        <div className="field-error">Must be ≤ 28. Duration of PPV ({formData.ppv_duration} sec)</div>
+                      )}
                     </div>
                     <div className="form-group">
                       <label>37. SpO₂ at 5 min (%) <span className="field-note">1–100 only</span></label>
@@ -3103,6 +3168,8 @@ export default function BirthResuscitationForm() {
 
                   <YesNoToggle label={<>43. Resuscitation failure{requiredMark}</>}
                     name="resus_failure" value={formData.resus_failure}
+                    yesDisabled={babyMadeEfforts && formData.resus_failure !== "Yes"}
+                    yesTitle={`Baby made spontaneous respiratory efforts at ${formData.time_to_respiration} sec (36)`}
                     onChange={e=>{
                       handleChange(e);
                       // If resuscitation failed, "Responded to resuscitation" is no
@@ -3113,6 +3180,12 @@ export default function BirthResuscitationForm() {
                       }
                     }}
                     disabled={!isFieldEditable}/>
+                  {babyMadeEfforts && formData.resus_failure !== "Yes" && isFieldEditable && (
+                    <div className="field-note" style={{ marginTop: -4, marginBottom: 8 }}>
+                      YES is not available: 36. Time to spontaneous respiratory efforts is {formData.time_to_respiration} sec, so the baby responded.
+                      If this is wrong, clear 36 first.
+                    </div>
+                  )}
                   {formData.resus_failure === "Yes" && (
                     <div className="alert-danger" style={{ marginTop: 12 }}>
                       <AlertTriangle size={16}/>

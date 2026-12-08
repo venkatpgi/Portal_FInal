@@ -128,6 +128,9 @@ from baby_uid_duplicate import (
     baby_uid_conflict_message,
     find_enrollment_id_conflict,
     enrollment_id_conflict_message,
+    enrollment_sequence_check,
+    next_enrollment_for_series,
+    site_prefix_from_screening_id,
     ENROLLMENT_ID_PATTERN,
 )
 import secrets
@@ -1902,22 +1905,49 @@ def _ensure_screening_id_site_access(
 def check_enrollment_id_duplicate(
     enrollment_id: str,
     screening_id: str,
+    baby_number: Optional[int] = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Live duplicate check when nurse types Enrollment ID on Form B."""
+    """Live duplicate check when nurse types Enrollment ID on Form B.
+
+    Also says when the number is not next for its blender series (PI
+    2026-12-08: out_of_sequence, expected, sequence_message), for the nurse
+    to check; it does not block saving.
+    """
     eid = (enrollment_id or "").strip().upper()
     if not eid or eid.startswith("NR-"):
         return {"duplicate": False}
     _ensure_screening_id_site_access(screening_id, db, current_user)
     conflict = find_enrollment_id_conflict(db, eid, screening_id)
     if not conflict:
-        return {"duplicate": False}
+        return {
+            "duplicate": False,
+            **enrollment_sequence_check(db, eid, screening_id, baby_number),
+        }
     return {
         "duplicate": True,
         "screening_id": conflict.screening_id,
         "message": enrollment_id_conflict_message(eid, conflict),
     }
+
+
+@app.get("/birth-resuscitation/next-enrollment-id")
+def next_enrollment_id_for_series(
+    series: str,
+    screening_id: str,
+    baby_number: Optional[int] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Next Enrollment ID for a blender series ("01-D"), shown on Form B as
+    soon as the nurse has typed the letter (PI 2026-12-08). Only for the
+    screening's own site."""
+    _ensure_screening_id_site_access(screening_id, db, current_user)
+    ser = (series or "").strip().upper()
+    if ser[:2] != (site_prefix_from_screening_id(screening_id) or ""):
+        return {}
+    return next_enrollment_for_series(db, ser, screening_id, baby_number)
 
 
 @app.get("/birth-resuscitation/check-baby-uid")
@@ -10947,7 +10977,7 @@ def get_birth_log_alerts(
 # ============================================================================
 # GA CHECK LOG — near-zero-friction live pre-screening capture (see ga_check.py)
 # ============================================================================
-from ga_check import classify_eligibility
+from ga_check import classify_eligibility, ga_check_name_parts
 from ga_log_link import link_screening_to_log, link_log_to_screening
 from pregnancy_followup import consent_change_error, followup_errors, ga_today_days
 
@@ -10956,6 +10986,7 @@ GA_CHECK_WRITE_FIELDS = set(GACheckEntryCreate.model_fields.keys()) - {"site_nam
 
 def _normalize_ga_check_payload(payload: dict) -> dict:
     """Unknown/Unreliable and IUFD must not keep method or gestation."""
+    ga_check_name_parts(payload)
     if payload.get("ga_source") != "Reliable":
         payload["gestation_method"] = None
         payload["gestation_weeks"] = None
@@ -11078,6 +11109,8 @@ def list_ga_check_entries(
         if not can_view_pii_for_site(current_user, r.site_name):
             r.mother_uid = None
             r.mother_name = None
+            r.mother_first_name = None
+            r.mother_surname = None
         out.append(r)
     return out
 

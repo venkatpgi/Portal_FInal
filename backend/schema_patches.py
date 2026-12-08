@@ -1301,6 +1301,13 @@ GA_CHECK_LOG_IDENTIFICATION_TYPE_PATCHES = [
 # exclusion to a pre-screening "Not Screened" outcome (2026-09-24 CONSORT
 # flow rearrangement). Dulls source/method/weeks/days/eligible like an
 # Unknown/Unreliable source does.
+# First name and surname captured on the log itself (PI 2026-12-08), so
+# Form A does not split mother_name on its own.
+GA_CHECK_LOG_NAME_PARTS_PATCHES = [
+    "ALTER TABLE ga_check_log ADD COLUMN IF NOT EXISTS mother_first_name VARCHAR",
+    "ALTER TABLE ga_check_log ADD COLUMN IF NOT EXISTS mother_surname VARCHAR",
+]
+
 GA_CHECK_LOG_FOUND_IUFD_PATCHES = [
     "ALTER TABLE ga_check_log ADD COLUMN IF NOT EXISTS found_iufd BOOLEAN",
 ]

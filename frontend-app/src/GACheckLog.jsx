@@ -71,7 +71,10 @@ function gestationOutOfRange(weeksStr, daysStr) {
 const BLANK_FORM = {
   site_name: "",
   identification_type: DEFAULT_IDENTIFICATION_TYPE,
-  mother_name: "",
+  // First name (required) and surname, as typed (PI 2026-12-08): Form A
+  // takes them as they are, no guessing where the surname starts.
+  mother_first_name: "",
+  mother_surname: "",
   mother_uid: "",
   found_iufd: false,
   ga_source: "",
@@ -347,8 +350,8 @@ export default function GACheckLog() {
       setSaveError(uidError);
       return;
     }
-    if (!form.mother_name && !form.mother_uid) {
-      setSaveError("Enter at least the mother's name or UID.");
+    if (!form.mother_first_name.trim()) {
+      setSaveError("Enter the mother's first name.");
       return;
     }
     if (!form.found_iufd && !form.ga_source) {
@@ -370,7 +373,8 @@ export default function GACheckLog() {
       site_name: form.site_name || null,
       identification_type: form.identification_type || DEFAULT_IDENTIFICATION_TYPE,
       allow_duplicate_cr: !!(duplicateCr && allowDuplicateCr),
-      mother_name: form.mother_name ? toPersonNameCase(form.mother_name.trim()) : null,
+      mother_first_name: toPersonNameCase(form.mother_first_name.trim()),
+      mother_surname: form.mother_surname.trim() ? toPersonNameCase(form.mother_surname.trim()) : null,
       mother_uid: form.mother_uid || null,
       found_iufd: !!form.found_iufd,
       // Belt-and-suspenders: never send a source/weeks/days/method
@@ -419,7 +423,11 @@ export default function GACheckLog() {
     localStorage.setItem(GA_CHECK_SEED_KEY, JSON.stringify({
       id: entry.id,
       mother_name: toPersonNameCase(entry.mother_name || ""),
+      mother_first_name: toPersonNameCase(entry.mother_first_name || ""),
+      mother_surname: toPersonNameCase(entry.mother_surname || ""),
       mother_uid: entry.mother_uid || "",
+      // PI 2026-12-08: the log's site carries over, Form A does not ask again.
+      site_name: entry.site_name || "",
       gestation_weeks: entry.gestation_weeks ?? "",
       gestation_days: entry.gestation_days ?? "",
       gestation_method: entry.gestation_method || "",
@@ -446,7 +454,12 @@ export default function GACheckLog() {
     setForm({
       site_name: entry.site_name || (isSiteLocked ? form.site_name : ""),
       identification_type: entry.identification_type || DEFAULT_IDENTIFICATION_TYPE,
-      mother_name: toPersonNameCase(entry.mother_name || ""),
+      // An entry logged before the split has the name whole: it goes in
+      // First name for the nurse to divide, never guessed.
+      mother_first_name: toPersonNameCase(
+        entry.mother_first_name || (entry.mother_surname ? "" : entry.mother_name) || "",
+      ),
+      mother_surname: toPersonNameCase(entry.mother_surname || ""),
       mother_uid: entry.mother_uid || "",
       found_iufd: !!entry.found_iufd,
       ga_source: entry.found_iufd ? "" : (entry.ga_source || ""),
@@ -579,8 +592,12 @@ export default function GACheckLog() {
             </select>
           </label>
           <label className="gac-field">
-            <span>Mother's Name</span>
-            <input value={form.mother_name} onChange={(e) => setField("mother_name", toPersonNameCase(stripDigits(e.target.value)))} autoFocus />
+            <span>Mother's First Name <span className="required">*</span></span>
+            <input value={form.mother_first_name} onChange={(e) => setField("mother_first_name", toPersonNameCase(stripDigits(e.target.value)))} autoFocus />
+          </label>
+          <label className="gac-field">
+            <span>Mother's Surname</span>
+            <input value={form.mother_surname} onChange={(e) => setField("mother_surname", toPersonNameCase(stripDigits(e.target.value)))} />
           </label>
           <label className="gac-field">
             <span>Mother's UHID / CR Number</span>

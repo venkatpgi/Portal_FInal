@@ -3234,6 +3234,8 @@ class GACheckEntryCreate(BaseModel):
 
     mother_uid: Optional[str] = None
     mother_name: Optional[str] = None
+    mother_first_name: Optional[str] = None   # PI 2026-12-08
+    mother_surname: Optional[str] = None
 
     check_date: Optional[date] = None
 

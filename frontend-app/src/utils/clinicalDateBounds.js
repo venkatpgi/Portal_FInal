@@ -172,3 +172,35 @@ export function isDateTimeBeforeBirth(dateYmd, timeHm, birth) {
   if (!dt || !birth) return false;
   return dt.getTime() < birth.getTime();
 }
+
+
+/**
+ * One click on the Time of Birth picker (PI 2026-12-08). The clock was
+ * refusing to move: a time before Form A's screening time snapped back to
+ * the screening time (21:56), and a later hour that ran past "now" was
+ * dropped. Now the picked time is kept as it is, except that a time past
+ * now is brought back to now; a time before screening stays, with
+ * `beforeScreening` set so the form can say so (Save still refuses it).
+ */
+export function birthClockPick(hour, minute, second, dobYmd, screeningRaw, now = new Date()) {
+  let h = Number(hour) || 0;
+  let m = Number(minute) || 0;
+  let s = Number(second) || 0;
+  let clock = `${padClock(h)}:${padClock(m)}:${padClock(s)}`;
+  let cappedToNow = false;
+  if (dobYmd && isBirthDateTimeInFuture(dobYmd, clock, now)) {
+    const cap = maxBirthClockHms(dobYmd, now);
+    h = cap.hour; m = cap.minute; s = cap.second;
+    clock = `${padClock(h)}:${padClock(m)}:${padClock(s)}`;
+    cappedToNow = true;
+  }
+  const beforeScreening = !!(dobYmd && screeningRaw && isBirthBeforeScreening(dobYmd, clock, screeningRaw));
+  return { hour: h, minute: m, second: s, cappedToNow, beforeScreening };
+}
+
+/** "dd/mm/yyyy HH:MM" of Form A's screening date and time, for messages. */
+export function screeningClockLabel(screeningRaw) {
+  const d = parseWallClockDateTime(screeningRaw);
+  if (!d) return "";
+  return `${padClock(d.getDate())}/${padClock(d.getMonth() + 1)}/${d.getFullYear()} ${padClock(d.getHours())}:${padClock(d.getMinutes())}`;
+}

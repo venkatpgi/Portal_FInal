@@ -213,8 +213,10 @@ export function FormProgressProvider({ children }) {
 
   const applyEnrollmentStatus = useCallback((enrollmentId, data) => {
     if (!isUsableEnrollmentId(enrollmentId) || !data) return;
-    const currentEid = pageEnrollmentId();
-    if (currentEid && currentEid !== enrollmentId) return;
+    // Only the baby this page is on. A status that arrives after the page
+    // left that baby (a new Form A from the Gestation Log clears it) must
+    // not put the old baby's ticks and unlocks back (PI 2026-12-08).
+    if (pageEnrollmentId() !== enrollmentId) return;
 
     // Tick = strict completeness (form_x_complete); unlock = the long-
     // standing loose flag (form_x). An older backend without *_complete
