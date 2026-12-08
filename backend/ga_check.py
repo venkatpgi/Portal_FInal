@@ -55,3 +55,19 @@ def classify_eligibility(gestation_weeks: Optional[int], ga_source: Optional[str
         return None
     weeks = int(gestation_weeks)
     return GA_MIN_WEEKS <= weeks <= GA_MAX_WEEKS
+
+
+def ga_check_name_parts(payload: dict) -> dict:
+    """First name + surname (PI 2026-12-08): mother_name is the two joined.
+    An older client that sends only mother_name keeps working."""
+    first = (payload.get("mother_first_name") or "").strip()
+    surname = (payload.get("mother_surname") or "").strip()
+    if first or surname:
+        payload["mother_first_name"] = first or None
+        payload["mother_surname"] = surname or None
+        payload["mother_name"] = " ".join(x for x in (first, surname) if x)
+    else:
+        # Name sent whole (older client): parts unknown, never stale.
+        payload["mother_first_name"] = None
+        payload["mother_surname"] = None
+    return payload

@@ -10947,7 +10947,7 @@ def get_birth_log_alerts(
 # ============================================================================
 # GA CHECK LOG — near-zero-friction live pre-screening capture (see ga_check.py)
 # ============================================================================
-from ga_check import classify_eligibility
+from ga_check import classify_eligibility, ga_check_name_parts
 from ga_log_link import link_screening_to_log, link_log_to_screening
 from pregnancy_followup import consent_change_error, followup_errors, ga_today_days
 
@@ -10956,6 +10956,7 @@ GA_CHECK_WRITE_FIELDS = set(GACheckEntryCreate.model_fields.keys()) - {"site_nam
 
 def _normalize_ga_check_payload(payload: dict) -> dict:
     """Unknown/Unreliable and IUFD must not keep method or gestation."""
+    ga_check_name_parts(payload)
     if payload.get("ga_source") != "Reliable":
         payload["gestation_method"] = None
         payload["gestation_weeks"] = None
@@ -11078,6 +11079,8 @@ def list_ga_check_entries(
         if not can_view_pii_for_site(current_user, r.site_name):
             r.mother_uid = None
             r.mother_name = None
+            r.mother_first_name = None
+            r.mother_surname = None
         out.append(r)
     return out
 

@@ -2536,6 +2536,11 @@ class GACheckEntry(Base):
 
     mother_uid  = Column(EncryptedString, nullable=True)
     mother_name = Column(EncryptedString, nullable=True)
+    # First name (required on the log) and surname, as typed (PI 2026-12-08),
+    # so Form A no longer guesses the split from mother_name. mother_name
+    # stays the two joined, for search, matching and older entries.
+    mother_first_name = Column(EncryptedString, nullable=True)
+    mother_surname    = Column(EncryptedString, nullable=True)
 
     check_date = Column(Date, nullable=True)
 

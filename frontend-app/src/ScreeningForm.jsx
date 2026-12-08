@@ -283,6 +283,12 @@ export default function ScreeningForm() {
      "Continue to Form A". The server links a same-CR log entry on save
      (ga_log_link.py); this only reminds the nurse to log her (2026-10-20). */
   const [openedDirectly, setOpenedDirectly] = useState(false);
+  // Site carried from the Gestation Log entry (PI 2026-12-08): shown, not
+  // asked again, so Form A stays on the log entry's site.
+  const [siteFromGaLog, setSiteFromGaLog] = useState("");
+  // The Gestation Log seed, kept once read: React's development double run
+  // of the load effect would otherwise find it gone and start blank.
+  const gaSeedRef = useRef(null);
   const formDataRef    = useRef(formData);
   const editBaselineRef = useRef(null);
   const screeningIdRef = useRef(screeningId);
@@ -312,6 +318,8 @@ export default function ScreeningForm() {
   useEffect(() => {
     if (screeningId && screeningId !== "undefined" && screeningId !== "null") {
       setOpenedDirectly(false);
+      setSiteFromGaLog("");
+      gaSeedRef.current = null;
       loadScreeningData(screeningId); return;
     }
     // No screeningId in the URL means this is a genuinely new screening —
@@ -322,6 +330,9 @@ export default function ScreeningForm() {
     // possibly already-saved patient's screening.
     localStorage.removeItem("current_screening_id");
     localStorage.removeItem("current_enrollment_id");
+    // Same-tab nudge: the sidebar re-reads its baby (none now), so it stops
+    // showing the previous baby's ticks and unlocked forms (PI 2026-12-08).
+    window.dispatchEvent(new Event("storage"));
 
     /* A brand-new Form A can carry a seed forward from the GA Check Log
        (GACheckLog.jsx "Continue to Form A") -- name/UID/GA already
@@ -331,25 +342,36 @@ export default function ScreeningForm() {
        (so it stops showing as an uncontinued gap) happens once this
        screening is actually saved -- see linkPendingGaCheck() below. */
     let seedFields = {};
+    let seedSite = "";
     try {
       const raw = localStorage.getItem("ga_check_seed");
-      if (raw) {
-        const seed = JSON.parse(raw);
+      if (raw) gaSeedRef.current = JSON.parse(raw);
+      if (gaSeedRef.current) {
+        const seed = gaSeedRef.current;
+        // First name and surname as logged (PI 2026-12-08). Only an entry
+        // logged before the split still has the name whole to divide.
         const [first = "", ...rest] = (seed.mother_name || "").trim().split(/\s+/);
+        const logged = !!(seed.mother_first_name || seed.mother_surname);
         seedFields = {
-          mother_first_name: first,
-          mother_surname: rest.join(" "),
+          mother_first_name: logged ? (seed.mother_first_name || "") : first,
+          mother_surname: logged ? (seed.mother_surname || "") : rest.join(" "),
           maternal_uid: seed.mother_uid || "",
           best_ga_weeks: seed.gestation_weeks ?? "",
           best_ga_days: seed.gestation_days ?? "",
           gestation_method: seed.gestation_method || "",
           number_of_fetuses: String(seed.number_of_fetuses || 1),
         };
+        if (SITE_ID_MAP[seed.site_name]) {
+          seedSite = seed.site_name;
+          seedFields.site_name = seed.site_name;
+          seedFields.site_id = SITE_ID_MAP[seed.site_name];
+        }
         pendingGaCheckIdRef.current = seed.id ?? null;
       }
     } catch { /* malformed/absent seed -- ignore, start blank as normal */ }
     localStorage.removeItem("ga_check_seed");
     setOpenedDirectly(pendingGaCheckIdRef.current == null);
+    setSiteFromGaLog(seedSite);
 
     setFormData({ ...BLANK_FORM, screening_datetime: toDateTimeLocalValue(new Date()), ...seedFields });
     setIsSaved(false); setIsEditing(false); setDataLoaded(true);
@@ -1598,8 +1620,8 @@ export default function ScreeningForm() {
                         className="readonly-input"/>
                     </div>
                     <div className="form-group">
-                      <label>5. Site<span className="required">*</span></label>
-                      <select name="site_name" value={formData.site_name||""} onChange={handleChange} disabled={!isFieldEditable || isSiteLocked}>
+                      <label>5. Site<span className="required">*</span>{siteFromGaLog && formData.site_name === siteFromGaLog && <span className="field-note"> (from the Gestation Log)</span>}</label>
+                      <select name="site_name" value={formData.site_name||""} onChange={handleChange} disabled={!isFieldEditable || isSiteLocked || (!!siteFromGaLog && formData.site_name === siteFromGaLog)}>
                         <option value="">-- Select Site --</option>
                         <option value="PGIMER">PGIMER</option>
                         <option value="GMCH">GMCH</option>
