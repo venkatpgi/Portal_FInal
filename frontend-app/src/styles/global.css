@@ -765,3 +765,77 @@ body.portal-training-site .form-navigation {
   color: #fff;
   font-weight: 700;
 }
+
+/* Clock-face time picker (ClockDial.jsx, PI 2026-12-08) */
+.cd-wrap { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 4px 6px; }
+.cd-readout { display: flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
+.cd-seg { font-size: 26px; font-weight: 700; color: #374151; background: #f3f4f6; border: 0; border-radius: 8px; padding: 2px 10px; cursor: pointer; }
+.cd-seg-on { background: #6366f1; color: #fff; }
+.cd-colon { font-size: 24px; font-weight: 700; color: #9ca3af; }
+.cd-sec { display: inline-flex; flex-direction: column; align-items: center; }
+.cd-sec-input { width: 40px; text-align: center; font-size: 16px; font-weight: 700; color: #374151; border: 1px solid #e5e7eb; border-radius: 6px; padding: 2px 0; }
+.cd-sec-btn { border: 0; background: none; color: #6366f1; font-size: 10px; line-height: 1; cursor: pointer; padding: 1px 4px; }
+.cd-hint { font-size: 11px; color: #9ca3af; font-weight: 600; }
+.cd-face { touch-action: none; cursor: pointer; user-select: none; }
+.cd-bg { fill: #f3f4f6; }
+.cd-hand { stroke: #6366f1; stroke-width: 2; }
+.cd-knob { fill: #6366f1; }
+.cd-pin { fill: #6366f1; }
+.cd-num { font-size: 13px; font-weight: 600; fill: #374151; pointer-events: none; }
+.cd-num-inner { font-size: 11px; fill: #6b7280; }
+.cd-num-on { fill: #fff; font-weight: 700; }
+.cd-num-off { fill: #d1d5db; }
+.cd-actions { display: flex; justify-content: space-between; width: 100%; padding-top: 2px; }
+.cd-btn { border: 1px solid #e5e7eb; background: #fff; color: #374151; border-radius: 8px; padding: 5px 14px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.cd-btn-primary { background: #6366f1; border-color: #6366f1; color: #fff; }
+
+/* Time box you can type in (PI 2026-12-08); the clock icon opens the picker. */
+.mt-display-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  padding: 0;
+  font-size: 13px;
+  font-family: 'Inter', system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: #111827;
+}
+.mt-display-input::placeholder { color: #9ca3af; }
+.mt-display:focus-within { border-color: #6366f1; }
+.mt-clock-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  padding: 4px;
+  margin-right: -4px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.mt-clock-toggle:hover:not(:disabled) { background: #eef2ff; }
+.mt-clock-toggle:disabled { cursor: default; }
+.mt-typed-bad { color: #ef4444; font-size: 11px; margin-top: 4px; }
+.mt-display { cursor: text; user-select: auto; }
+.mt-display.mt-disabled { cursor: default; }
+/* The form's input rules use !important; the typed box sits inside .mt-display,
+   which draws the border, so strip them here (selector repeated for weight). */
+.mt-wrap .mt-display input.mt-display-input.mt-display-input.mt-display-input,
+.mt-wrap .mt-display input.mt-display-input.mt-display-input.mt-display-input:hover,
+.mt-wrap .mt-display input.mt-display-input.mt-display-input.mt-display-input:focus,
+.mt-wrap .mt-display input.mt-display-input.mt-display-input.mt-display-input:focus-visible {
+  height: 100% !important;
+  min-height: 0 !important;
+  width: auto !important;
+  border: none !important;
+  border-radius: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  box-shadow: none !important;
+  outline: none !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  font: 500 13px/1 'Inter', system-ui, sans-serif !important;
+}

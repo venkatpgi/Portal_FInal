@@ -1,4 +1,6 @@
 import {
+  birthClockPick,
+  screeningClockLabel,
   calendarDateError,
   clampBirthHmsToScreening,
   isBirthBeforeScreening,
@@ -92,4 +94,23 @@ test("picking hour 05 first clamps to screening 05:50 so 05:53 can be composed",
   expect(kept).toEqual({
     hour: 5, minute: 53, second: 0, clamped: false, blocked: false,
   });
+});
+
+test("Time of Birth keeps the picked time; no snap to the screening time (PI 2026-12-08)", () => {
+  const now = new Date(2026, 11, 8, 22, 10, 0);
+  // Screening 21:56 on the birth day: 20:30 is kept, flagged, not snapped to 21:56.
+  const early = birthClockPick(20, 30, 0, "2026-12-08", "2026-12-08T21:56:00", now);
+  expect(early).toMatchObject({ hour: 20, minute: 30, second: 0, beforeScreening: true, cappedToNow: false });
+  // Composing 22:05 from 21:56: hour 22 first (22:56 is past now) comes back to now, then minute 05.
+  const hourFirst = birthClockPick(22, 56, 0, "2026-12-08", "2026-12-08T21:56:00", now);
+  expect(hourFirst).toMatchObject({ hour: 22, minute: 10, second: 0, cappedToNow: true, beforeScreening: false });
+  const then = birthClockPick(22, 5, 0, "2026-12-08", "2026-12-08T21:56:00", now);
+  expect(then).toMatchObject({ hour: 22, minute: 5, cappedToNow: false, beforeScreening: false });
+  // An earlier birth day has no "now" limit.
+  expect(birthClockPick(23, 59, 0, "2026-12-07", "2026-12-07T08:00:00", now))
+    .toMatchObject({ hour: 23, minute: 59, cappedToNow: false, beforeScreening: false });
+});
+
+test("screening time label for the message", () => {
+  expect(screeningClockLabel("2026-12-08T21:56:00")).toBe("08/12/2026 21:56");
 });
