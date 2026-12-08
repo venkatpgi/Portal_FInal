@@ -81,8 +81,8 @@ function normalizeFinding(v) {
 function YesNo({ value, onChange, disabled = false }) {
   return (
     <div className="fk-yn">
-      <button type="button" className={`yes${value === true ? " active" : ""}`} disabled={disabled} onClick={() => !disabled && onChange(true)}>YES</button>
-      <button type="button" className={`no${value === false ? " active" : ""}`} disabled={disabled} onClick={() => !disabled && onChange(false)}>NO</button>
+      <button type="button" className={`yes${value === true ? " active" : ""}`} disabled={disabled} onClick={() => !disabled && onChange(true)}>Yes</button>
+      <button type="button" className={`no${value === false ? " active" : ""}`} disabled={disabled} onClick={() => !disabled && onChange(false)}>No</button>
     </div>
   );
 }

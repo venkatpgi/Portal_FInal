@@ -106,8 +106,8 @@ function dateOnly(v) {
 function YesNo({ value, onChange }) {
   return (
     <div className="fj-yn">
-      <button type="button" className={`yes${value === "Yes" ? " active" : ""}`} onClick={() => onChange("Yes")}>YES</button>
-      <button type="button" className={`no${value === "No" ? " active" : ""}`} onClick={() => onChange("No")}>NO</button>
+      <button type="button" className={`yes${value === "Yes" ? " active" : ""}`} onClick={() => onChange("Yes")}>Yes</button>
+      <button type="button" className={`no${value === "No" ? " active" : ""}`} onClick={() => onChange("No")}>No</button>
     </div>
   );
 }
