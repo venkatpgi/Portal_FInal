@@ -1825,11 +1825,17 @@ def list_babies_of_screening(
     # What the logs say (Form B prefills from them; Log of All Births first)
     logged = [n for (n,) in db.query(BirthLogEntry.multiple_birth_count)
               .filter(BirthLogEntry.matched_screening_id == screening_id).all() if n]
+    # Pregnancy as entered in the Gestation Log itself (Form C 14 locks
+    # "Multiple pregnancy" on a singleton entry, PI 2026-12-08).
+    ga_row = (db.query(GACheckEntry.number_of_fetuses)
+              .filter(GACheckEntry.screening_id == screening_id)
+              .order_by(GACheckEntry.id.desc()).first())
     return {
         "screening_id": screening_id,
         "number_of_babies": total,
         "log_of_births_babies": max(logged) if logged else None,
         "pregnancy_babies": entry.number_of_fetuses,   # Gestation Log -> Form A
+        "gestation_log_babies": ga_row[0] if ga_row else None,
         "babies": [{
             "enrollment_id": b.enrollment_id,
             "baby_number": baby_no(b),
