@@ -1140,6 +1140,7 @@ class PostnatalDay1Create(BaseModel):
 
     surfactant_required: bool | None = None
     surfactant_indication: str | None = None
+    lus_score: int | None = Field(None, ge=1, le=18)  # LUS based / Both (PI 2026-12-08)
     cpap_cm: float | None = None
     fio2_percent: float | None = None
     surfactant_method: str | None = None

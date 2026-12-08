@@ -33,6 +33,16 @@ import {
 } from "./utils/formBabyCarryFromB";
 
 const LISA_DEVICES = ["FOL", "VL", "Magill", "Other"];
+// 9 = Yes and 9 (a) = Yes: the baby stayed on the tube after resuscitation,
+// so 15. Required intubation after resuscitation is Yes by definition.
+const stayedIntubated = (fd) => fd.et_intubation === "Yes" && fd.remained_intubated === "Yes";
+// Saved values stay as the short codes; the screen shows full names (PI 2026-12-08)
+const LISA_DEVICE_LABELS = {
+  FOL: "Fiber optic laryngoscope",
+  VL: "Video laryngoscope",
+  Magill: "Magill's forceps",
+  Other: "Other",
+};
 
 /* ══════════════════════════════════════════════════════
    VALIDATION ENGINE
@@ -66,6 +76,18 @@ const RULES = {
   // Surfactant
   surfactant_required:   { required: true, type: "toggle" },
   surfactant_indication: { required: (fd) => fd.surfactant_required === "Yes", type: "toggle" },
+  // LUS score 1-18 when the indication uses LUS (PI 2026-12-08)
+  lus_score: {
+    required: (fd) => fd.surfactant_required === "Yes"
+      && ["LUS based", "Both"].includes(fd.surfactant_indication),
+    type: "number",
+    validate: v => {
+      if (v === "" || v == null) return "Required";
+      if (!/^\d+$/.test(String(v))) return "Whole number 1–18";
+      const n = Number(v);
+      return n >= 1 && n <= 18 ? null : "LUS score must be 1–18";
+    },
+  },
   surfactant_method:     { required: (fd) => fd.surfactant_required === "Yes", type: "toggle" },
   premedication_given:   { required: (fd) => fd.surfactant_method === "InSurE", type: "toggle" },
   premedication_drugs:   { required: (fd) => fd.premedication_given === "Yes", type: "pill" },
@@ -380,6 +402,12 @@ export default function FormD() {
   const [isSaved,   setIsSaved]   = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const editBaselineRef = useRef(null);
+  // Form B 29. Endotracheal intubation ("Yes"/"No"/"" if not asked there).
+  // 9. ET intubation for resuscitation should agree with it (PI 2026-12-08);
+  // the ref keeps Save from asking twice for the same answer.
+  const [formBIntubation, setFormBIntubation] = useState("");
+  const etCheckedRef = useRef("");
+  const surfMethodCheckedRef = useRef("");
   const [message,   setMessage]   = useState("");
   const [showSaveSuccess, setShowSaveSuccess] = useState(false);
   const [touched,   setTouched]   = useState({});
@@ -417,7 +445,7 @@ export default function FormD() {
     ga_method: "", gender: "", growth_status: "", sga_centile: "",
     plastic_wrap: "", remained_intubated: "", et_intubation: "", labored_breathing: "",
     surfactant_required: "", surfactant_brand_other: "", surfactant_indication: "",
-    cpap_cm: "", fio2_percent: "", surfactant_method: "",
+    cpap_cm: "", fio2_percent: "", surfactant_method: "", lus_score: "",
     premedication_given: "", premedication_drugs: "", premedication_other: "",
     lisa_catheter: "", lisa_catheter_type: "", lisa_catheter_other: "",
     device_assistance: "", device_type: "",
@@ -445,6 +473,7 @@ export default function FormD() {
     setFormData(prev => {
       let updated = { ...prev, [name]: value };
       if (name === "et_intubation" && value === "No") updated.remained_intubated = "";
+      if (name === "surfactant_indication" && !["LUS based", "Both"].includes(value)) updated.lus_score = "";
       return updated;
     });
   };
@@ -455,6 +484,11 @@ export default function FormD() {
     setFormData(prev => {
       let updated = { ...prev, [name]: value };
       if (name === "et_intubation" && value === "No") updated.remained_intubated = "";
+      if (name === "surfactant_indication" && !["LUS based", "Both"].includes(value)) updated.lus_score = "";
+      // 15 follows 9 (a) (PI 2026-12-08): remained intubated = Yes means
+      // 15 is Yes and locked; when that stops being true, 15 is asked again.
+      if (stayedIntubated(updated)) updated.intubation_after_resus = "Yes";
+      else if (stayedIntubated(prev)) updated.intubation_after_resus = "";
       if (name === "surfactant_method" && value !== "InSurE") {
         updated.premedication_given = "";
         updated.premedication_drugs = "";
@@ -575,6 +609,7 @@ export default function FormD() {
         const res = await api.get(`/birth-resuscitation/${enrollmentId}`);
         if (cancelled) return;
         const b = res?.data || {};
+        setFormBIntubation(b.intubation === true ? "Yes" : b.intubation === false ? "No" : "");
         let motherName = "";
         let screeningId = b?.screening_id;
         if (!screeningId) {
@@ -667,6 +702,7 @@ export default function FormD() {
 
           surfactant_required:   fromBool(d.surfactant_required),
           surfactant_indication: d.surfactant_indication || "",
+          lus_score:             d.lus_score     != null ? String(d.lus_score)     : "",
           cpap_cm:               d.cpap_cm       != null ? String(d.cpap_cm)       : "",
           fio2_percent:          d.fio2_percent  != null ? String(d.fio2_percent)  : "",
           surfactant_method:     d.surfactant_method    || "",
@@ -696,7 +732,10 @@ export default function FormD() {
           early_cpap:             fromBool(d.early_cpap),
           humidified_gas:         fromBool(d.humidified_gas),
           max_fio2_1hr:           d.max_fio2_1hr != null ? String(d.max_fio2_1hr) : "",
-          intubation_after_resus: fromBool(d.intubation_after_resus),
+          intubation_after_resus: stayedIntubated({
+            et_intubation: fromBool(d.et_intubation),
+            remained_intubated: fromBool(d.remained_intubated),
+          }) ? "Yes" : fromBool(d.intubation_after_resus),
           immediate_kmc:          fromBool(d.immediate_kmc),
           transferred_out_day1:   fromBool(d.transferred_out_day1),
           transferred_out_location: fromBool(d.transferred_out_day1) === "Yes"
@@ -897,6 +936,9 @@ export default function FormD() {
     labored_breathing:  yesNoToBool(formData.labored_breathing),
     surfactant_required:   yesNoToBool(formData.surfactant_required),
     surfactant_indication: surf ? formData.surfactant_indication : null,
+    lus_score: surf && ["LUS based", "Both"].includes(formData.surfactant_indication)
+      && /^\d+$/.test(String(formData.lus_score)) && Number(formData.lus_score) >= 1 && Number(formData.lus_score) <= 18
+      ? Number(formData.lus_score) : null,
     cpap_cm:     surf ? num(formData.cpap_cm) : null,
     fio2_percent: surf ? num(formData.fio2_percent) : null,
     surfactant_method: surf ? formData.surfactant_method : null,
@@ -966,7 +1008,7 @@ export default function FormD() {
 
     if (!formData.enrollment_id) {
       setMessage("❌ Enrollment ID missing. Cannot save form.");
-      return;
+      return false;
     }
 
     // Touch all fields to show all errors
@@ -982,9 +1024,32 @@ export default function FormD() {
         if (firstErrRef.current)
           firstErrRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
       }, 100);
-      return;
+      return false;
     }
     setSubmitErrors([]);
+
+    if (etIntubationConflict && etCheckedRef.current !== formData.et_intubation) {
+      if (!window.confirm(
+        `9. ET intubation for resuscitation is ${formData.et_intubation}, but Form B `
+        + `(29. Endotracheal intubation) is ${formBIntubation}.`
+        + "\n\nOK = save as it is, Cancel = go back and check."
+      )) {
+        document.querySelector(".form-d-page .sequence-warn, .sequence-warn")?.scrollIntoView({ behavior: "smooth", block: "center" });
+        return false;
+      }
+      etCheckedRef.current = formData.et_intubation;
+    }
+
+    if (surfMethodConflict && surfMethodCheckedRef.current !== surfMethodPair) {
+      if (!window.confirm(
+        `Check: ${surfMethodConflict}`
+        + "\n\nOK = save as it is, Cancel = go back and check."
+      )) {
+        document.querySelector(".surf-method-warn")?.scrollIntoView({ behavior: "smooth", block: "center" });
+        return false;
+      }
+      surfMethodCheckedRef.current = surfMethodPair;
+    }
 
     // FIX: this used to be a full copy-pasted duplicate of buildAutoPayload()'s
     // object literal (50+ fields, hand-typed twice) — a maintainability risk
@@ -1020,17 +1085,18 @@ export default function FormD() {
       editBaselineRef.current = null;
       setLastSaved(new Date()); setIsDirty(false);
       setTimeout(() => setMessage(""), 3000);
+      return true;
     } catch (err) {
       console.error("FormD save error:", err.response?.data || err);
       setMessage("❌ Error submitting Form D: " + (err?.response?.data?.detail || err.message));
+      return false;
     }
   };
 
   const handleNext = async () => {
-    await handleSubmit({ preventDefault: () => {} });
-    // Only navigate if no validation errors remain
-    const errs = validateForm(formData);
-    if (Object.keys(errs).length === 0) {
+    const ok = await handleSubmit({ preventDefault: () => {} });
+    // Only navigate if it saved (no errors, and any check confirmed)
+    if (ok) {
       navigate(`/form-e/${formData.enrollment_id}`);
     }
   };
@@ -1043,6 +1109,25 @@ export default function FormD() {
     touch("completed_by");
     setFormData(prev => ({ ...prev, completed_by: name, designation: getDesignation(name) }));
   };
+
+  // 9 vs Form B 29: both answered and different (PI 2026-12-08)
+  const etIntubationConflict = !!formBIntubation && !!formData.et_intubation
+    && formData.et_intubation !== formBIntubation;
+
+  // 9 (a) vs 11 (g) (PI 2026-12-08): a baby who remained intubated usually
+  // gets surfactant through the ET tube, not LISA or InSurE; and
+  // "Remained intubated" as the method needs 9 (a) = Yes.
+  const surfMethodConflict = (() => {
+    if (formData.surfactant_required !== "Yes") return "";
+    const m = formData.surfactant_method;
+    if (formData.remained_intubated === "Yes" && (m === "LISA" || m === "InSurE"))
+      return `9 (a) says the baby remained intubated after resus, so surfactant is usually given through the ET tube (Remained intubated), not ${m}.`;
+    if (m === "Remained intubated" && formData.et_intubation
+        && !(formData.et_intubation === "Yes" && formData.remained_intubated === "Yes"))
+      return "11 (g) Method is Remained intubated, but 9 / 9 (a) say the baby was not intubated or did not remain intubated.";
+    return "";
+  })();
+  const surfMethodPair = `${formData.remained_intubated}|${formData.surfactant_method}`;
 
   // Shorthand for getting validation result for a field
   const vr = (name) => touched[name] ? validateField(name, formData[name], formData) : null;
@@ -1062,6 +1147,7 @@ export default function FormD() {
     growth_status: "Intra-uterine Growth Status", sga_centile: "SGA Centile",
     labored_breathing: "Labored Breathing", remained_intubated: "Remained Intubated",
     surfactant_required: "Surfactant Administered", surfactant_indication: "Surfactant Indication",
+    lus_score: "LUS score",
     surfactant_method: "Surfactant Method", surfactant_brand: "Surfactant Brand",
     premedication_given: "Premedication Given",
     premedication_drugs: "Premedication Drugs",
@@ -1390,6 +1476,12 @@ export default function FormD() {
                     <SegmentedToggle name="et_intubation" value={formData.et_intubation}
                       options={["Yes","No"]} onChange={handleToggle}
                       disabled={!isFieldEditable} />
+                    {etIntubationConflict && (
+                      <div className="sequence-warn">
+                        Check: Form B (29. Endotracheal intubation) is {formBIntubation}, but this is {formData.et_intubation}.
+                        Correct one of them, or Save will ask you to confirm.
+                      </div>
+                    )}
                   </FieldWrap>
                 </div>
                 <div className="form-grid-2">
@@ -1447,6 +1539,22 @@ export default function FormD() {
                           ]}
                           onChange={handleToggle} disabled={!isFieldEditable} />
                       </FieldWrap>
+                      {["LUS based", "Both"].includes(formData.surfactant_indication) && (
+                        <FieldWrap name="lus_score"
+                          formData={formData} touched={touched}
+                          label="11 (a)(i) LUS score (1–18)" required={isRequired("lus_score")}>
+                          <input type="text" name="lus_score" inputMode="numeric" maxLength={2}
+                            placeholder="1–18" value={formData.lus_score || ""}
+                            readOnly={!isFieldEditable}
+                            className={vr("lus_score")?.level === "error" ? "input-error" : ""}
+                            onChange={e => {
+                              touch("lus_score");
+                              const v = e.target.value;
+                              if (v === "" || /^\d{1,2}$/.test(v)) setFormData(p => ({ ...p, lus_score: v }));
+                            }}
+                            onBlur={() => touch("lus_score")}/>
+                        </FieldWrap>
+                      )}
                     </div>
 
                     {/* ── Row 2: Pressure + FiO₂ (side by side like CRF) ── */}
@@ -1547,6 +1655,11 @@ export default function FormD() {
                         <SegmentedToggle name="surfactant_method" value={formData.surfactant_method}
                           options={["InSurE","LISA","Remained intubated"]}
                           onChange={handleToggle} disabled={!isFieldEditable} />
+                        {surfMethodConflict && (
+                          <div className="sequence-warn surf-method-warn">
+                            Check: {surfMethodConflict} Correct one of them, or Save will ask you to confirm.
+                          </div>
+                        )}
                       </FieldWrap>
                     </div>
 
@@ -1644,7 +1757,7 @@ export default function FormD() {
                     formData={formData} touched={touched}
                                 label="11 (n) Type" required={isRequired("device_type")}>
                                 <SegmentedToggle name="device_type" value={formData.device_type}
-                                  options={LISA_DEVICES}
+                                  options={LISA_DEVICES.map((v) => ({ value: v, label: LISA_DEVICE_LABELS[v] }))}
                                   onChange={handleToggle} disabled={!isFieldEditable} />
                               </FieldWrap>
                               {formData.device_type === "Other" && (
@@ -1771,10 +1884,16 @@ export default function FormD() {
                   </FieldWrap>
                   <FieldWrap name="intubation_after_resus"
                     formData={formData} touched={touched}
-                    label="15. Required intubation after resuscitation" required>
+                    label={<>15. Required intubation after resuscitation {stayedIntubated(formData)
+                      && <FieldLogicBadge type="carried" title="Yes because 9 (a) says the baby remained intubated after resus" />}</>} required>
                     <SegmentedToggle name="intubation_after_resus" value={formData.intubation_after_resus}
                       options={["Yes","No"]} onChange={handleToggle}
-                      disabled={!isFieldEditable} />
+                      disabled={!isFieldEditable || stayedIntubated(formData)} />
+                    {stayedIntubated(formData) && (
+                      <div className="field-hint" style={{ fontSize: 12, color: "#64748b", marginTop: 4 }}>
+                        Filled from 9 (a) Remained intubated after resus. Change 9 (a) to change this.
+                      </div>
+                    )}
                   </FieldWrap>
                 </div>
 

@@ -503,6 +503,8 @@ class PostnatalDay1(Base):
     # SURFACTANT
     surfactant_required = Column(Boolean, nullable=True)
     surfactant_indication = Column(String, nullable=True)
+    # LUS score 1-18 when the indication is "LUS based" or "Both" (PI 2026-12-08)
+    lus_score = Column(Integer, nullable=True)
     cpap_cm = Column(Float, nullable=True)
     fio2_percent = Column(Float, nullable=True)
     surfactant_method = Column(String, nullable=True)
