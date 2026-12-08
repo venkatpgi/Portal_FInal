@@ -2842,7 +2842,11 @@ export default function MetabRenalVascEyeLog() {
                 <span className="rcn-yn-label">22. Location</span>
               </div>
               <PillMulti
-                options={helperLocationOptions({ selected: tailData.location })}
+                options={helperLocationOptions({
+                  selected: tailData.location,
+                  enrollmentId,
+                  site: patientData?.site_name || patientData?.site,
+                })}
                 labelOf={opt => locationLabel(opt, { enrollmentId, site: patientData?.site_name || patientData?.site })}
                 value={tailData.location || []}
                 onChange={v => setTail("location", v)}

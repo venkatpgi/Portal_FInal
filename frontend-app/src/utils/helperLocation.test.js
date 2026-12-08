@@ -28,6 +28,32 @@ test("PGIMER buttons show the AMCC ward; other sites the area only", () => {
   expect(locationLabel("NICU", { enrollmentId: "03-A-002" })).toBe("NICU");
 });
 
+test("GMCH Chandigarh and AMC wards (PI 2026-12-07)", () => {
+  const gmch = { enrollmentId: "02-A-001" };
+  expect(locationLabel("DR", gmch)).toBe("DR (CLR)");
+  expect(locationLabel("NICU", gmch)).toBe("NICU");
+  expect(locationLabel("Nursery", gmch)).toBe("Nursery (ICN)");
+  expect(locationLabel("Transitional nursery", gmch)).toBe("Transitional nursery (Post natal ward)");
+  expect(locationLabel("HDU", gmch)).toBe("HDU");
+  const amc = { enrollmentId: "06-B-010" };
+  expect(locationLabel("HDU", amc)).toBe("HDU");
+  expect(locationLabel("Transitional nursery", amc)).toBe("Transitional nursery (Post natal ward)");
+  expect(locationLabel("Other ICU", amc)).toBe("Other ICU (CICU)");
+  expect(locationLabel("DR", amc)).toBe("DR");
+  expect(locationLabel("Nursery", { site: "GMCH" })).toBe("Nursery (ICN)");
+  expect(locationLabel("Nursery", { site: "GMCH-A" })).toBe("Nursery");
+});
+
+test("Other ICU (CICU) is offered to AMC babies only", () => {
+  expect(helperLocationOptions({ enrollmentId: "06-B-010" })).toEqual([...LOCATION_AREAS, "Other ICU"]);
+  expect(helperLocationOptions({ site: "AMC", noDR: true })).toContain("Other ICU");
+  expect(helperLocationOptions({ enrollmentId: "02-A-001" })).toEqual(LOCATION_AREAS);
+  expect(helperLocationOptions({ enrollmentId: "01-C-099" })).toEqual(LOCATION_AREAS);
+  // A saved Other ICU elsewhere is still shown, never dropped.
+  expect(helperLocationOptions({ enrollmentId: "02-A-001", selected: ["Other ICU"] }))
+    .toEqual([...LOCATION_AREAS, "Other ICU"]);
+});
+
 test("earlier labels map onto the generic areas; unknown values are kept", () => {
   expect(normalizeHelperLocations(["Step-down/Nursery", "KMC-N", "AMCC-4A (NICU)", "AMCC-1C(NURSERY)"]))
     .toEqual(["Nursery", "KMC nursery", "NICU", "Transitional nursery"]);

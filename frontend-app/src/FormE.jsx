@@ -1342,6 +1342,8 @@ export default function FormE() {
                   </label>
                   <div className="rx-horizontal-group" style={{ flexWrap:"wrap" }}>
                     {helperLocationOptions({
+                      enrollmentId: formData.enrollment_id,
+                      site: formData.site_name,
                       selected: formData.area_of_admission
                         ? [formData.area_of_admission]
                         : [],

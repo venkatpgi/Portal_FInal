@@ -16,7 +16,14 @@ export const LOCATION_AREAS = [
   "KMC nursery",
 ];
 
-/** Ward names per site, by enrolment-ID site prefix. Other sites: none yet. */
+/** Areas only some sites have (PI 2026-12-07): AMC's CICU is not a newborn
+ *  unit, so it is its own area, offered to AMC babies only. */
+export const SITE_EXTRA_AREAS = {
+  "06": ["Other ICU"],
+};
+
+/** Ward names per site, by enrolment-ID site prefix. A site with no ward for
+ *  an area shows the area name. */
 const SITE_WARDS = {
   "01": {   // PGIMER, PI 2026-11-04
     DR: "AMCC 1A",
@@ -25,6 +32,22 @@ const SITE_WARDS = {
     "Transitional nursery": "AMCC 1C, LR nursery",
     "KMC nursery": "AMCC 5C",
   },
+  "02": {   // GMCH Chandigarh, PI 2026-12-07
+    DR: "CLR",
+    NICU: "NICU",
+    Nursery: "ICN",
+    "Transitional nursery": "Post natal ward",
+  },
+  "06": {   // AMC Dibrugarh, PI 2026-12-07
+    HDU: "HDU",
+    "Transitional nursery": "Post natal ward",
+    "Other ICU": "CICU",
+  },
+};
+
+/** Site code (users / screening) → enrolment-ID prefix. */
+const SITE_PREFIX = {
+  PGIMER: "01", GMCH: "02", IOG: "03", AFMC: "04", "GMCH-A": "05", AMC: "06",
 };
 
 /** Earlier labels → generic area (old generic chips; AMCC labels saved on training). */
@@ -46,7 +69,8 @@ function sitePrefix({ site, enrollmentId } = {}) {
   const m = String(enrollmentId || "").trim().match(/^(\d{2})-/);
   if (m) return m[1];
   const s = String(site || "").trim().toUpperCase();
-  return s === "PGIMER" || s === "01" ? "01" : null;
+  if (/^\d{2}$/.test(s)) return s;
+  return SITE_PREFIX[s] || null;
 }
 
 export function isPgimerBaby(ctx = {}) {
@@ -72,15 +96,19 @@ export function formDAdmissionArea(d) {
   return normalizeHelperLocation(d?.transferred_out_location);
 }
 
-/** Values to offer. noDR for Form D. A saved value not in the list is kept. */
-export function helperLocationOptions({ selected, noDR = false } = {}) {
-  const base = noDR ? LOCATION_AREAS.filter((a) => a !== "DR") : LOCATION_AREAS;
+/** Values to offer. noDR for Form D. A saved value not in the list is kept.
+ *  enrollmentId / site add that site's own areas (AMC: Other ICU). */
+export function helperLocationOptions({ selected, noDR = false, enrollmentId, site } = {}) {
+  const all = [...LOCATION_AREAS, ...(SITE_EXTRA_AREAS[sitePrefix({ site, enrollmentId })] || [])];
+  const base = noDR ? all.filter((a) => a !== "DR") : all;
   const extras = (selected || []).filter((v) => v && !base.includes(v));
   return [...base, ...extras];
 }
 
-/** Button text: "NICU (AMCC 4A / 4B)" where the site has a ward name. */
+/** Button text: "NICU (AMCC 4A / 4B)" where the site has a ward name; the
+ *  area alone when the ward is called the same ("HDU", not "HDU (HDU)"). */
 export function locationLabel(value, ctx = {}) {
   const ward = (SITE_WARDS[sitePrefix(ctx)] || {})[value];
-  return ward ? `${value} (${ward})` : value;
+  if (!ward || ward.trim().toLowerCase() === String(value || "").trim().toLowerCase()) return value;
+  return `${value} (${ward})`;
 }
