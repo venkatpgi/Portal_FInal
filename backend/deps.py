@@ -159,7 +159,8 @@ def get_current_user(
 # logout, change password) are never blocked. Add a site on its go-live day.
 # ============================================================================
 WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
-WRITE_EXEMPT_PATH_PREFIXES = ("/auth/", "/reports/")  # running a report is a read
+# running a report is a read; the dry run log is kept before a site goes live (PI 2026-12-09)
+WRITE_EXEMPT_PATH_PREFIXES = ("/auth/", "/reports/", "/dry-run-log")
 TRAINING_SITE_URL = "https://training.portaltrial.in"
 
 
@@ -226,6 +227,8 @@ OVERSIGHT_ALLOWED_WRITE_PATTERNS = (
     re.compile(r"^/sae-report/\d+/withdraw$"),
     re.compile(r"^/adverse-events/suggestions/[^/]+/dismiss$"),
     re.compile(r"^/followup-bookings/clinic/[^/]+$"),
+    # Dry run log: the Project Scientist adds rows for any site (PI 2026-12-09)
+    re.compile(r"^/dry-run-log/(\d+)?$"),
 )
 # PTS3 (tech_support) reads records to reproduce bugs, but never sees
 # participant identity, quality / analytics dashboards or generated reports.

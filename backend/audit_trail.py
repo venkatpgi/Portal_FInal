@@ -43,7 +43,7 @@ SKIP_TABLES = frozenset({
 REDACT_COLUMNS = frozenset({
     "mother_name", "mother_name_first", "mother_name_surname", "mother_first_name", "mother_surname",
     "husband_name", "husband_first_name", "husband_surname", "baby_name",
-    "baby_uid", "maternal_uid", "mother_uid", "hospital_admission_number", "annual_number",
+    "baby_uid", "uhid", "maternal_uid", "mother_uid", "hospital_admission_number", "annual_number",
     "mother_contact", "husband_contact", "contact_mother", "contact_husband", "reporter_contact",
     "address", "house", "city", "district", "state", "pincode", "landmark", "email", "email_address",
     "consent_signature_image", "pi_signature_image",

@@ -1501,3 +1501,35 @@ FORM_H_YES_NO_TEXT_PATCHES = [
     END $$;
     """,
 ]
+
+
+# Dry run log (PI 2026-12-09, models.DryRunLogEntry). create_all makes it on a
+# fresh database; this covers a deploy whose create_all ran before the model.
+DRY_RUN_LOG_TABLE_PATCHES = [
+    """
+    CREATE TABLE IF NOT EXISTS dry_run_log (
+        id SERIAL PRIMARY KEY,
+        site_name VARCHAR NOT NULL,
+        serial_no INTEGER NOT NULL,
+        uhid VARCHAR,
+        gestation_weeks INTEGER,
+        gestation_days INTEGER,
+        enrollment_date DATE,
+        blender_used VARCHAR,
+        pulse_oximeter_used VARCHAR,
+        stopwatch_used VARCHAR,
+        outcome TEXT,
+        blender_exit_seconds INTEGER,
+        remarks TEXT,
+        created_by VARCHAR,
+        created_at TIMESTAMP WITH TIME ZONE,
+        updated_by VARCHAR,
+        updated_at TIMESTAMP WITH TIME ZONE,
+        is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
+        deleted_at TIMESTAMP WITH TIME ZONE,
+        deleted_by VARCHAR
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS ix_dry_run_log_id ON dry_run_log (id)",
+    "CREATE INDEX IF NOT EXISTS ix_dry_run_log_site_name ON dry_run_log (site_name)",
+]

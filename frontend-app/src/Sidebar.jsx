@@ -7,7 +7,7 @@ import {
   Activity, Eye, Stethoscope, TrendingUp, BarChart3,
   Building2, Cpu, ShieldAlert, ClipboardList, FileText,
   LayoutDashboard, LogOut, Check, Lock, ChevronRight, Menu, X, Search,
-  CalendarClock,
+  CalendarClock, Timer,
 } from 'lucide-react';
 import { useFormProgress } from './context/FormProgressContext';
 import QuickSwitch from './components/QuickSwitch';
@@ -597,6 +597,12 @@ export default function Sidebar({ currentForm }) {
             className={({ isActive }) => `sidebar-dash-link${isActive ? ' active' : ''}`}>
             <Hospital size={14} strokeWidth={2} />
             <span>Log of All Births</span>
+          </NavLink>
+          <NavLink to="/dry-run-log"
+            onClick={(e) => guardedNavigate(e, '/dry-run-log')}
+            className={({ isActive }) => `sidebar-dash-link${isActive ? ' active' : ''}`}>
+            <Timer size={14} strokeWidth={2} />
+            <span>Dry run log</span>
           </NavLink>
           <NavLink to="/follow-up"
             onClick={(e) => guardedNavigate(e, '/follow-up')}
