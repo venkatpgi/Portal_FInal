@@ -67,6 +67,16 @@ and, once saved, links back to the log entry (`PATCH /ga-check/{id}/link`).
 
 ---
 
+### Form A from the Gestation Log (PI 2026-12-08)
+- The log asks for the mother's **first name (required) and surname** separately (`mother_first_name`,
+  `mother_surname`, encrypted; `mother_name` stays the two joined, for search, matching and older entries;
+  `ga_check.ga_check_name_parts`). Form A takes the parts as logged instead of splitting `mother_name`. An older
+  client that sends only `mother_name` still works (parts left empty). Hidden like the other identity fields from
+  users without identity access.
+- The log entry's **site** carries over to Form A: shown, not asked again.
+- Ticks and unlocked forms on the sidebar belong to the baby the page is on: a late status for the previous baby
+  is ignored (`FormProgressContext`), so a new Form A starts with fresh ticks.
+
 ### Form A save rules (audit 2026-12-07)
 - **Gestation days 0–6** on the server too (`schemas.ScreeningCreate`); "30w 7d" was refused only on the web.
 - **Consent and signature times** are the IST wall clock, like every other time on the form and the tablet
@@ -162,6 +172,23 @@ direct API call), not just the browser's own sidebar lock.
 
 ---
 
+### Form B checks added 2026-12-08 (PI)
+- **Enrollment ID sequence** (`baby_uid_duplicate.enrollment_sequence_check`, `GET /birth-resuscitation/
+  check-enrollment-id`, `GET /birth-resuscitation/next-enrollment-id`): a series is site + blender letter
+  ("01-D-"); the expected ID is the highest serial already saved in that series by any other baby + 1 (a twin
+  counts; this baby's own saved ID never asks again; serials **900+ are test babies**, never asked about and not
+  counted). The next ID is shown as soon as the letter is typed. A number that is not next is **asked once, not
+  blocked** (OK = save with this ID): the blender shows the real number and gaps can be genuine.
+- **35. Cord clamping time (sec)** is worked out from **11. Time of birth** and **34. Cord clamped at**; it is not
+  typed. Clearing 34 clears 35 (only when 11 or 34 is edited, never on opening the form).
+- **28. Duration of PPV ≥ 36. Time to spontaneous respiratory efforts** (refused at Save, B4).
+- **Resuscitation failure = Yes is not offered** when 36 (spontaneous efforts) has a time: the baby responded; clear
+  36 first if it is wrong.
+- **Times** (time of birth, cord clamp, MM:SS timers): clock-face picker or typed HH:MM[:SS]. A picked time is kept
+  as picked; a time after now comes back to now; a time before the Form A screening time is kept with a message and
+  Save refuses it (server: chapter "Form B save rules" below).
+- Options are shown in sentence case with full words; the stored values are unchanged (short codes stay stored).
+
 ### Form B save rules (audit 2026-12-07)
 - **Date / time of birth** (`birth_time_rules.py`): refused (422) if in the future (5 min clock grace) or
   before the Form A screening date-time, **only when it changes**, so an older record still saves.
@@ -195,6 +222,17 @@ direct API call), not just the browser's own sidebar lock.
 (HDP type only with HDP Yes, MgSO4 date/GA only with MgSO4 Yes, LDDI hours only with "Known", assisted-conception
 method only with Artificial, etc.); otherwise it is sent empty, so a stale answer goes on the next save.
 
+### Form C checks added 2026-12-08 (PI)
+Asked once at Save ("check"), never blocking:
+- **30. pPROM = No** while Form B's indication for delivery includes pPROM.
+- **33. Baseline fetal tachycardia vs 47. Fetal tachycardia**: one Yes and the other No ("Not known" is not a
+  conflict).
+- **14. Multiple pregnancy = Yes is not offered** when the Gestation Log entry, Form A and Form B all say one baby
+  (`GET /screenings/{id}/babies` `gestation_log_babies`); correct the source record if it is wrong.
+- **24 (a) FGR centile**: once FGR = Yes, a centile 1–100 **or** "Not known" ticked (stored as the text
+  "Not known" in `fgr_centile`).
+- Every error names its field; Yes / No answers are coloured (Yes green, No red); long option lists wrap.
+
 ## Form D — Day-1 postnatal (`postnatal_day1`)
 
 - **GA method NBS**: if the NBS GA differs from Form B GA by > 14 days, a
@@ -209,6 +247,16 @@ method only with Artificial, etc.); otherwise it is sent empty, so a stale answe
 **Surfactant details (audit 2026-12-07).** Saved only while Surfactant = Yes, and each sub-detail only while its
 own answer shows it (InSurE premedication, LISA device, adverse effects); "remained intubated" only with ET
 intubation Yes. A typed LISA device that is not in the list reopens as Other + its name.
+
+### Form D checks added 2026-12-08 (PI)
+- **11 (a)(i) LUS score 1–18** (`postnatal_day1.lus_score`), asked only when the surfactant indication is
+  "LUS based" or "Both"; saved only then (server refuses outside 1–18).
+- **9. ET intubation for resuscitation vs Form B 29 (intubation)**: both answered and different -> asked once at Save.
+- **9 (a) Remained intubated vs 11 (g) surfactant method**: remained intubated with LISA or InSurE, or "Remained
+  intubated" as the method without 9 (a) = Yes -> asked once at Save.
+- **15 follows 9 (a)**: remained intubated = Yes sets 15 (intubation after resuscitation) to Yes and locks it; when
+  that stops being true, 15 is asked again.
+- LISA device names shown in full; stored codes unchanged.
 
 ## Form E — NICU admission (`nicu_admission`)
 
@@ -231,3 +279,9 @@ intubation Yes. A typed LISA device that is not in the list reopens as Other + i
 
 ### Form E save rule (audit 2026-12-07)
 Admission date/time in the future (5 min grace, IST) is refused (422) on the server too, only when it changes.
+
+### Form E changes 2026-12-09 (PI)
+- **Temperatures** (delivery room, skin, axillary on admission): the on-screen caution outside 35–38 °C stays, but a
+  saved value **no longer raises a data query** (`range_rules` `query=False`); still refused outside 25–42 °C.
+- **Area of admission** auto-filled from Form D shows just that area, not every option.
+- Form order follows the CRF: Form E -> Helper 1 Daily Monitoring Sheet -> Helper 2 (Next / Back buttons).

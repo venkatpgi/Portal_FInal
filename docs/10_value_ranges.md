@@ -68,3 +68,12 @@ Facts carry the values only, so a confirmed query stays closed until the value i
 | Flow rate (L/min) | up to 20 | 0–30 |
 
 Same limits as Form J / Helper 2 (`range_rules.py` `k_fio2`, `k_flow`).
+
+## Caution only, no data query (PI 2026-12-09)
+A rule with `query=False` (`range_rules.Rule.query`) keeps its on-screen caution and refuse limits but raises no
+`VALUE_OUT_OF_RANGE` query once saved: Form E delivery-room, skin and axillary temperatures. Open queries of such a
+rule are closed automatically (resolved) on the next run; on trial the three that existed were already confirmed
+correct (2026-12-09). Form D LUS score: 1–18 (refused outside).
+
+The caution panel can be closed (x) and hides itself after 6 s unless a value is impossible; a new or changed
+warning shows it again. The outline on the field stays.

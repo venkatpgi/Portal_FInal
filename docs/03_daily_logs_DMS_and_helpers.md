@@ -243,3 +243,7 @@ All times IST (`clinical_time.clinical_now`). A reading or value already saved, 
   an active Override & Unlock, like the PUT routes (403). A correction saved during an override keeps the day
   locked: the client's submission status is ignored (`main.helper_day_changes`).
 - Tablet app: these refusals are new; its offline queue must show them rather than retry for ever.
+
+## Ward names (2026-12-07/08)
+Helper 4 Location and the View Entries Outcome show the site's ward names for **GMCH Chandigarh and AMC** as well as
+PGIMER (`utils/helperLocation.js` `SITE_WARDS` = `baby_location.SITE_WARDS`).
