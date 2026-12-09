@@ -39,6 +39,7 @@ import ViewEntries from "./ViewEntries";
 import HelperFormRecords from "./HelperFormRecords";
 import LogOfAllBirths from "./LogOfAllBirths";
 import GACheckLog from "./GACheckLog";
+import DryRunLog from "./DryRunLog";
 import AuditTrail from "./AuditTrail";
 import DataQueries from "./DataQueries";
 import ReportBuilder from "./ReportBuilder";
@@ -312,6 +313,7 @@ function AppContent() {
                       <Route path="/helper-form-records" element={<ProtectedRoute><HelperFormRecords /></ProtectedRoute>} />
                       <Route path="/ga-check" element={<ProtectedRoute><GACheckLog /></ProtectedRoute>} />
                       <Route path="/log-of-all-births" element={<ProtectedRoute><LogOfAllBirths /></ProtectedRoute>} />
+                      <Route path="/dry-run-log" element={<ProtectedRoute><DryRunLog /></ProtectedRoute>} />
                       <Route path="/audit-trail" element={<ProtectedRoute><AuditTrail /></ProtectedRoute>} />
                       <Route path="/data-queries" element={<ProtectedRoute><DataQueries /></ProtectedRoute>} />
                       <Route path="/reports" element={<ProtectedRoute><ReportBuilder /></ProtectedRoute>} />
