@@ -11,7 +11,7 @@ import PortalDateInput from "./components/PortalDateInput";
 import { formatDateToDDMMYYYY, realCalendarDateYmd } from "./utils/datetime";
 import { SITE_ORDER, siteDisplayName } from "./utils/siteNames";
 import {
-  BLANK_ROW, YES_NO_FIELDS, apiErrorText, formatGestation, formatMinSec, rowErrors, sanitizeUhid, toEditable,
+  BLANK_ROW, EXIT_MAX_MINUTES, GA_MAX_WEEKS, GA_MIN_WEEKS, OUTCOMES, YES_NO_FIELDS, exitError, apiErrorText, formatGestation, formatMinSec, rowErrors, sanitizeUhid, toEditable,
   toPayload, uhidFormatError, uhidPlaceholder,
 } from "./utils/dryRunLog";
 import "./DryRunLog.css";
@@ -99,6 +99,12 @@ export default function DryRunLog() {
     setErrors((e) => ({ ...e, [key]: undefined, ...(key.startsWith("gestation") ? { gestation: undefined } : {}) }));
   };
 
+  // Digits only; the error under the boxes says what is wrong (seconds over 59, too many minutes).
+  const setExit = (key, value) => {
+    set(key)(String(value).replace(/\D/g, ""));
+    setErrors((e) => ({ ...e, blender_exit: undefined }));
+  };
+
   const save = async () => {
     const found = rowErrors(draft, today);
     if (editingId === NEW && chooseSite && !draftSite) found.site = "Choose the site.";
@@ -164,10 +170,11 @@ export default function DryRunLog() {
       </td>
       <td>
         <div className="drl-ga">
-          <input type="number" min={20} max={44} value={draft.gestation_weeks} aria-label="Gestation weeks"
+          <input type="number" min={GA_MIN_WEEKS} max={GA_MAX_WEEKS} value={draft.gestation_weeks} aria-label="Gestation weeks"
                  onChange={(e) => set("gestation_weeks")(e.target.value)} />
           <span>weeks</span>
-          <input type="number" min={0} max={6} value={draft.gestation_days} aria-label="Gestation days"
+          <input type="number" min={0} max={Number(draft.gestation_weeks) === GA_MAX_WEEKS ? 0 : 6}
+                 value={draft.gestation_days} aria-label="Gestation days"
                  onChange={(e) => set("gestation_days")(e.target.value)} />
           <span>days</span>
         </div>
@@ -181,16 +188,29 @@ export default function DryRunLog() {
       {YES_NO_FIELDS.map((f) => (
         <td key={f.key}><YesNoSelect value={draft[f.key]} onChange={set(f.key)} label={f.label} /></td>
       ))}
-      <td><textarea rows={2} value={draft.outcome} maxLength={500} aria-label="Outcome"
-                    onChange={(e) => set("outcome")(e.target.value)} /></td>
       <td>
-        <input value={draft.blender_exit} placeholder="min:sec" aria-label="Blender exit time from birth"
-               className="drl-time" onChange={(e) => set("blender_exit")(e.target.value)} />
-        {err("blender_exit")}
+        <select value={draft.outcome} aria-label="Outcome" onChange={(e) => set("outcome")(e.target.value)}>
+          <option value="">Select</option>
+          {OUTCOMES.map((o) => <option key={o} value={o}>{o}</option>)}
+        </select>
+      </td>
+      <td>
+        <div className="drl-ga">
+          <input inputMode="numeric" maxLength={4} value={draft.exit_min} aria-label="Blender exit minutes"
+                 title={`0 to ${EXIT_MAX_MINUTES}`}
+                 onChange={(e) => setExit("exit_min", e.target.value)} />
+          <span>min</span>
+          <input inputMode="numeric" maxLength={2} value={draft.exit_sec} aria-label="Blender exit seconds"
+                 title="0 to 59"
+                 onChange={(e) => setExit("exit_sec", e.target.value)} />
+          <span>sec</span>
+        </div>
+        {errors.blender_exit ? err("blender_exit")
+          : exitError(draft.exit_min, draft.exit_sec) && <div className="drl-err">{exitError(draft.exit_min, draft.exit_sec)}</div>}
       </td>
       <td><textarea rows={2} value={draft.remarks} maxLength={2000} aria-label="Remarks"
                     onChange={(e) => set("remarks")(e.target.value)} /></td>
-      <td className="drl-actions drl-actions--edit">
+      <td className="drl-actions drl-actions--stack">
         <button type="button" className="drl-btn drl-btn--primary" onClick={save} disabled={saving}>
           <Save size={14} /> {saving ? "Saving…" : "Save"}
         </button>
@@ -203,17 +223,17 @@ export default function DryRunLog() {
 
   const viewCells = (row) => (
     <>
-      <td>{row.site_name}</td>
+      <td className="drl-site">{row.site_name}</td>
       <td className="drl-sno">{row.serial_no}</td>
-      <td>{row.uhid_hidden ? <span className="drl-empty" title="Your role does not see identifiers">Hidden</span>
+      <td className="drl-num">{row.uhid_hidden ? <span className="drl-empty" title="Your role does not see identifiers">Hidden</span>
                            : (row.uhid || <span className="drl-empty">—</span>)}</td>
       <td>{formatGestation(row.gestation_weeks, row.gestation_days) || <span className="drl-empty">—</span>}</td>
-      <td>{row.enrollment_date ? formatDateToDDMMYYYY(row.enrollment_date) : <span className="drl-empty">—</span>}</td>
+      <td className="drl-num">{row.enrollment_date ? formatDateToDDMMYYYY(row.enrollment_date) : <span className="drl-empty">—</span>}</td>
       {YES_NO_FIELDS.map((f) => <td key={f.key}><YesNoText value={row[f.key]} /></td>)}
-      <td className="drl-text">{row.outcome || <span className="drl-empty">—</span>}</td>
-      <td>{formatMinSec(row.blender_exit_seconds) || <span className="drl-empty">—</span>}</td>
+      <td>{row.outcome || <span className="drl-empty">—</span>}</td>
+      <td className="drl-num">{formatMinSec(row.blender_exit_seconds) || <span className="drl-empty">—</span>}</td>
       <td className="drl-text">{row.remarks || <span className="drl-empty">—</span>}</td>
-      <td className="drl-actions">
+      <td className="drl-actions drl-actions--stack">
         {row.can_edit && editingId === null && (
           <>
             <button type="button" className="drl-btn" onClick={() => startEdit(row)} aria-label={`Edit S.No ${row.serial_no}`}>
@@ -279,8 +299,8 @@ export default function DryRunLog() {
               <th className="drl-c-ga">Gestation</th>
               <th className="drl-c-date">Date of enrollment</th>
               {YES_NO_FIELDS.map((f) => <th key={f.key} className="drl-c-yn">{f.label}</th>)}
-              <th className="drl-c-text">Outcome</th>
-              <th className="drl-c-exit">Blender exit time from birth (minutes:seconds)</th>
+              <th className="drl-c-outcome">Outcome</th>
+              <th className="drl-c-exit">Blender exit time from birth</th>
               <th className="drl-c-text">Remarks (problems in the dry run)</th>
               <th className="drl-actions-head" aria-label="Actions" />
             </tr>

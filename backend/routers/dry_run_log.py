@@ -62,6 +62,9 @@ SITES = ("PGIMER", "GMCH", "GMCH-A", "AMC", "AFMC", "IOG")
 MAX_EXIT_SECONDS = 24 * 60 * 60 - 1   # under a day from birth
 
 YesNo = Optional[Literal["Yes", "No"]]
+OUTCOMES = ("Responded", "Exit")   # PI 2026-12-09
+GA_MIN_WEEKS, GA_MAX_WEEKS = 25, 35   # 25 weeks 0 days to 35 weeks 0 days (PI 2026-12-09)
+GA_RANGE_TEXT = "Gestation must be from 25 weeks 0 days to 35 weeks 0 days."
 
 
 class DryRunLogIn(BaseModel):
@@ -73,7 +76,7 @@ class DryRunLogIn(BaseModel):
     blender_used: YesNo = None
     pulse_oximeter_used: YesNo = None
     stopwatch_used: YesNo = None
-    outcome: Optional[str] = Field(None, max_length=500)
+    outcome: Optional[Literal["Responded", "Exit"]] = None
     blender_exit_seconds: Optional[int] = None
     remarks: Optional[str] = Field(None, max_length=2000)
 
@@ -85,7 +88,12 @@ class DryRunLogIn(BaseModel):
             raise ValueError("Enter the UHID.")
         return v
 
-    @field_validator("outcome", "remarks")
+    @field_validator("outcome", mode="before")
+    @classmethod
+    def _outcome(cls, v):
+        return (v or "").strip() or None if isinstance(v, str) or v is None else v
+
+    @field_validator("remarks")
     @classmethod
     def _text(cls, v):
         v = (v or "").strip()
@@ -112,12 +120,14 @@ class DryRunLogIn(BaseModel):
             return self
         if w is None:
             raise ValueError("Enter the gestation weeks as well as the days.")
-        if not 20 <= w <= 44:
-            raise ValueError("Gestation weeks must be between 20 and 44.")
+        if not GA_MIN_WEEKS <= w <= GA_MAX_WEEKS:
+            raise ValueError(GA_RANGE_TEXT)
         if d is None:
             self.gestation_days = 0
         elif not 0 <= d <= 6:
-            raise ValueError("Gestation days must be between 0 and 6.")
+            raise ValueError(GA_RANGE_TEXT)
+        if w == GA_MAX_WEEKS and self.gestation_days:
+            raise ValueError(GA_RANGE_TEXT)
         return self
 
 

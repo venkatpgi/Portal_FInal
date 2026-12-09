@@ -48,7 +48,7 @@ def db(monkeypatch):
 def row(**kw):
     base = {"uhid": "20260001", "gestation_weeks": 28, "gestation_days": 3, "enrollment_date": "2026-12-01",
             "blender_used": "Yes", "pulse_oximeter_used": "No", "stopwatch_used": "Yes",
-            "outcome": "Admitted to NICU", "blender_exit_seconds": 7 * 60 + 30, "remarks": "Blender alarm"}
+            "outcome": "Responded", "blender_exit_seconds": 7 * 60 + 30, "remarks": "Blender alarm"}
     base.update(kw)
     return drl.DryRunLogIn(**base)
 
@@ -173,7 +173,10 @@ def test_global_pi_must_name_a_site(db):
 @pytest.mark.parametrize("bad", [
     {"uhid": "  "},
     {"enrollment_date": "2099-01-01"},
-    {"gestation_weeks": 50},
+    {"gestation_weeks": 24, "gestation_days": 6},
+    {"gestation_weeks": 36, "gestation_days": 0},
+    {"gestation_weeks": 35, "gestation_days": 1},
+    {"outcome": "Admitted to NICU"},
     {"gestation_days": 7},
     {"gestation_weeks": None, "gestation_days": 2},
     {"blender_used": "Maybe"},
@@ -209,3 +212,13 @@ def test_changes_are_audited_without_the_uhid(db):
     assert logs[0].new_values["uhid"] == "[redacted]"
     assert logs[1].new_values["remarks"] == "Pulse oximeter probe fell off"
     assert "uhid" not in logs[1].new_values
+
+
+@pytest.mark.parametrize("w,d", [(25, 0), (35, 0), (35, None), (30, 6)])
+def test_gestation_limits(w, d):
+    assert row(gestation_weeks=w, gestation_days=d).gestation_weeks == w
+
+
+def test_outcome_is_responded_or_exit():
+    assert row(outcome="Exit").outcome == "Exit"
+    assert row(outcome=" ").outcome is None

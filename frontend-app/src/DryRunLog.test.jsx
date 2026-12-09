@@ -18,7 +18,7 @@ jest.mock("./components/PortalDateInput", () => ({
 const ROW = {
   id: 4, site_name: "IOG", serial_no: 1, uhid: "20260001", uhid_hidden: false, gestation_weeks: 28, gestation_days: 3,
   enrollment_date: "2026-12-01", blender_used: "Yes", pulse_oximeter_used: "No", stopwatch_used: null,
-  outcome: "Admitted to NICU", blender_exit_seconds: 450, remarks: "Blender alarm", can_edit: true,
+  outcome: "Responded", blender_exit_seconds: 450, remarks: "Blender alarm", can_edit: true,
 };
 
 function serve(data) {
@@ -51,13 +51,20 @@ test("a site sees its own sheet and adds a row", async () => {
   fireEvent.change(screen.getByLabelText("Date of enrollment"), { target: { value: "2026-12-02" } });
   fireEvent.change(screen.getByLabelText("Gestation weeks"), { target: { value: "29" } });
   fireEvent.change(screen.getByLabelText("PORTAL blender used"), { target: { value: "Yes" } });
-  fireEvent.change(screen.getByLabelText("Blender exit time from birth"), { target: { value: "5:05" } });
+  expect([...screen.getByLabelText("Outcome").options].map((o) => o.textContent)).toEqual(["Select", "Responded", "Exit"]);
+  fireEvent.change(screen.getByLabelText("Outcome"), { target: { value: "Exit" } });
+  fireEvent.change(screen.getByLabelText("Blender exit minutes"), { target: { value: "5" } });
+  fireEvent.change(screen.getByLabelText("Blender exit seconds"), { target: { value: "75" } });
+  expect(screen.getByText("Seconds must be 0 to 59.")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Blender exit seconds"), { target: { value: "0a5" } });
+  expect(screen.getByLabelText("Blender exit seconds").value).toBe("05");   // digits only
   fireEvent.click(screen.getByText("Save"));
   await waitFor(() => expect(api.post).toHaveBeenCalled());
   const [url, body] = api.post.mock.calls[0];
   expect(url).toBe("/dry-run-log/");
   expect(body).toMatchObject({ uhid: "20260002", gestation_weeks: 29, gestation_days: 0, blender_used: "Yes",
-                               blender_exit_seconds: 305, enrollment_date: "2026-12-02" });
+                               blender_exit_seconds: 305, enrollment_date: "2026-12-02",
+                               outcome: "Exit" });
   expect(body.site_name).toBeUndefined();
 });
 
