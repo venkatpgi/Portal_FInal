@@ -16,6 +16,7 @@ import {
   FileSpreadsheet,
   HeartPulse,
   ClipboardCheck,
+  Timer,
 } from "lucide-react";
 import { NavLink } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
@@ -180,6 +181,15 @@ export default function DashboardSidebar({
             className={workspaceNavClass}
           >
             <CalendarClock size={14} aria-hidden="true" /> Follow-up list
+          </NavLink>
+        )}
+        {canUseShiftReport(user) && (
+          <NavLink
+            to="/dry-run-log"
+            onClick={onClose}
+            className={workspaceNavClass}
+          >
+            <Timer size={14} aria-hidden="true" /> Dry run log
           </NavLink>
         )}
         {canUseReports(user) && (

@@ -22,6 +22,7 @@ export const AUDIT_TABLE_LABELS = {
   adverse_events: "AE List — Adverse Events",
   sae_list: "SAE List — SAE Listing",
   participant_pii: "Participant PII",
+  dry_run_log: "Dry run log",
 };
 
 export function auditTableLabel(tableName) {

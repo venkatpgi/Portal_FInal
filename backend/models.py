@@ -2684,3 +2684,38 @@ class AEDismissal(Base):
     reason = Column(Text, nullable=False)
     dismissed_by = Column(String, nullable=True)
     created_at = Column(DateTime, default=utcnow)
+
+
+# ==========================================================
+# DRY RUN LOG (PI 2026-12-09): replaces the sites' dry run Google Sheet.
+# One row per baby in the dry run of the PORTAL devices (blender, pulse
+# oximeter, stopwatch). Site-wise: each site sees its own rows; PGIMER's
+# Site PI / Site Scientist and the central roles see every site
+# (routers/dry_run_log.py). serial_no is the site's S.No, given once and
+# never reused. Not trial data: no enrollment_id.
+# ==========================================================
+class DryRunLogEntry(Base):
+    __tablename__ = "dry_run_log"
+
+    id = Column(Integer, primary_key=True, index=True)
+    site_name = Column(String, index=True, nullable=False)
+    serial_no = Column(Integer, nullable=False)
+
+    uhid = Column(EncryptedString, nullable=True)        # baby's hospital UHID (identity: encrypted)
+    gestation_weeks = Column(Integer, nullable=True)
+    gestation_days = Column(Integer, nullable=True)
+    enrollment_date = Column(Date, nullable=True)
+    blender_used = Column(String, nullable=True)         # "Yes" / "No"
+    pulse_oximeter_used = Column(String, nullable=True)  # "Yes" / "No"
+    stopwatch_used = Column(String, nullable=True)       # "Yes" / "No"
+    outcome = Column(Text, nullable=True)
+    blender_exit_seconds = Column(Integer, nullable=True)  # from birth, shown as minutes:seconds
+    remarks = Column(Text, nullable=True)                # problems in the dry run
+
+    created_by = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=True)
+    updated_by = Column(String, nullable=True)
+    updated_at = Column(DateTime(timezone=True), nullable=True)
+    is_deleted = Column(Boolean, default=False, nullable=False)
+    deleted_at = Column(DateTime(timezone=True), nullable=True)
+    deleted_by = Column(String, nullable=True)
