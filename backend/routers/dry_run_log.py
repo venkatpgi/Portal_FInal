@@ -5,23 +5,22 @@ blender used, PORTAL pulse oximeter used, stopwatch timer used to record
 timings, outcome, blender exit timing (from birth), remarks (problems in the
 dry run).
 
-Who sees what (enforced here, not only in the page):
-  - Every site's staff: their own site's rows; they add, edit and delete them.
-  - PGIMER (coordinating centre) Site PI and Site Scientist: every site's rows;
-    they edit PGIMER's rows only.
-  - Global PI (superadmin, also the PGIMER PI's login) and the Project
-    Research Scientist III (Medical) (project_scientist / global_scientist):
-    every site, and they choose the site when adding a row (PI 2026-12-09).
-    Their dry run writes are let through in deps.OVERSIGHT_ALLOWED_WRITE_PATTERNS.
-  - Technical support: every site, read only.
+Who sees what (enforced here, not only in the page; PI 2026-12-09):
+  - Every site's staff (PGIMER's included): their own site's rows, with
+    UHIDs; they add, edit and delete them. No site role sees another site.
+  - Global PI (superadmin) and the Project Scientist (project_scientist):
+    every site, with UHIDs, and they choose the site when adding a row.
+    The Project Scientist's dry run writes are let through in
+    deps.OVERSIGHT_ALLOWED_WRITE_PATTERNS.
+  - No other central role (global_scientist, technical support) sees the
+    log: they have no site, so they are refused.
   - Everyone else: the site comes from their login; they never choose it.
   - UHID: the same per-site format as the hospital number on the forms
     (identity_rules.cr_error: 12 digits at PGIMER, serial/year at AMC,
     numbers only elsewhere). A stored UHID saved again unchanged is not
     re-checked.
-  - UHID: shown to everyone who sees the row, except roles that never see
-    identifiers (technical support). PGIMER's Site PI and Site Scientist see
-    every site's UHID (PI 2026-12-09), beyond the usual own-site rule.
+  - UHID: shown to everyone who sees the row (own site, or the two central
+    roles above).
 
 The dry run happens before a site goes live, so these writes are exempt from
 the "site not enrolling yet" block (deps.WRITE_EXEMPT_PATH_PREFIXES): the log
@@ -48,16 +47,15 @@ from sqlalchemy.orm import Session
 from audit_service import soft_delete_record, stamp_created, stamp_updated
 from clinical_time import clinical_today
 from db import get_db
-from deps import (ROLE_SITE_PI, ROLE_SITE_SCIENTIST, get_current_user, is_global, is_oversight,
-                  is_read_only, is_superadmin)
+from deps import ROLE_PROJECT_SCIENTIST, ROLE_SUPERADMIN, get_current_user, is_read_only
 from identity_rules import cr_error
 from models import DryRunLogEntry, User
 from pii_service import can_view_pii_for_site
 
 router = APIRouter(prefix="/dry-run-log", tags=["Dry run log"])
 
-COORDINATING_SITE = "PGIMER"
-ALL_SITE_SITE_ROLES = frozenset({ROLE_SITE_PI, ROLE_SITE_SCIENTIST})
+# The only roles that see every site's dry runs (PI 2026-12-09)
+ALL_SITE_ROLES = frozenset({ROLE_SUPERADMIN, ROLE_PROJECT_SCIENTIST})
 SITES = ("PGIMER", "GMCH", "GMCH-A", "AMC", "AFMC", "IOG")
 MAX_EXIT_SECONDS = 24 * 60 * 60 - 1   # under a day from birth
 
@@ -132,13 +130,13 @@ class DryRunLogIn(BaseModel):
 
 
 def sees_all_sites(user: User) -> bool:
-    role = (user.role or "").lower()
-    return is_global(user) or (role in ALL_SITE_SITE_ROLES and user.site_name == COORDINATING_SITE)
+    """Global PI and Project Scientist only; site roles never see another site."""
+    return (user.role or "").lower() in ALL_SITE_ROLES
 
 
 def chooses_site(user: User) -> bool:
     """Global PI and Project Scientist add rows for any site; others get their own."""
-    return is_superadmin(user) or is_oversight(user)
+    return sees_all_sites(user)
 
 
 def uhid_error(site: str | None, uhid: str | None) -> str | None:
@@ -174,9 +172,6 @@ def _visible_sites(user: User) -> list[str] | None:
 
 
 def can_see_uhid(user: User, site: str | None) -> bool:
-    role = (user.role or "").lower()
-    if role in ALL_SITE_SITE_ROLES and user.site_name == COORDINATING_SITE:
-        return True   # PGIMER PI / Site Scientist: every site's UHID (PI 2026-12-09)
     return can_view_pii_for_site(user, site)
 
 

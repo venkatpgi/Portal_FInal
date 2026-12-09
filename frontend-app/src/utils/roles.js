@@ -23,6 +23,15 @@ export function canUseShiftReport(user) {
   return isCentralReviewer(user) || (!!user?.site_name && (user?.role || "").toLowerCase() !== "tech_support");
 }
 
+/** Dry run log (PI 2026-12-09): site staff for their own site; the Global PI
+ *  and the Project Scientist for every site. No other central role. The
+ *  server enforces the same (backend/routers/dry_run_log.py). */
+export function canUseDryRunLog(user) {
+  const role = (user?.role || "").toLowerCase();
+  if (role === "superadmin" || role === "project_scientist") return true;
+  return !!user?.site_name && !["tech_support", "global_scientist"].includes(role);
+}
+
 /** All-site query reviewer who gives the second sign-off. */
 export function isCentralReviewer(user) {
   return CENTRAL_REVIEWER_ROLES.has((user?.role || "").toLowerCase());

@@ -13,6 +13,7 @@ import { useFormProgress } from './context/FormProgressContext';
 import QuickSwitch from './components/QuickSwitch';
 import { useActiveFormSessionRegistry } from './context/ActiveFormSessionContext';
 import { useAuth } from './context/AuthContext';
+import { canUseDryRunLog } from './utils/roles';
 import api from './api/axios';
 import { babyIdLabel, isUsableEnrollmentId, pageEnrollmentId, pageScreeningId } from './utils/enrollmentId';
 import { realCalendarDateYmd, NICU_DAY_GRACE_HOUR, formatDateToDDMMYYYY } from './utils/datetime';
@@ -598,12 +599,14 @@ export default function Sidebar({ currentForm }) {
             <Hospital size={14} strokeWidth={2} />
             <span>Log of All Births</span>
           </NavLink>
-          <NavLink to="/dry-run-log"
-            onClick={(e) => guardedNavigate(e, '/dry-run-log')}
-            className={({ isActive }) => `sidebar-dash-link${isActive ? ' active' : ''}`}>
-            <Timer size={14} strokeWidth={2} />
-            <span>Dry run log</span>
-          </NavLink>
+          {canUseDryRunLog(user) && (
+            <NavLink to="/dry-run-log"
+              onClick={(e) => guardedNavigate(e, '/dry-run-log')}
+              className={({ isActive }) => `sidebar-dash-link${isActive ? ' active' : ''}`}>
+              <Timer size={14} strokeWidth={2} />
+              <span>Dry run log</span>
+            </NavLink>
+          )}
           <NavLink to="/follow-up"
             onClick={(e) => guardedNavigate(e, '/follow-up')}
             className={({ isActive }) => `sidebar-dash-link${isActive ? ' active' : ''}`}>

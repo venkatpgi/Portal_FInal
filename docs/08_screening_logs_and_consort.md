@@ -279,3 +279,18 @@ the Data quality action list.
 
 KPIs: "pending forms" = first, third and fourth rows; "log gaps" = Helper days missing.
 A woman still pregnant is never a task: she shows as "Consented, awaiting delivery" on the Participants list.
+
+## Dry run log (`/dry-run-log`, PI 2026-12-09)
+Replaces the sites' dry run Google Sheet: one row per baby in the dry run of the PORTAL blender, pulse oximeter and
+stopwatch (table `dry_run_log`, `routers/dry_run_log.py`, page `DryRunLog.jsx`). Not trial data: no enrollment ID.
+- **Columns:** S.No (per site, given once, never reused, even after a delete), UHID (required; the site's hospital
+  number rule as on the forms; stored encrypted, "[redacted]" in the audit trail), gestation 25+0 to 35+0 weeks
+  (days default 0), date of enrollment (required, not in the future), blender / pulse oximeter / stopwatch used
+  (Yes / No), outcome (Responded / Exit), blender exit time from birth (minutes 0-1439 and seconds 0-59), remarks.
+- **Who sees what (PI 2026-12-09):** each site's staff see, add, edit and delete **their own site's rows only**;
+  this includes PGIMER's Site PI and Site Scientist. Only the **Global PI and the Project Scientist** see every site
+  (with UHIDs) and choose the site when adding a row (the Project Scientist's writes are the one exception to that
+  role being view-only, `deps.OVERSIGHT_ALLOWED_WRITE_PATTERNS`). No other central role (global scientist, PTS3)
+  sees the log: no menu link (`utils/roles.canUseDryRunLog`) and the server refuses them.
+- **Before go-live:** saves are allowed for sites not yet in `LIVE_SITES` (`deps.WRITE_EXEMPT_PATH_PREFIXES`), since
+  the dry run comes first. Delete is a soft delete; every change is in the audit trail.

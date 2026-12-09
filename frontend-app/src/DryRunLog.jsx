@@ -1,7 +1,7 @@
 // src/DryRunLog.jsx: the sites' dry run sheet (PI 2026-12-09), one row per
 // baby in the dry run of the PORTAL blender, pulse oximeter and stopwatch.
-// Site-wise: staff see their own site's rows; PGIMER's Site PI and Site
-// Scientist and the central team see every site. The server decides who
+// Site-wise: staff (PGIMER's included) see their own site's rows; only the
+// Global PI and the Project Scientist see every site. The server decides who
 // sees and edits what (backend/routers/dry_run_log.py).
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";

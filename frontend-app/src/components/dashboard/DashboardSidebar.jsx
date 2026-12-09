@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { NavLink } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
-import { canViewAudit, canSeeAnalytics, canSeeDataQueries, canUseReports, canUseShiftReport } from "../../utils/roles";
+import { canViewAudit, canSeeAnalytics, canSeeDataQueries, canUseReports, canUseShiftReport, canUseDryRunLog } from "../../utils/roles";
 import { formatSiteName } from "./siteLabels";
 
 const ITEMS = [
@@ -183,7 +183,7 @@ export default function DashboardSidebar({
             <CalendarClock size={14} aria-hidden="true" /> Follow-up list
           </NavLink>
         )}
-        {canUseShiftReport(user) && (
+        {canUseDryRunLog(user) && (
           <NavLink
             to="/dry-run-log"
             onClick={onClose}
