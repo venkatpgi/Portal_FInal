@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
-  ArrowLeft, ChevronRight, Plus, Save, Trash2, CheckCircle2, Pencil,
+  ArrowLeft, ArrowRight, ChevronRight, Plus, Save, Trash2, CheckCircle2, Pencil,
   Heart, Wind, Beaker, Utensils, Brain, Droplet, Clock, Info, Scale,
   History,
 } from "lucide-react";
@@ -3293,7 +3293,18 @@ export default function MinimalMonitoringLog() {
     } catch (err) {
       console.error("Save before back failed:", err);
     }
-    navigate(`/metab-renal-vasc-eye-log/${enrollmentId}`);
+    // CRF order (PI 2026-12-09): Form E -> Helper 1 (this) -> Helper 2
+    navigate(`/form-e/${enrollmentId}`);
+  };
+
+  const handleNextForm = async () => {
+    try {
+      if (dirtyRef.current) await flushPersist();
+    } catch (err) {
+      console.error("Save before next failed:", err);
+      return;
+    }
+    navigate(`/vs6-1/${enrollmentId}`);
   };
 
   useRegisterActiveFormSession(
@@ -4019,7 +4030,7 @@ export default function MinimalMonitoringLog() {
       <div className="form-navigation">
         {view === "sections" && (
           <button type="button" className="btn btn-secondary btn-outline" onClick={handlePrevious}>
-            <ArrowLeft size={15} /> Metab Helper Form
+            <ArrowLeft size={15} /> Admission
           </button>
         )}
         {view === "fields" && (
@@ -4035,6 +4046,11 @@ export default function MinimalMonitoringLog() {
         <button type="button" className="btn btn-save btn-outline-blue" onClick={handleSave} disabled={saving}>
           <Save size={15} /> {saving ? "Saving..." : "Save"}
         </button>
+        {view === "sections" && (
+          <button type="button" className="btn btn-primary" onClick={handleNextForm}>
+            Resp / CV / Neuro <ArrowRight size={15} />
+          </button>
+        )}
       </div>
 
       <MmlTableViewModal

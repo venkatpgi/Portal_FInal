@@ -12047,7 +12047,7 @@ const peripheralStatus= getPeripheralStatus();
       onNext={handleNavNext}
       backLabel={hospitalCourseOnly ? "Neonatal Morbidities (H1–H11)" : "ROP Screening"}
       nextLabel="Study Outcomes"
-      step={hospitalCourseOnly ? 9 : 8}
+      step={12}
       totalSteps={17}
       isSaved={isSaved}
     />

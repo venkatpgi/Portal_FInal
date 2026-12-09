@@ -36,7 +36,7 @@ from html import escape
 logging.basicConfig(level=logging.WARNING)
 
 from audit_service import record_audit  # noqa: E402
-from data_checks import CHECKS_BY_ID, OPEN_STATES, colour, run_checks  # noqa: E402
+from data_checks import CHECKS_BY_ID, OPEN_STATES, colour, dmy_text, run_checks  # noqa: E402
 from db import SessionLocal  # noqa: E402
 from deps import (ROLE_GLOBAL_SCIENTIST, ROLE_PROJECT_SCIENTIST, ROLE_SITE_PI,  # noqa: E402
                   ROLE_SITE_SCIENTIST, ROLE_SUPERADMIN)
@@ -122,8 +122,8 @@ def _table(title, rows, show_site, empty, kind):
             status = " (confirmed correct)" if q.status == "confirmed_correct" else " (fixed)"
         cells = ([escape(_site_display(q.site_name))] if show_site else []) + [
             escape(_record(q)),
-            f"<strong>{escape(q.title or '')}</strong>{escape(status)}"
-            + (f'<br><span style="color:#475569;">{escape(q.detail)}</span>' if q.detail and kind != "closed" else ""),
+            f"<strong>{escape(dmy_text(q.title) or '')}</strong>{escape(status)}"
+            + (f'<br><span style="color:#475569;">{escape(dmy_text(q.detail))}</span>' if q.detail and kind != "closed" else ""),
             escape(check.area if check else "—"),
             escape(_ist(when)),
         ]

@@ -19,7 +19,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from audit_service import record_audit
-from data_checks import CHECKS, CHECKS_BY_ID, OPEN_STATES, colour, run_checks
+from data_checks import CHECKS, CHECKS_BY_ID, OPEN_STATES, colour, dmy_text, run_checks
 from db import get_db
 from deps import (ROLE_GLOBAL_SCIENTIST, ROLE_NURSE, ROLE_PROJECT_SCIENTIST, ROLE_SITE_PI, ROLE_SITE_SCIENTIST,
                   ROLE_SUPERADMIN, get_current_user, is_superadmin)
@@ -58,7 +58,7 @@ def _out(q: DataQuery, now: datetime) -> dict:
     return {
         "id": q.id, "check_id": q.check_id, "area": check.area if check else None,
         "site_name": q.site_name, "record_type": q.record_type, "record_key": q.record_key,
-        "title": q.title, "detail": q.detail, "status": q.status, "colour": colour(q, now),
+        "title": dmy_text(q.title), "detail": dmy_text(q.detail), "status": q.status, "colour": colour(q, now),
         "needs_second_signoff": bool(q.needs_second_signoff),
         "due_at": q.due_at.isoformat() if q.due_at else None,
         "first_seen_at": q.first_seen_at.isoformat() if q.first_seen_at else None,

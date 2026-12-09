@@ -3121,7 +3121,7 @@ export default function InfectGIHemaLog() {
         </div>
         <button type="button" className="btn btn-primary"
           onClick={handleNext} disabled={!isSaved}>
-          Next Form <ArrowRight size={15} />
+          Metab / Renal / Eye <ArrowRight size={15} />
         </button>
       </div>
       <SaveSuccessModal

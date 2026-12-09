@@ -56,6 +56,28 @@ function recordLink(q) {
   return null;
 }
 
+// Baby-wise grouping (PI 2026-12-09): which baby (or mother / log entry)
+// a query is about, from its record. Enrollment and range keys start with
+// the enrollment ID ("01-D-901", "01-D-901/e_temp_skin", "01-D-901/followup/..").
+function babyOf(q) {
+  const key = String(q.record_key || "");
+  if (q.record_type === "enrollment" || q.record_type === "range") {
+    const eid = key.split(/[/|]/)[0];
+    if (eid.startsWith("birth#")) return { key: eid, label: `Form B #${eid.slice(6)} (no enrollment ID yet)` };
+    return { key: eid, label: eid };
+  }
+  if (q.record_type === "screening") return { key: `screening:${key}`, label: `Mother, Form A ${key}` };
+  if (q.record_type === "ga_check") return { key: `ga:${key}`, label: `Gestation log entry #${key}` };
+  if (q.record_type === "birth_log") return { key: `birth:${key}`, label: `Birth log entry #${key}` };
+  return { key: `${q.record_type}:${key}`, label: key || "Other" };
+}
+
+const ts = (iso) => (iso ? new Date(iso.endsWith("Z") ? iso : `${iso}Z`).getTime() : Infinity);
+// Earliest due first (follows the baby's own timeline), then oldest raised,
+// then by title so Form C, D, E... sit in order.
+const byTime = (a, b) => ts(a.due_at) - ts(b.due_at) || ts(a.first_seen_at) - ts(b.first_seen_at)
+  || String(a.title || "").localeCompare(String(b.title || "")) || a.id - b.id;
+
 export default function DataQueries() {
   const { user } = useAuth();
   const central = isCentralReviewer(user);
@@ -70,6 +92,8 @@ export default function DataQueries() {
   const [confirming, setConfirming] = useState(null); // query id
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(null);
+  const [groupBy, setGroupBy] = useState(() => localStorage.getItem("dq_group_by") || "baby");
+  const changeGroupBy = (v) => { setGroupBy(v); localStorage.setItem("dq_group_by", v); };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -105,12 +129,21 @@ export default function DataQueries() {
     }
   };
 
+  // [key, heading, queries]: by baby (oldest problem first, babies by their
+  // oldest problem) or by problem type as before.
   const groups = useMemo(() => {
-    const g = {};
-    rows.filter(SHOW[show].keep).forEach((q) => { (g[q.area || "Other"] = g[q.area || "Other"] || []).push(q); });
-    return Object.entries(g);
-  }, [rows, show]);
-  const shown = groups.reduce((n, [, qs]) => n + qs.length, 0);
+    const g = new Map();
+    rows.filter(SHOW[show].keep).forEach((q) => {
+      const { key, label } = groupBy === "baby" ? babyOf(q) : { key: q.area || "Other", label: q.area || "Other" };
+      if (!g.has(key)) g.set(key, [key, label, []]);
+      g.get(key)[2].push(q);
+    });
+    const list = [...g.values()];
+    list.forEach(([, , qs]) => qs.sort(byTime));
+    if (groupBy === "baby") list.sort((a, b) => byTime(a[2][0], b[2][0]));
+    return list;
+  }, [rows, show, groupBy]);
+  const shown = groups.reduce((n, [, , qs]) => n + qs.length, 0);
 
   const Tile = ({ to, className, label, icon: Icon, n }) => (
     <button type="button" className={`dqy-tile ${className || ""} ${show === to ? "dqy-tile--on" : ""}`}
@@ -159,6 +192,10 @@ export default function DataQueries() {
           <select value={show} onChange={(e) => setShow(e.target.value)} aria-label="Show">
             {Object.entries(SHOW).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
           </select>
+          <select value={groupBy} onChange={(e) => changeGroupBy(e.target.value)} aria-label="Group by">
+            <option value="baby">Group by baby</option>
+            <option value="type">Group by problem type</option>
+          </select>
           <button type="button" className="dqy-refresh" onClick={load} disabled={loading}>
             <RefreshCw size={14} aria-hidden="true" />
             {loading ? "Loading…" : "Refresh"}
@@ -170,15 +207,18 @@ export default function DataQueries() {
           <div className="dqy-empty">No queries{show === "all" ? "" : `: ${SHOW[show].label.toLowerCase()}`}.</div>
         )}
 
-        {groups.map(([area, qs]) => (
-          <section key={area} className="dqy-group">
-            <h3>{area} <span>({qs.length})</span></h3>
+        {groups.map(([key, heading, qs]) => (
+          <section key={key} className="dqy-group">
+            <h3>{heading} <span>({qs.length})</span>
+              {groupBy === "baby" && central && qs[0].site_name && <span> · {siteShortCode(qs[0].site_name)}</span>}
+            </h3>
             <table className="dqy-table">
               <thead>
                 <tr>
                   <th aria-label="Age" />
-                  {central && <th>Site</th>}
+                  {central && groupBy !== "baby" && <th>Site</th>}
                   <th>Problem</th>
+                  <th>Raised</th>
                   <th>Due</th>
                   <th>Status</th>
                   <th />
@@ -190,9 +230,10 @@ export default function DataQueries() {
                   return (
                     <tr key={q.id}>
                       <td><span className={`dqy-dot dqy-dot--${q.colour || "none"}`} title={q.colour === "red" ? "Over 7 days" : q.colour === "amber" ? "Over 72 hours" : ""} /></td>
-                      {central && <td>{siteShortCode(q.site_name) || "—"}</td>}
+                      {central && groupBy !== "baby" && <td>{siteShortCode(q.site_name) || "—"}</td>}
                       <td>
                         <div className="dqy-title">
+                          {groupBy === "baby" && q.area && <span className="dqy-area">{q.area}</span>}
                           {q.title}
                           {q.needs_second_signoff && <span className="dqy-tag">2nd sign-off</span>}
                         </div>
@@ -217,6 +258,7 @@ export default function DataQueries() {
                           </div>
                         )}
                       </td>
+                      <td className="dqy-nowrap">{fmtDate(q.first_seen_at)}</td>
                       <td className="dqy-nowrap">{fmtDate(q.due_at)}</td>
                       <td className="dqy-nowrap">
                         <span className={`dqy-status dqy-status--${q.status || "open"}`}>

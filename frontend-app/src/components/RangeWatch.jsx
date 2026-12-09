@@ -2,15 +2,21 @@
 // PI-approved ranges (utils/valueRanges.js) in one panel, with the input
 // outlined. Inputs are matched by name attribute, or data-range="<key>".
 // Typing only: values loaded from the server are checked by Data queries.
+// The panel can be closed (x) and hides itself after HIDE_MS unless a value
+// is impossible; a new or changed warning shows it again (PI 2026-12-09).
+// The outline on the input stays.
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { RANGE_BY_KEY, RANGE_BY_NAME, rangeCheckText } from "../utils/valueRanges";
 import "./RangeWatch.css";
 
 let nextId = 1;
+const HIDE_MS = 6000;
 
 export default function RangeWatch({ children }) {
   const ref = useRef(null);
   const [items, setItems] = useState({}); // id -> {el, text, level}
+  const [hidden, setHidden] = useState(false);
+  const [shownAt, setShownAt] = useState(0); // bumps when a warning is new or changed
 
   const onInput = useCallback((e) => {
     const el = e.target;
@@ -28,6 +34,10 @@ export default function RangeWatch({ children }) {
       else delete next[id];
       return next;
     });
+    if (res) {
+      setHidden(false);
+      setShownAt(Date.now());
+    }
   }, []);
 
   useEffect(() => {
@@ -56,12 +66,21 @@ export default function RangeWatch({ children }) {
     return () => obs.disconnect();
   }, []);
   const live = Object.entries(items).filter(([, v]) => v.el.isConnected);
+  const anyImpossible = live.some(([, v]) => v.level === "impossible");
+
+  useEffect(() => {
+    if (!shownAt || anyImpossible) return undefined;
+    const t = setTimeout(() => setHidden(true), HIDE_MS);
+    return () => clearTimeout(t);
+  }, [shownAt, anyImpossible]);
 
   return (
     <div ref={ref} className="range-watch-root">
       {children}
-      {live.length > 0 && (
+      {live.length > 0 && !hidden && (
         <div className="range-watch-panel" role="status" aria-live="polite">
+          <button type="button" className="range-watch-close" aria-label="Close"
+            title="Close" onClick={() => setHidden(true)}>×</button>
           <div className="range-watch-title">Check these values</div>
           {live.map(([id, v]) => (
             <button key={id} type="button" className={`range-watch-item range-watch-item--${v.level}`}

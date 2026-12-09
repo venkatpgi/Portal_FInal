@@ -1021,7 +1021,7 @@ export default function FormF() {
 
         <button type="button" className="btn btn-secondary btn-outline"
           onClick={handlePrevious}>
-          <ArrowLeft size={15} /> Metab Helper Form
+          <ArrowLeft size={15} /> Metab / Renal / Eye
         </button>
 
         {!isSubmitted && (
@@ -1046,9 +1046,9 @@ export default function FormF() {
         )}
 
         <div className="footer-step-indicator">
-          <span className="step-text">STEP 6 OF 17</span>
+          <span className="step-text">STEP 10 OF 17</span>
           <div className="step-progress-line">
-            {[...Array(6)].map((_, i) => (
+            {[...Array(5)].map((_, i) => (
               <div key={i} className="progress-segment active" />
             ))}
           </div>
