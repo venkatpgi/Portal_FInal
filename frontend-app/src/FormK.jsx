@@ -672,8 +672,8 @@ export default function FormK() {
         }}
         backLabel="Form K"
         nextLabel="Form M"
-        step={11}
-        totalSteps={12}
+        step={16}
+        totalSteps={17}
         isSaved={isSaved}
       />
     </form>

@@ -433,8 +433,8 @@ export default function FormL() {
         onNext={() => navigate("/dashboard")}
         backLabel="Form L"
         nextLabel="Done"
-        step={12}
-        totalSteps={12}
+        step={17}
+        totalSteps={17}
         isSaved={isSaved}
       />
     </form>

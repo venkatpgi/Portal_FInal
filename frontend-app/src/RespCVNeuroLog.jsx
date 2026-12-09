@@ -2377,7 +2377,8 @@ export default function RespCVNeuroLog() {
     if (isFieldEditable) {
       try { await handleSave({ silent: true }); } catch (err) { console.error("Save before back failed:", err); }
     }
-    navigate(`/fio2-auc/${enrollmentId}`);
+    // CRF order (PI 2026-12-09): Helper 1 Daily Monitoring Sheet comes before
+    navigate(`/minimal-monitoring/${enrollmentId}`);
   };
 
   useRegisterActiveFormSession(() => isFieldEditable, () => {
@@ -3885,7 +3886,7 @@ export default function RespCVNeuroLog() {
         {/* ← Back */}
         <button type="button" className="btn btn-secondary btn-outline"
           onClick={handlePrevious}>
-          <ArrowLeft size={15} /> FiO₂ AUC
+          <ArrowLeft size={15} /> Daily Monitoring Sheet
         </button>
 
         {/* History — superadmin + site PI only, any day/lock state */}
@@ -3984,7 +3985,7 @@ export default function RespCVNeuroLog() {
 
         {/* Step indicator — centre */}
         <div className="footer-step-indicator">
-          <span className="step-text">HELPER 1 OF 4</span>
+          <span className="step-text">HELPER 2 OF 4</span>
           <div className="step-progress-line">
             <div className="progress-segment active" />
             <div className="progress-segment active" />

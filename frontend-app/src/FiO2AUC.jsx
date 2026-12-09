@@ -1156,7 +1156,7 @@ export default function Fio2AUCForm() {
           <Save size={15} /> Save for Later
         </button>
         <div className="footer-step-indicator">
-          <span className="step-text">FORM J</span>
+          <span className="step-text">STEP 14 OF 17</span>
         </div>
         <button type="button" className="btn btn-primary"
           onClick={handleNext} disabled={!isSaved}>

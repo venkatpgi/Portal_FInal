@@ -54,6 +54,18 @@ class Check:
         self.fn, self.second_signoff, self.raise_after, self.version = fn, second_signoff, raise_after, version
 
 
+_ISO_DATE_RE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
+
+
+def dmy_text(s):
+    """Dates written into query text as YYYY-MM-DD, shown day first as
+    DD/MM/YYYY (PI 2026-12-09). Applied when a query is shown or emailed, so
+    text stored earlier reads the same way."""
+    if not s:
+        return s
+    return _ISO_DATE_RE.sub(lambda m: f"{m.group(3)}/{m.group(2)}/{m.group(1)}", str(s))
+
+
 def finding(site, record_type, record_key, title, detail, facts, due_at) -> dict:
     return {"site_name": site, "record_type": record_type, "record_key": str(record_key),
             "title": title, "detail": detail, "facts": facts, "due_at": _dt(due_at)}
@@ -391,6 +403,8 @@ def check_value_out_of_range(ctx):
     from value_ranges import fmt
     out = []
     for rule in rr.RULES:
+        if not rule.query:
+            continue
         for r in ctx["ranged_rows"].get(rule.table, []):
             eid = r["enrollment_id"]
             kg = ctx["weight_kg"].get(eid) if rule.kind == "per_kg" else None

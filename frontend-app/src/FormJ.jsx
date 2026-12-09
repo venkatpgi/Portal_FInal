@@ -1071,8 +1071,8 @@ ${why}`);
         }}
         backLabel="Form J"
         nextLabel="Form L"
-        step={10}
-        totalSteps={12}
+        step={15}
+        totalSteps={17}
         isSaved={isSaved}
       />
     </form>

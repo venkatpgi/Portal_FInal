@@ -80,6 +80,10 @@ function span(lo, hi) {
 }
 
 /** { level: "impossible" | "high" | "low", text } or null. */
+// No data query for these once saved: the caution on screen is enough
+// (Form E temperatures, PI 2026-12-09; backend range_rules query=False).
+export const NO_QUERY_KEYS = new Set(["e_temp"]);
+
 export function rangeCheck(rule, value) {
   if (!rule || value === null || value === undefined || String(value).trim() === "") return null;
   const v = Number(value);
@@ -96,7 +100,7 @@ export function rangeCheck(rule, value) {
   if (hi || lo) {
     return {
       level: hi ? "high" : "low",
-      text: `${rule.label} ${fmt(v)}${unit} is ${hi ? "high" : "low"} (expected ${rule.expect || `${span(rule.confirmLo, rule.confirmHi)}${unit}`}). Check the chart; if it is right, it will be confirmed in Data queries.`,
+      text: `${rule.label} ${fmt(v)}${unit} is ${hi ? "high" : "low"} (expected ${rule.expect || `${span(rule.confirmLo, rule.confirmHi)}${unit}`}). Check the chart${NO_QUERY_KEYS.has(rule.key) ? "; if it is right, save it as it is." : "; if it is right, it will be confirmed in Data queries."}`,
     };
   }
   return null;

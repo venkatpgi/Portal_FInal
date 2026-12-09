@@ -1131,8 +1131,10 @@ export default function FormE() {
     const allTouched = Object.fromEntries(Object.keys(formData).map(k => [k, true]));
     setTouched(allTouched);
     const ok = await handleSubmit({ preventDefault: () => {} });
+    // CRF order (sidebar): Form E, then Helper 1 Daily Monitoring Sheet
+    // (PI 2026-12-09; was the old "FiO2 AUC Log", i.e. Form J).
     if (ok) {
-      navigate(`/fio2-auc/${enrollmentId}`);
+      navigate(`/minimal-monitoring/${enrollmentId}`);
     }
   };
 
@@ -1341,13 +1343,14 @@ export default function FormE() {
                     {day1Location ? <span className="auto-tag"> (AUTO from Form D)</span> : null}
                   </label>
                   <div className="rx-horizontal-group" style={{ flexWrap:"wrap" }}>
-                    {helperLocationOptions({
+                    {/* Auto from Form D: show just that area, not every option (PI 2026-12-09) */}
+                    {(day1Location ? [day1Location] : helperLocationOptions({
                       enrollmentId: formData.enrollment_id,
                       site: formData.site_name,
                       selected: formData.area_of_admission
                         ? [formData.area_of_admission]
                         : [],
-                    }).map(opt => (
+                    })).map(opt => (
                       <button key={opt} type="button"
                         className={`rx-horizontal-btn${formData.area_of_admission === opt ? " active" : ""}`}
                         onClick={() => {
@@ -1703,7 +1706,7 @@ export default function FormE() {
         </div>
         <button type="button" className="btn btn-primary"
           onClick={handleNext} disabled={!isSaved}>
-          FiO₂ AUC Log <ArrowRight size={15} />
+          Daily Monitoring Sheet <ArrowRight size={15} />
         </button>
       </div>
       <SaveSuccessModal

@@ -43,6 +43,9 @@ class Rule:
     kind: str = "col"        # col | text | readings | dms | per_kg | blocks
     field: Optional[str] = None   # key inside a DMS entry or a reading
     expect: Optional[str] = None  # words for the confirm range when the numbers read badly
+    # False: the on-screen caution is enough, no VALUE_OUT_OF_RANGE query for
+    # a value that saved (Form E temperatures, PI 2026-12-09)
+    query: bool = True
 
     @property
     def attr(self) -> str:
@@ -72,9 +75,9 @@ RULES: tuple[Rule, ...] = (
     R("d_caffeine_load", "Form D", "Caffeine loading dose", "mg/kg", "postnatal_day1", "caffeine_loading_abs",
       10, 25, 5, 50, kind="per_kg"),
     # Form E
-    R("e_temp_dr", "Form E", "Delivery room temperature", "°C", "nicu_admission", "temp_dr", 35, 38, 25, 42),
-    R("e_temp_skin", "Form E", "Skin temperature on admission", "°C", "nicu_admission", "temp_skin", 35, 38, 25, 42),
-    R("e_temp_axillary", "Form E", "Axillary temperature on admission", "°C", "nicu_admission", "temp_axillary", 35, 38, 25, 42),
+    R("e_temp_dr", "Form E", "Delivery room temperature", "°C", "nicu_admission", "temp_dr", 35, 38, 25, 42, query=False),
+    R("e_temp_skin", "Form E", "Skin temperature on admission", "°C", "nicu_admission", "temp_skin", 35, 38, 25, 42, query=False),
+    R("e_temp_axillary", "Form E", "Axillary temperature on admission", "°C", "nicu_admission", "temp_axillary", 35, 38, 25, 42, query=False),
     R("e_transport_fio2", "Form E", "Transport FiO2", "%", "nicu_admission", "transport_fio2", None, None, 21, 100),
     R("e_nicu_fio2", "Form E", "NICU FiO2", "%", "nicu_admission", "nicu_fio2", None, None, 21, 100),
     R("e_transport_cpap", "Form E", "Transport CPAP", "cmH2O", "nicu_admission", "transport_cpap", 4, 10, 0, 15),

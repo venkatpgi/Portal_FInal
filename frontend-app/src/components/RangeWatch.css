@@ -48,3 +48,17 @@ input[data-range-level="impossible"] {
   color: #991b1b;
   font-weight: 600;
 }
+
+/* Close button (PI 2026-12-09) */
+.range-watch-close {
+  float: right;
+  border: none;
+  background: transparent;
+  font-size: 18px;
+  line-height: 1;
+  color: #64748b;
+  cursor: pointer;
+  padding: 0 2px;
+  margin: -2px -2px 0 6px;
+}
+.range-watch-close:hover { color: #0f172a; }

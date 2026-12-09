@@ -1054,7 +1054,7 @@ export default function FormG() {
         </button>
 
         <div className="footer-step-indicator">
-          <span className="step-text">FORM G — ROP SCREENING</span>
+          <span className="step-text">STEP 11 OF 17</span>
           <div className="step-progress-line">
             <div className="progress-segment active" />
           </div>

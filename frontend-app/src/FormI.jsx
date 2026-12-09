@@ -2422,7 +2422,7 @@ ${saveErrorText(err)}`);
         onNext={handleNavNext}
         backLabel="Neonatal Morbidities"
         nextLabel="Form J"
-        step={9} totalSteps={17}
+        step={13} totalSteps={17}
         isSaved={isSaved}
       />
     </>
