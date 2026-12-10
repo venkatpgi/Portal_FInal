@@ -1,15 +1,18 @@
-"""Gestation at birth must agree with the Gestation Log (PI 2026-12-10).
+"""Gestation at birth lower than at the Gestation Log check (PI 2026-12-10).
 
-A woman checked at 38w 6d on 07/12 and delivered on 08/12 is 39w 0d at birth;
-a birth logged at 38w 5d means one of the two records is wrong (PGIMER entry
-#1252). The expected gestation at birth is the GA at her Gestation Log check
-plus the days from the check to the birth, and any difference (0 days
-allowed) is flagged:
+A baby cannot be younger at birth than at the mother's Gestation Log check: a
+woman checked at 38w 6d on 07/12 and logged as born at 38w 5d on 08/12 means
+one of the two records is wrong (PGIMER entry #1252). Only a birth gestation
+LOWER than the gestation recorded at the check is flagged; a birth that
+merely differs from "check + days since" is not (PI 2026-12-10: hand-counted
+gestations slip by a day in both logs; any-difference flagged 43% of PGIMER
+births, this rule about 4%).
 
-- Log of All Births save: refused (409) unless the user ticks "Gestation
-  checked, keep as entered" (confirm_ga_mismatch).
-- Data query BIRTH_GA_MISMATCH (data_checks.py) for every saved mismatch,
-  including those saved before this rule and those kept with the tick.
+- Log of All Births: a warning on the form; the save is never refused.
+- Data query BIRTH_GA_MISMATCH (data_checks.py) for every saved one,
+  including those saved before this rule (pre-trial left out).
+
+"expected_days" (check + days since) is still worked out, to suggest a value.
 
 Which Gestation Log entry: the one the birth was added from (ga_check_id),
 else her latest entry at the same site with the same CR number, checked on or
@@ -71,20 +74,20 @@ def expected_from_log(entries: Iterable[dict], site_name, mother_uid, date_of_bi
 def ga_mismatch(entries: Iterable[dict], site_name, mother_uid, date_of_birth,
                 gestation_weeks, gestation_days, ga_check_id=None) -> Optional[dict]:
     """The prediction (as expected_from_log) plus "birth_days" and "message"
-    when the birth's gestation differs from it; None when it agrees or cannot
-    be checked."""
+    when the birth's gestation is lower than at the check; None otherwise or
+    when it cannot be checked."""
     birth = _ga_days(gestation_weeks, gestation_days)
     if birth is None:
         return None
     p = expected_from_log(entries, site_name, mother_uid, date_of_birth, ga_check_id)
-    if p is None or p["expected_days"] == birth:
+    if p is None or birth >= p["check_ga_days"]:
         return None
     gap = (_as_date(date_of_birth) - p["check_date"]).days
     p["birth_days"] = birth
     p["message"] = (
-        f"Gestation at birth {fmt_ga(birth)} does not match gestation log entry #{p['entry']}: "
-        f"{fmt_ga(p['check_ga_days'])} on {_dmy(p['check_date'])} + {gap} day{'' if gap == 1 else 's'} "
-        f"= {fmt_ga(p['expected_days'])}."
+        f"Gestation at birth {fmt_ga(birth)} is lower than at gestation log entry #{p['entry']}: "
+        f"{fmt_ga(p['check_ga_days'])} on {_dmy(p['check_date'])}. A baby cannot be younger at birth "
+        f"than at the check ({gap} day{'' if gap == 1 else 's'} later: {fmt_ga(p['expected_days'])})."
     )
     return p
 

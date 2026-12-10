@@ -12,13 +12,16 @@ test("the reported case is flagged with the same message as the server", () => {
   const m = gaMismatch([entry()], birth());
   expect(m.expectedDays).toBe(39 * 7);
   expect(m.message).toBe(
-    "Gestation at birth 38w 5d does not match gestation log entry #1252: 38w 6d on 07/12/2026 + 1 day = 39w 0d."
+    "Gestation at birth 38w 5d is lower than at gestation log entry #1252: 38w 6d on 07/12/2026. "
+      + "A baby cannot be younger at birth than at the check (1 day later: 39w 0d)."
   );
 });
 
-test("exact match passes; one day off is flagged", () => {
+test("only lower than the check is flagged (PI 2026-12-10)", () => {
+  expect(gaMismatch([entry()], birth({ weeks: "38", days: "6" }))).toBeNull();
   expect(gaMismatch([entry()], birth({ weeks: "39", days: "0" }))).toBeNull();
-  expect(gaMismatch([entry()], birth({ weeks: "39", days: "1" }))).not.toBeNull();
+  expect(gaMismatch([entry()], birth({ weeks: "39", days: "1" }))).toBeNull();
+  expect(gaMismatch([entry()], birth({ weeks: "38", days: "5" }))).not.toBeNull();
 });
 
 test("nothing to compare", () => {

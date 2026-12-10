@@ -203,9 +203,8 @@ def check_birth_enrolled_not_logged(ctx):
 
 
 def check_birth_ga_mismatch(ctx):
-    """Gestation at birth differs from her Gestation Log entry (GA at the check
-    plus the days since; ga_birth_check.py, PI 2026-12-10). Pre-trial births
-    left out."""
+    """Gestation at birth lower than at her Gestation Log check
+    (ga_birth_check.py, PI 2026-12-10). Pre-trial births left out."""
     from ga_birth_check import fmt_ga, ga_mismatch
     rows = [{"id": r.id, "site_name": r.site_name, "mother_uid": r.mother_uid, "check_date": r.check_date,
              "gestation_weeks": r.gestation_weeks, "gestation_days": r.gestation_days,
@@ -217,7 +216,7 @@ def check_birth_ga_mismatch(ctx):
         m = ga_mismatch(rows, b.site_name, b.mother_uid, b.date_of_birth, b.gestation_weeks,
                         b.gestation_days, getattr(b, "ga_check_id", None))
         if m:
-            out.append(finding(b.site_name, "birth_log", b.id, "Gestation at birth does not match the Gestation Log",
+            out.append(finding(b.site_name, "birth_log", b.id, "Gestation at birth lower than at the Gestation Log check",
                                f"Log of All Births entry #{b.id} (born {b.date_of_birth}): {m['message']} "
                                "Correct whichever record is wrong.",
                                {"entry": b.id, "ga_entry": m["entry"], "birth_ga": fmt_ga(m["birth_days"]),
@@ -658,7 +657,7 @@ CHECKS = [
     Check("BIRTH_PRETERM_NO_FORM_A", "Log of All Births", "Preterm birth with no Form A and no reason not approached", check_birth_preterm_no_form_a),
     Check("BIRTH_ENROLLED_NOT_LOGGED", "Log of All Births", "Enrolled baby with no Log of All Births entry",
           check_birth_enrolled_not_logged),
-    Check("BIRTH_GA_MISMATCH", "Log of All Births", "Gestation at birth differs from the Gestation Log",
+    Check("BIRTH_GA_MISMATCH", "Log of All Births", "Gestation at birth lower than at the Gestation Log check",
           check_birth_ga_mismatch),
     Check("BIRTH_POSSIBLE_MATCH", "Log of All Births", "Birth may belong to a Form A with a different CR", check_birth_possible_match, second_signoff=True),
     Check("FORMB_BAD_ENROLLMENT_ID", "Identity", "Form B enrollment ID incomplete or malformed", check_formb_bad_enrollment_id, second_signoff=True),

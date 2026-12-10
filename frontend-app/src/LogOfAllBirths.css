@@ -294,6 +294,4 @@
 }
 .lob-ga-mismatch svg { flex: none; margin-top: 2px; }
 .lob-ga-mismatch-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-top: 6px; }
-.lob-ga-mismatch-confirm { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: #334155; }
-.lob-ga-mismatch-confirm input { width: auto; margin: 0; }
 .lob-ga-mismatch-hint { margin-top: 6px; font-size: 12px; color: #64748b; }

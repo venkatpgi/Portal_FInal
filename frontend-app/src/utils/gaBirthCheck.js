@@ -1,7 +1,7 @@
-// Gestation at birth must agree with the Gestation Log (PI 2026-12-10); the
-// same rule as backend/ga_birth_check.py, which is the one that decides. The
-// expected gestation at birth is the GA at her Gestation Log check plus the
-// days from the check to the birth; any difference (0 days) is a mismatch.
+// Gestation at birth lower than at the Gestation Log check (PI 2026-12-10); the
+// same rule as backend/ga_birth_check.py. A baby cannot be younger at birth
+// than at the check. Only a warning: the save is never refused. The expected
+// gestation (check + days since) is still worked out, to suggest a value.
 import { normalizeCr } from "./maternalUid";
 
 const MAX_PREGNANCY_DAYS = 44 * 7 + 6;
@@ -52,17 +52,17 @@ export function expectedFromLog(entries, { site, motherUid, dateOfBirth, gaCheck
     || (dayNo(b.checkDate) === dayNo(a.checkDate) && b.entry > a.entry) ? b : a));
 }
 
-/** Prediction plus birthDays and message when the gestation differs; else null. */
+/** Prediction plus birthDays and message when the gestation is lower than at the check; else null. */
 export function gaMismatch(entries, { site, motherUid, dateOfBirth, weeks, days, gaCheckId = null }) {
   const birth = gaDays(weeks, days);
   if (birth == null) return null;
   const p = expectedFromLog(entries, { site, motherUid, dateOfBirth, gaCheckId });
-  if (!p || p.expectedDays === birth) return null;
+  if (!p || birth >= p.checkGaDays) return null;
   return {
     ...p,
     birthDays: birth,
-    message: `Gestation at birth ${fmtGa(birth)} does not match gestation log entry #${p.entry}: `
-      + `${fmtGa(p.checkGaDays)} on ${dmy(p.checkDate)} + ${p.gap} day${p.gap === 1 ? "" : "s"} `
-      + `= ${fmtGa(p.expectedDays)}.`,
+    message: `Gestation at birth ${fmtGa(birth)} is lower than at gestation log entry #${p.entry}: `
+      + `${fmtGa(p.checkGaDays)} on ${dmy(p.checkDate)}. A baby cannot be younger at birth than at the check `
+      + `(${p.gap} day${p.gap === 1 ? "" : "s"} later: ${fmtGa(p.expectedDays)}).`,
   };
 }
