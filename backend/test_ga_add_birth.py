@@ -169,3 +169,14 @@ def test_not_randomised_or_pre_trial_or_no_dob_skipped():
 def test_twins_one_query_per_baby():
     rows = [formb(), formb(id=2, enrollment_id="01-B-004")]
     assert [f["record_key"] for f in check_birth_enrolled_not_logged(ctx(rows, []))] == ["01-B-003", "01-B-004"]
+
+
+def test_query_and_twice_daily_report_use_one_rule():
+    """PI 2026-12-10: the twice-daily report lists the same babies as the query."""
+    from data_checks import enrolled_not_logged
+    c = ctx([formb(), formb(id=2, enrollment_id="01-B-004", screening_id="01-0200")],
+            [log(match_status=None, matched_screening_id=None)])
+    listed = enrolled_not_logged(c["formb"], c["pii"], c["ga"], c["births"])
+    assert [r["enrollment_id"] for r in listed] == ["01-B-004"]
+    assert [f["record_key"] for f in check_birth_enrolled_not_logged(c)] == ["01-B-004"]
+    assert set(listed[0]) == {"enrollment_id", "screening_id", "site_name", "date_of_birth"}  # IDs only, no CR

@@ -54,7 +54,9 @@ def report(babies):
 
 def test_pdf_with_rows_nil_and_markup_in_free_text():
     row = {"enrollment_id": "01-B-1", "area": "NICU", "area_day": 9, "morbidity_text": "A <b & c"}
-    for r in (report([row]), report([]), {**report([]), "training": True}):
+    missing = [{"enrollment_id": "01-B-003", "screening_id": "01-0114", "born": "23/10/2026"}]
+    for r in (report([row]), report([]), {**report([]), "training": True},
+              {**report([row]), "not_in_birth_log": missing}):   # PI 2026-12-10
         assert render_pdf(r).startswith(b"%PDF")
     assert file_name(report([])) == "PORTAL_PGIMER_report_2026-11-20_0815.pdf"
 

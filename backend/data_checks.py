@@ -165,19 +165,20 @@ def check_birth_possible_match(ctx):
 ENROLLED_NOT_LOGGED_DUE = timedelta(days=1)
 
 
-def check_birth_enrolled_not_logged(ctx):
-    """A randomised baby's mother with no Log of All Births entry (PI 2026-12-10,
-    after Form A 01-0114's birth was only name-matched to another woman). Her
-    birth counts as logged by the same CR at the site, a CR match the birth log
+def enrolled_not_logged(formb, pii, ga, births) -> list[dict]:
+    """Randomised babies whose mother has no Log of All Births entry (PI
+    2026-12-10, after Form A 01-0114's birth was never logged). Her birth
+    counts as logged by the same CR at the site, a CR match the birth log
     already made (match_status "matched"; a name-only possible match does not
-    count), or a birth added from her Gestation Log row. Births before the trial
-    start are left out, as in the other birth-log checks."""
+    count), or a birth added from her Gestation Log row. Births before the
+    trial start are left out. One rule for the BIRTH_ENROLLED_NOT_LOGGED query
+    and the twice-daily report (shift_report.py)."""
     from ga_log_status import norm_cr
     from trial_dates import is_pre_trial
-    cr_of = {p.screening_id: norm_cr(p.maternal_uid) for p in ctx["pii"] if p.screening_id}
-    ga_sid = {r.id: r.screening_id for r in ctx["ga"] if r.screening_id}
+    cr_of = {p.screening_id: norm_cr(p.maternal_uid) for p in pii if p.screening_id}
+    ga_sid = {r.id: r.screening_id for r in ga if r.screening_id}
     logged_crs, logged_sids = set(), set()
-    for b in ctx["births"]:
+    for b in births:
         if norm_cr(b.mother_uid):
             logged_crs.add((b.site_name, norm_cr(b.mother_uid)))
         if b.match_status == "matched" and b.matched_screening_id:
@@ -185,7 +186,7 @@ def check_birth_enrolled_not_logged(ctx):
         if getattr(b, "ga_check_id", None) in ga_sid:
             logged_sids.add(ga_sid[b.ga_check_id])
     out = []
-    for r in ctx["formb"]:
+    for r in formb:
         sid, site, dob = r["screening_id"], r["site_name"], r["date_of_birth"]
         if r["randomised"] is not True or not r["enrollment_id"] or not sid or site is None:
             continue
@@ -194,12 +195,36 @@ def check_birth_enrolled_not_logged(ctx):
         cr = cr_of.get(sid)
         if sid in logged_sids or (cr and (site, cr) in logged_crs):
             continue
-        out.append(finding(site, "enrollment", r["enrollment_id"], "Enrolled baby with no Log of All Births entry",
-                           f"{r['enrollment_id']} (Form A {sid}, born {dob}) is randomised, but the Log of All Births "
-                           "has no entry with the mother's CR number. Add her birth to the Log of All Births "
-                           "(or correct the CR number on her entry).",
-                           {"screening": sid, "dob": str(dob)}, dob + ENROLLED_NOT_LOGGED_DUE))
-    return out
+        out.append({"enrollment_id": r["enrollment_id"], "screening_id": sid, "site_name": site,
+                    "date_of_birth": dob})
+    return sorted(out, key=lambda x: (x["date_of_birth"], x["enrollment_id"]))
+
+
+def enrolled_not_logged_for_site(db, site: str) -> list[dict]:
+    """enrolled_not_logged() for one site, read only (no match refresh)."""
+    from models import BirthLogEntry, GACheckEntry, ParticipantPII, Screening
+    formb = [dict(r) for r in db.execute(text("""
+        SELECT b.enrollment_id, b.screening_id, b.date_of_birth, b.randomised, s.site_name
+        FROM birth_resuscitation b JOIN screenings s ON s.screening_id = b.screening_id
+        WHERE s.site_name = :site
+    """), {"site": site}).mappings()]
+    live = {sid for (sid,) in db.query(Screening.screening_id).filter(
+        Screening.site_name == site, Screening.is_deleted.isnot(True))}
+    pii = [p for p in db.query(ParticipantPII).filter(ParticipantPII.screening_id.in_(live)).all()] if live else []
+    ga = db.query(GACheckEntry.id, GACheckEntry.screening_id).filter(GACheckEntry.site_name == site).all()
+    births = db.query(BirthLogEntry).filter(BirthLogEntry.site_name == site).all()
+    return enrolled_not_logged(formb, pii, ga, births)
+
+
+def check_birth_enrolled_not_logged(ctx):
+    """BIRTH_ENROLLED_NOT_LOGGED: enrolled_not_logged() as data queries."""
+    return [finding(r["site_name"], "enrollment", r["enrollment_id"], "Enrolled baby with no Log of All Births entry",
+                    f"{r['enrollment_id']} (Form A {r['screening_id']}, born {r['date_of_birth']}) is randomised, "
+                    "but the Log of All Births has no entry with the mother's CR number. Add her birth to the "
+                    "Log of All Births (or correct the CR number on her entry).",
+                    {"screening": r["screening_id"], "dob": str(r["date_of_birth"])},
+                    r["date_of_birth"] + ENROLLED_NOT_LOGGED_DUE)
+            for r in enrolled_not_logged(ctx["formb"], ctx["pii"], ctx["ga"], ctx["births"])]
 
 
 def check_birth_ga_mismatch(ctx):
