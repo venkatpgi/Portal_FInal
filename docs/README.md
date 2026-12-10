@@ -260,6 +260,13 @@ produced. Three columns:
   detectors, worst grade, plus severe Form F scans not yet in Form H. Items
   not on the AE form are marked "auto-detected".
 
+**Randomised but not in the Log of All Births** (PI 2026-12-10; second
+section, red when not nil): randomised babies whose mother's birth is not in
+the Log of All Births, with Enrollment ID, Form A ID and date of birth. Same
+rule as the BIRTH_ENROLLED_NOT_LOGGED query (`data_checks.enrolled_not_logged`,
+chapter 09). Should never happen; listed on every report until the birth is
+logged; a nil line otherwise.
+
 Below the babies, **Follow-up coming up**: Form I checkpoints within 14 days
 (baby at home) or 7 days (in the NICU), or with the window open (see
 "Follow-up due" below).

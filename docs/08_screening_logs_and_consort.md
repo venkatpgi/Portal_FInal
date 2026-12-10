@@ -275,3 +275,13 @@ the Data quality action list.
 
 KPIs: "pending forms" = first, third and fourth rows; "log gaps" = Helper days missing.
 A woman still pregnant is never a task: she shows as "Consented, awaiting delivery" on the Participants list.
+
+## Gestation at birth lower than at the Gestation Log check (PI 2026-12-10)
+`ga_birth_check.py`, `utils/gaBirthCheck.js`. A baby cannot be younger at birth than at the mother's Gestation Log
+check, so a Log of All Births gestation **lower than the gestation recorded at her check** is flagged. A birth that
+only differs from "check + days since" is **not** flagged: both logs are counted by hand and slip by a day either way
+(on trial data, any difference flagged 43% of PGIMER births; this rule about 4%). The entry used is her latest entry
+at the same site with the same CR number, checked on or before the birth date, with a gestation, not IUFD, whose
+check + days since is at most 44w 6d (an older entry belongs to an earlier pregnancy). **Warning only:** the form
+shows it and offers "Use <check + days since>"; the save is never refused; the data query BIRTH_GA_MISMATCH follows
+(chapter 09).

@@ -121,6 +121,94 @@ def check_ga_delivery_not_logged(ctx):
 
 
 # ---------------------------------------------------------- Log of All Births
+# Birth-log checks ported to trial 2026-12-10 (PI): rule A and enrolled-not-logged.
+ENROLLED_NOT_LOGGED_DUE = timedelta(days=1)
+
+
+def enrolled_not_logged(formb, pii, ga, births) -> list[dict]:
+    """Randomised babies whose mother has no Log of All Births entry (PI
+    2026-12-10, after Form A 01-0114's birth was never logged). Her birth
+    counts as logged by the same CR at the site, a CR match the birth log
+    already made (match_status "matched"; a name-only possible match does not
+    count), or a birth added from her Gestation Log row. Births before the
+    trial start are left out. One rule for the BIRTH_ENROLLED_NOT_LOGGED query
+    and the twice-daily report (shift_report.py)."""
+    from ga_log_status import norm_cr
+    from trial_dates import is_pre_trial
+    cr_of = {p.screening_id: norm_cr(p.maternal_uid) for p in pii if p.screening_id}
+    ga_sid = {r.id: r.screening_id for r in ga if r.screening_id}
+    logged_crs, logged_sids = set(), set()
+    for b in births:
+        if norm_cr(b.mother_uid):
+            logged_crs.add((b.site_name, norm_cr(b.mother_uid)))
+        if b.match_status == "matched" and b.matched_screening_id:
+            logged_sids.add(b.matched_screening_id)
+        if getattr(b, "ga_check_id", None) in ga_sid:
+            logged_sids.add(ga_sid[b.ga_check_id])
+    out = []
+    for r in formb:
+        sid, site, dob = r["screening_id"], r["site_name"], r["date_of_birth"]
+        if r["randomised"] is not True or not r["enrollment_id"] or not sid or site is None:
+            continue
+        if not dob or is_pre_trial(dob):
+            continue
+        cr = cr_of.get(sid)
+        if sid in logged_sids or (cr and (site, cr) in logged_crs):
+            continue
+        out.append({"enrollment_id": r["enrollment_id"], "screening_id": sid, "site_name": site,
+                    "date_of_birth": dob})
+    return sorted(out, key=lambda x: (x["date_of_birth"], x["enrollment_id"]))
+
+
+def enrolled_not_logged_for_site(db, site: str) -> list[dict]:
+    """enrolled_not_logged() for one site, read only (no match refresh)."""
+    from models import BirthLogEntry, GACheckEntry, ParticipantPII, Screening
+    formb = [dict(r) for r in db.execute(text("""
+        SELECT b.enrollment_id, b.screening_id, b.date_of_birth, b.randomised, s.site_name
+        FROM birth_resuscitation b JOIN screenings s ON s.screening_id = b.screening_id
+        WHERE s.site_name = :site
+    """), {"site": site}).mappings()]
+    live = {sid for (sid,) in db.query(Screening.screening_id).filter(
+        Screening.site_name == site, Screening.is_deleted.isnot(True))}
+    pii = [p for p in db.query(ParticipantPII).filter(ParticipantPII.screening_id.in_(live)).all()] if live else []
+    ga = db.query(GACheckEntry.id, GACheckEntry.screening_id).filter(GACheckEntry.site_name == site).all()
+    births = db.query(BirthLogEntry).filter(BirthLogEntry.site_name == site).all()
+    return enrolled_not_logged(formb, pii, ga, births)
+
+
+def check_birth_enrolled_not_logged(ctx):
+    """BIRTH_ENROLLED_NOT_LOGGED: enrolled_not_logged() as data queries."""
+    return [finding(r["site_name"], "enrollment", r["enrollment_id"], "Enrolled baby with no Log of All Births entry",
+                    f"{r['enrollment_id']} (Form A {r['screening_id']}, born {r['date_of_birth']}) is randomised, "
+                    "but the Log of All Births has no entry with the mother's CR number. Add her birth to the "
+                    "Log of All Births (or correct the CR number on her entry).",
+                    {"screening": r["screening_id"], "dob": str(r["date_of_birth"])},
+                    r["date_of_birth"] + ENROLLED_NOT_LOGGED_DUE)
+            for r in enrolled_not_logged(ctx["formb"], ctx["pii"], ctx["ga"], ctx["births"])]
+
+
+def check_birth_ga_mismatch(ctx):
+    """Gestation at birth lower than at her Gestation Log check
+    (ga_birth_check.py, PI 2026-12-10). Pre-trial births left out."""
+    from ga_birth_check import fmt_ga, ga_mismatch
+    rows = [{"id": r.id, "site_name": r.site_name, "mother_uid": r.mother_uid, "check_date": r.check_date,
+             "gestation_weeks": r.gestation_weeks, "gestation_days": r.gestation_days,
+             "found_iufd": r.found_iufd} for r in ctx["ga"]]
+    out = []
+    for b in ctx["births"]:
+        if ctx["pre_trial"](b):
+            continue
+        m = ga_mismatch(rows, b.site_name, b.mother_uid, b.date_of_birth, b.gestation_weeks,
+                        b.gestation_days, getattr(b, "ga_check_id", None))
+        if m:
+            out.append(finding(b.site_name, "birth_log", b.id, "Gestation at birth lower than at the Gestation Log check",
+                               f"Log of All Births entry #{b.id} (born {b.date_of_birth}): {m['message']} "
+                               "Correct whichever record is wrong.",
+                               {"entry": b.id, "ga_entry": m["entry"], "birth_ga": fmt_ga(m["birth_days"]),
+                                "expected_ga": fmt_ga(m["expected_days"])}, ctx["now"]))
+    return out
+
+
 def check_birth_preterm_no_form_a(ctx):
     # Not raised for a stillbirth, or for a birth outside the site's enrolment
     # hours (site_hours.py) -- PI 2026-12-01.
@@ -579,6 +667,10 @@ CHECKS = [
     Check("GA_CR_MISMATCH", "Gestation Log", "CR number matches a birth whose GA or name does not fit", check_ga_cr_mismatch, second_signoff=True),
     Check("GA_DELIVERY_NOT_LOGGED", "Gestation Log", "No birth found by 42 weeks", check_ga_delivery_not_logged),
     Check("BIRTH_PRETERM_NO_FORM_A", "Log of All Births", "Preterm birth with no Form A and no reason not approached", check_birth_preterm_no_form_a),
+    Check("BIRTH_ENROLLED_NOT_LOGGED", "Log of All Births", "Enrolled baby with no Log of All Births entry",
+          check_birth_enrolled_not_logged),
+    Check("BIRTH_GA_MISMATCH", "Log of All Births", "Gestation at birth lower than at the Gestation Log check",
+          check_birth_ga_mismatch),
     Check("BIRTH_POSSIBLE_MATCH", "Log of All Births", "Birth may belong to a Form A with a different CR", check_birth_possible_match, second_signoff=True),
     Check("FORMB_BAD_ENROLLMENT_ID", "Identity", "Form B enrollment ID incomplete or malformed", check_formb_bad_enrollment_id, second_signoff=True),
     Check("FORMB_SPLIT_BABY", "Identity", "One Form A with two Form B for the same baby", check_formb_split_baby, second_signoff=True),

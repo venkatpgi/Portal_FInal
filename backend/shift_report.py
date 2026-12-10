@@ -13,6 +13,11 @@ Morbidities are every AE term to date from the AE form and the AE detectors
 (ae_candidates.py), worst grade, plus severe Form F scans not yet in Form H;
 anything not on the AE form is marked auto-detected.
 
+Then "Not in the Log of All Births" (PI 2026-12-10): randomised babies whose
+mother's birth is not in the Log of All Births (data_checks.enrolled_not_logged,
+the same rule as the BIRTH_ENROLLED_NOT_LOGGED query). This should never
+happen; the list stays until the birth is logged. A nil line is still shown.
+
 Below it, "Follow-up coming up" (followup_due.py, PI 2026-11-17): Form I
 checkpoints at 36 / 40 / 44 wk PMA within 14 days (baby at home) or 7 days
 (in the NICU), or whose +/- 2 day window is open.
@@ -97,8 +102,13 @@ def build(db, site: str, now: datetime | None = None) -> dict:
                  "window": f"{followup_due.fmt(r['window_from'])} – {followup_due.fmt(r['window_to'])}",
                  "where": r["where"]}
                 for r in followup_due.coming_up(followup_due.collect(db, [site], now.date()))]
+    from data_checks import enrolled_not_logged_for_site
+    not_logged = [{"enrollment_id": r["enrollment_id"], "screening_id": r["screening_id"],
+                   "born": r["date_of_birth"].strftime("%d/%m/%Y")}
+                  for r in enrolled_not_logged_for_site(db, site)]
     return {"site": site, "site_name": _site_display(site), "generated_at": now.isoformat(timespec="minutes"),
-            "training": logins_from_trial(), "babies": rows, "followup": followup}
+            "training": logins_from_trial(), "babies": rows, "not_in_birth_log": not_logged,
+            "followup": followup}
 
 
 def file_name(r: dict) -> str:
@@ -146,6 +156,26 @@ def render_pdf(r: dict) -> bytes:
     else:
         story.append(Paragraph("<b>Nil to report.</b> No randomised baby admitted, and no stay ended "
                                f"in the last {RECENT_END_DAYS} days.", cell))
+    nl = r.get("not_in_birth_log") or []
+    alert = ParagraphStyle("alert", parent=idc, fontSize=11, leading=14,
+                           textColor=colors.HexColor("#b91c1c") if nl else navy)
+    story += [Spacer(1, 5 * mm), Paragraph(f"Randomised but not in the Log of All Births: {len(nl)}", alert),
+              Spacer(1, 2 * mm)]
+    if nl:
+        data = [[Paragraph(x, head) for x in ("Enrollment ID", "Form A", "Born", "Action")]]
+        for x in nl:
+            data.append([Paragraph(escape(x["enrollment_id"]), idc), Paragraph(escape(x["screening_id"]), cell),
+                         Paragraph(escape(x["born"]), cell),
+                         Paragraph("Add the mother's birth to the Log of All Births today", cell)])
+        table = Table(data, colWidths=[30 * mm, 26 * mm, 26 * mm, 98 * mm], repeatRows=1)
+        table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#b91c1c")),
+            ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ]))
+        story.append(table)
+    else:
+        story.append(Paragraph("Nil: every randomised baby's birth is in the Log of All Births.", cell))
     fu = r.get("followup") or []
     story += [Spacer(1, 5 * mm), Paragraph(f"Follow-up coming up (Form I, window ± {followup_due.WINDOW_DAYS} days): "
                                            f"{len(fu)}", ParagraphStyle("h2", parent=idc, fontSize=11, leading=14)),

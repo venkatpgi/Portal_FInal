@@ -25,6 +25,7 @@ import {
 import { collapseSearchSpaces, filterLogEntries } from "./utils/gaCheckSearch";
 import useEntryFocus from "./hooks/useEntryFocus";
 import { stripDigits, toPersonNameCase } from "./utils/personName";
+import { fmtGa, gaMismatch } from "./utils/gaBirthCheck";
 import "./LogOfAllBirths.css";
 
 const MODES_OF_DELIVERY = ["Emergency LSCS", "Elective LSCS", "NVD", "Instrumental", "Other"];
@@ -201,6 +202,8 @@ export default function LogOfAllBirths() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [form, setForm] = useState(BLANK_ENTRY);
+  // Gestation at birth lower than at the Gestation Log check (utils/gaBirthCheck.js, PI 2026-12-10)
+  const [gaEntries, setGaEntries] = useState([]);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [editingId, setEditingId] = useState(null);
@@ -213,6 +216,8 @@ export default function LogOfAllBirths() {
   const load = useCallback(() => {
     setLoading(true);
     setLoadError("");
+    // the Gestation Log, read only, for the gestation-at-birth check
+    api.get("/ga-check/").then((res) => setGaEntries(res.data || [])).catch(() => setGaEntries([]));
     api.get("/birth-log/")
       .then((res) => setEntries(res.data || []))
       .catch((err) => {
@@ -303,6 +308,15 @@ export default function LogOfAllBirths() {
       dateOfBirth: form.date_of_birth, matchDob: true, birthOrder: form.birth_order,
     }),
     [entries, logSite, form.mother_uid, form.date_of_birth, form.birth_order, editingId]
+  );
+
+  // Warning only, never blocks the save; a data query follows (PI 2026-12-10).
+  const gaCheck = useMemo(
+    () => gaMismatch(gaEntries, {
+      site: logSite, motherUid: form.mother_uid, dateOfBirth: form.date_of_birth,
+      weeks: form.gestation_weeks, days: form.gestation_days,
+    }),
+    [gaEntries, logSite, form.mother_uid, form.date_of_birth, form.gestation_weeks, form.gestation_days]
   );
 
   const siblingTemplate = useCallback(
@@ -660,6 +674,32 @@ export default function LogOfAllBirths() {
             </select>
           </label>
         </div>
+
+        {gaCheck && (
+          <div className="lob-ga-mismatch" role="alert">
+            <AlertTriangle size={16} />
+            <div>
+              <div>{gaCheck.message}</div>
+              <div className="lob-ga-mismatch-actions">
+                <button
+                  type="button"
+                  className="lob-link-btn"
+                  onClick={() => setForm((p) => ({
+                    ...p,
+                    gestation_weeks: String(Math.floor(gaCheck.expectedDays / 7)),
+                    gestation_days: String(gaCheck.expectedDays % 7),
+                  }))}
+                >
+                  Use {fmtGa(gaCheck.expectedDays)}
+                </button>
+              </div>
+              <div className="lob-ga-mismatch-hint">
+                Check both records. If the gestation log entry is the one that is wrong, correct it there.
+                You can still save; a data query is raised while the birth stays lower than the check.
+              </div>
+            </div>
+          </div>
+        )}
 
         {!showReasonSection && (
           <button type="button" className="lob-link-btn lob-add-reason-toggle" onClick={() => setShowReasonSection(true)}>
