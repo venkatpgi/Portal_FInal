@@ -199,3 +199,9 @@ future change to the suggestion/detection functions in `main.py`,
 Dates in query titles and details read **DD/MM/YYYY** on the page and in the daily email (`data_checks.dmy_text`,
 applied when shown, so older stored text reads the same). The page can group queries **by baby** (or mother / log
 entry), from the query's record key.
+
+## Birth-log queries (PI 2026-12-10)
+- **BIRTH_ENROLLED_NOT_LOGGED:** a randomised baby whose mother has no Log of All Births entry with her CR number (a
+  name-only match does not count). Due a day after the birth; pre-trial births left out.
+- **BIRTH_GA_MISMATCH:** a saved birth whose gestation differs from the Gestation Log prediction (chapter 08), including
+  those kept with the tick and those saved before the rule; pre-trial births left out.

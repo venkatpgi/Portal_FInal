@@ -294,3 +294,17 @@ stopwatch (table `dry_run_log`, `routers/dry_run_log.py`, page `DryRunLog.jsx`).
   sees the log: no menu link (`utils/roles.canUseDryRunLog`) and the server refuses them.
 - **Before go-live:** saves are allowed for sites not yet in `LIVE_SITES` (`deps.WRITE_EXEMPT_PATH_PREFIXES`), since
   the dry run comes first. Delete is a soft delete; every change is in the audit trail.
+
+## Log of All Births from the Gestation Log (PI 2026-12-10)
+- **Add birth details** on a Gestation Log row opens the Log of All Births form prefilled (site, name, CR number,
+  gestation today). The birth stores the row's id (`birth_log_all_births.ga_check_id`, set once on create, never
+  edited) and the row then shows "Birth logged: entry #N", even if the CR number was later corrected on the birth.
+  Refused: a row that does not exist (404), a row of another site (422), a second birth with the same birth order
+  from the same row (409). Otherwise the same checks as a direct birth entry (`ga_log_link.birth_link_error`).
+- **Gestation at birth must match the Gestation Log** (`ga_birth_check.py`): expected = GA at her Gestation Log check
+  + days from the check to the birth. The entry used is the one the birth was added from, else her latest entry at
+  the same site with the same CR number, checked on or before the birth date, with a gestation, not IUFD, whose
+  expected gestation is at most 44w 6d (an older entry belongs to an earlier pregnancy). **Any difference (0 days
+  allowed) refuses the save (409)** unless "Gestation checked, keep as entered" is ticked (`confirm_ga_mismatch`);
+  the web form offers "Use <expected>". This applies to edits of existing entries too, and to clients that cannot
+  send the tick (the tablet, until updated).
