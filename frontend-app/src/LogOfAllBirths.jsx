@@ -26,6 +26,7 @@ import {
 import { collapseSearchSpaces, filterLogEntries } from "./utils/gaCheckSearch";
 import useEntryFocus from "./hooks/useEntryFocus";
 import { takeGaBirthSeed } from "./utils/gaBirthSeed";
+import { fmtGa, gaMismatch } from "./utils/gaBirthCheck";
 import { stripDigits, toPersonNameCase } from "./utils/personName";
 import "./LogOfAllBirths.css";
 
@@ -214,6 +215,11 @@ export default function LogOfAllBirths() {
   // "Add birth details" from a Gestation Log row (PI 2026-12-10): the row's
   // id, sent as ga_check_id so the birth is linked back to it.
   const [fromGa, setFromGa] = useState(null);
+  // Gestation at birth vs the Gestation Log (utils/gaBirthCheck.js, PI 2026-12-10)
+  const [gaEntries, setGaEntries] = useState([]);
+  const [editLinkedGa, setEditLinkedGa] = useState(null);
+  const [confirmGa, setConfirmGa] = useState(false);
+  const [serverGaMsg, setServerGaMsg] = useState("");
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -241,6 +247,8 @@ export default function LogOfAllBirths() {
   const load = useCallback(() => {
     setLoading(true);
     setLoadError("");
+    // the Gestation Log, read only, for the gestation-at-birth check
+    api.get("/ga-check/").then((res) => setGaEntries(res.data || [])).catch(() => setGaEntries([]));
     api.get("/birth-log/")
       .then((res) => setEntries(res.data || []))
       .catch((err) => {
@@ -333,6 +341,19 @@ export default function LogOfAllBirths() {
     [entries, logSite, form.mother_uid, form.date_of_birth, form.birth_order, editingId]
   );
 
+  const gaCheck = useMemo(
+    () => gaMismatch(gaEntries, {
+      site: logSite, motherUid: form.mother_uid, dateOfBirth: form.date_of_birth,
+      weeks: form.gestation_weeks, days: form.gestation_days,
+      gaCheckId: editingId ? editLinkedGa : fromGa,
+    }),
+    [gaEntries, logSite, form.mother_uid, form.date_of_birth, form.gestation_weeks, form.gestation_days,
+      editingId, editLinkedGa, fromGa]
+  );
+  const gaCheckMsg = gaCheck?.message || "";
+  useEffect(() => { setConfirmGa(false); setServerGaMsg(""); }, [gaCheckMsg]);
+  const gaWarning = gaCheckMsg || serverGaMsg;
+
   const siblingTemplate = useCallback(
     (order, count, partialForm = form) =>
       findBirthLogMaternalTemplate(entries, {
@@ -378,6 +399,9 @@ export default function LogOfAllBirths() {
 
   const resetForm = () => {
     setFromGa(null);
+    setEditLinkedGa(null);
+    setConfirmGa(false);
+    setServerGaMsg("");
     setForm(BLANK_ENTRY);
     setEditingId(null);
     setAllowDuplicateCr(false);
@@ -388,6 +412,9 @@ export default function LogOfAllBirths() {
 
   const startEdit = (entry) => {
     setFromGa(null);
+    setEditLinkedGa(entry.ga_check_id ?? null);
+    setConfirmGa(false);
+    setServerGaMsg("");
     setEditingId(entry.id);
     setAllowDuplicateCr(false);
     setLogSite(entry.site_name || (isSiteLocked ? user?.site : "") || "");
@@ -457,6 +484,10 @@ export default function LogOfAllBirths() {
       setSaveError("Gestation must be between 20w0d and 46w6d.");
       return;
     }
+    if (gaCheck && !confirmGa) {
+      setSaveError("Gestation at birth does not match the gestation log — correct it, or tick 'Gestation checked, keep as entered'.");
+      return;
+    }
     if (duplicateCr && !allowDuplicateCr) {
       setSaveError("This CR number is already logged for this date of birth — edit that entry, set the Birth order above for a twin/triplet/quadruplet, or tick 'This is a genuinely separate record'.");
       return;
@@ -485,6 +516,7 @@ export default function LogOfAllBirths() {
       reason_not_approached_other: form.reason_not_approached_list.includes("Other")
         ? (form.reason_not_approached_other || null) : null,
       ...(fromGa && !editingId ? { ga_check_id: fromGa } : {}),
+      confirm_ga_mismatch: !!(gaWarning && confirmGa),
     };
     const wasEdit = !!editingId;
     const linkedGa = editingId ? null : fromGa;
@@ -520,7 +552,11 @@ export default function LogOfAllBirths() {
       }
       load();
     } catch (err) {
-      setSaveError(err.response?.data?.detail || "Save failed.");
+      const detail = err.response?.data?.detail;
+      if (typeof detail === "string" && detail.startsWith("Gestation at birth")) {
+        setServerGaMsg(detail.split(" Correct the gestation")[0]);
+      }
+      setSaveError(detail || "Save failed.");
     } finally {
       setSaving(false);
     }
@@ -712,6 +748,37 @@ export default function LogOfAllBirths() {
             </select>
           </label>
         </div>
+        {gaWarning && (
+          <div className="lob-ga-mismatch" role="alert">
+            <AlertTriangle size={16} />
+            <div>
+              <div>{gaWarning}</div>
+              <div className="lob-ga-mismatch-actions">
+                {gaCheck && (
+                  <button
+                    type="button"
+                    className="lob-link-btn"
+                    onClick={() => setForm((p) => ({
+                      ...p,
+                      gestation_weeks: String(Math.floor(gaCheck.expectedDays / 7)),
+                      gestation_days: String(gaCheck.expectedDays % 7),
+                    }))}
+                  >
+                    Use {fmtGa(gaCheck.expectedDays)}
+                  </button>
+                )}
+                <label className="lob-ga-mismatch-confirm">
+                  <input type="checkbox" checked={confirmGa} onChange={(e) => setConfirmGa(e.target.checked)} />
+                  Gestation checked, keep as entered
+                </label>
+              </div>
+              <div className="lob-ga-mismatch-hint">
+                If the gestation log entry is the one that is wrong, correct it there; a data query is raised
+                for a birth kept with a different gestation.
+              </div>
+            </div>
+          </div>
+        )}
 
         {!showReasonSection && (
           <button type="button" className="lob-link-btn lob-add-reason-toggle" onClick={() => setShowReasonSection(true)}>
