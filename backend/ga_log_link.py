@@ -79,6 +79,26 @@ def orphan_counts(screenings, entries):
     return out
 
 
+def birth_link_error(ga_check_id, entry, site_name, birth_order, linked):
+    """Can a new Log of All Births entry be added from Gestation Log row
+    `entry` ("Add birth details", PI 2026-12-10)? Same site, and no birth of
+    the same baby (birth order; blank = 1) already added from it, so twins
+    add one birth per baby. linked: (birth-log id, birth_order) pairs already
+    added from the row. Returns (HTTP status, message) or None."""
+    if entry is None:
+        return 404, f"Gestation log entry #{ga_check_id} not found."
+    if entry.site_name != site_name:
+        return 422, "The gestation log entry belongs to another site."
+    order = birth_order or 1
+    for other_id, other_order in linked:
+        if (other_order or 1) == order:
+            more = (entry.number_of_fetuses or 1) > 1
+            return 409, (f"Birth already logged from gestation log entry #{entry.id}: "
+                         f"Log of All Births entry #{other_id}. Edit that entry instead"
+                         + (", or set the birth order for the next baby" if more else "") + ".")
+    return None
+
+
 MISSED = "Missed - identified retrospectively"
 
 

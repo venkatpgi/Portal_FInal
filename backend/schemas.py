@@ -3202,6 +3202,10 @@ class BirthLogEntryCreate(BaseModel):
     reason_not_approached: Optional[str] = None
     reason_not_approached_other: Optional[str] = None
 
+    # The Gestation Log entry this birth is added from ("Add birth details",
+    # PI 2026-12-10). Used on create only; an edit never moves the link.
+    ga_check_id: Optional[int] = None
+
     # Request-only (not a column): the user confirmed this is a genuinely
     # separate record despite sharing the mother's CR number and date (an
     # edge case the multiple_birth_count/birth_order fields don't fit).
@@ -3265,6 +3269,10 @@ class GACheckEntryOut(GACheckEntryCreate):
     delivered_on: Optional[str] = None
     delivered_ga_days: Optional[int] = None
     delivered_source: Optional[str] = None
+    # Log of All Births entry of her delivery: linked from this row, else the
+    # birth with her CR that fits (ga_log_status.py)
+    delivered_birth_log_id: Optional[int] = None
+    birth_log_ids: Optional[List[int]] = None   # births added from this row
     live_note: Optional[str] = None
     has_form_a: Optional[bool] = None
     form_a_consent: Optional[str] = None

@@ -162,6 +162,46 @@ def check_birth_possible_match(ctx):
     return out
 
 
+ENROLLED_NOT_LOGGED_DUE = timedelta(days=1)
+
+
+def check_birth_enrolled_not_logged(ctx):
+    """A randomised baby's mother with no Log of All Births entry (PI 2026-12-10,
+    after Form A 01-0114's birth was only name-matched to another woman). Her
+    birth counts as logged by the same CR at the site, a CR match the birth log
+    already made (match_status "matched"; a name-only possible match does not
+    count), or a birth added from her Gestation Log row. Births before the trial
+    start are left out, as in the other birth-log checks."""
+    from ga_log_status import norm_cr
+    from trial_dates import is_pre_trial
+    cr_of = {p.screening_id: norm_cr(p.maternal_uid) for p in ctx["pii"] if p.screening_id}
+    ga_sid = {r.id: r.screening_id for r in ctx["ga"] if r.screening_id}
+    logged_crs, logged_sids = set(), set()
+    for b in ctx["births"]:
+        if norm_cr(b.mother_uid):
+            logged_crs.add((b.site_name, norm_cr(b.mother_uid)))
+        if b.match_status == "matched" and b.matched_screening_id:
+            logged_sids.add(b.matched_screening_id)
+        if getattr(b, "ga_check_id", None) in ga_sid:
+            logged_sids.add(ga_sid[b.ga_check_id])
+    out = []
+    for r in ctx["formb"]:
+        sid, site, dob = r["screening_id"], r["site_name"], r["date_of_birth"]
+        if r["randomised"] is not True or not r["enrollment_id"] or not sid or site is None:
+            continue
+        if not dob or is_pre_trial(dob):
+            continue
+        cr = cr_of.get(sid)
+        if sid in logged_sids or (cr and (site, cr) in logged_crs):
+            continue
+        out.append(finding(site, "enrollment", r["enrollment_id"], "Enrolled baby with no Log of All Births entry",
+                           f"{r['enrollment_id']} (Form A {sid}, born {dob}) is randomised, but the Log of All Births "
+                           "has no entry with the mother's CR number. Add her birth to the Log of All Births "
+                           "(or correct the CR number on her entry).",
+                           {"screening": sid, "dob": str(dob)}, dob + ENROLLED_NOT_LOGGED_DUE))
+    return out
+
+
 # ------------------------------------------------------- identity / eligibility
 def check_formb_bad_enrollment_id(ctx):
     return [finding(r["site_name"], "enrollment", r["enrollment_id"] or f"birth#{r['id']}",
@@ -593,6 +633,8 @@ CHECKS = [
     Check("GA_CR_MISMATCH", "Gestation Log", "CR number matches a birth whose GA or name does not fit", check_ga_cr_mismatch, second_signoff=True),
     Check("GA_DELIVERY_NOT_LOGGED", "Gestation Log", "No birth found by 42 weeks", check_ga_delivery_not_logged),
     Check("BIRTH_PRETERM_NO_FORM_A", "Log of All Births", "Preterm birth with no Form A and no reason not approached", check_birth_preterm_no_form_a),
+    Check("BIRTH_ENROLLED_NOT_LOGGED", "Log of All Births", "Enrolled baby with no Log of All Births entry",
+          check_birth_enrolled_not_logged),
     Check("BIRTH_POSSIBLE_MATCH", "Log of All Births", "Birth may belong to a Form A with a different CR", check_birth_possible_match, second_signoff=True),
     Check("FORMB_BAD_ENROLLMENT_ID", "Identity", "Form B enrollment ID incomplete or malformed", check_formb_bad_enrollment_id, second_signoff=True),
     Check("FORMB_SPLIT_BABY", "Identity", "One Form A with two Form B for the same baby", check_formb_split_baby, second_signoff=True),

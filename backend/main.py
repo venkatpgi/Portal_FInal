@@ -10755,11 +10755,12 @@ def submit_form_l(
 # ============================================================================
 # LOG OF ALL BIRTHS — completeness cross-check (see birth_log_matching.py)
 # ============================================================================
-from birth_log_matching import match_birth_log_entry, refresh_birth_log_matches
+from ga_log_link import birth_link_error
+from birth_log_matching import added_from_log, match_birth_log_entry, refresh_birth_log_matches
 from trial_dates import is_pre_trial, trial_start
 from ga_log_status import attach_live_status as ga_attach_live_status
 
-BIRTH_LOG_WRITE_FIELDS = set(BirthLogEntryCreate.model_fields.keys()) - {"site_name", "allow_duplicate_cr"}
+BIRTH_LOG_WRITE_FIELDS = set(BirthLogEntryCreate.model_fields.keys()) - {"site_name", "allow_duplicate_cr", "ga_check_id"}
 BIRTH_OUTCOMES = ("Live birth", "Stillbirth")   # PI 2026-12-01; blank = live birth
 
 
@@ -10788,6 +10789,17 @@ def _refuse_duplicate_cr(db, model, site_name, mother_uid, *, exclude_id=None,
             detail=f"Duplicate: CR number {mother_uid} is already logged at {site_name}{when_txt} "
                    f"(entry #{dup.id}). Edit that entry instead{override_hint}.",
         )
+
+
+def _ga_entry_for_birth(db, ga_check_id, site_name, birth_order):
+    """The Gestation Log row a new birth is added from (ga_log_link.birth_link_error)."""
+    entry = db.query(GACheckEntry).filter(GACheckEntry.id == ga_check_id).first()
+    others = db.query(BirthLogEntry.id, BirthLogEntry.birth_order).filter(
+        BirthLogEntry.ga_check_id == ga_check_id).all() if entry else []
+    err = birth_link_error(ga_check_id, entry, site_name, birth_order, others)
+    if err:
+        raise HTTPException(status_code=err[0], detail=err[1])
+    return entry
 
 
 def _mark_cr_pending(record):
@@ -10821,7 +10833,10 @@ def create_birth_log_entry(
                          allow=bool(data.allow_duplicate_cr),
                          override_hint=", set the Birth order for a twin/triplet/quadruplet, "
                                        "or tick 'This is a genuinely separate record'")
-    record = BirthLogEntry(**payload, site_name=site_name, entered_by=current_user.username)
+    if data.ga_check_id is not None:
+        _ga_entry_for_birth(db, data.ga_check_id, site_name, payload.get("birth_order"))
+    record = BirthLogEntry(**payload, site_name=site_name, entered_by=current_user.username,
+                           ga_check_id=data.ga_check_id)
 
     match = match_birth_log_entry(
         db, site_name, record.mother_uid, record.mother_name,
@@ -10829,6 +10844,7 @@ def create_birth_log_entry(
         date_of_birth=record.date_of_birth,
         birth_order=record.birth_order,
     )
+    added_from_log(match, record.ga_check_id)
     record.matched_screening_id = match["matched_screening_id"]
     record.matched_enrollment_id = match["matched_enrollment_id"]
     record.match_status = match["match_status"]
@@ -10873,6 +10889,7 @@ def update_birth_log_entry(
         date_of_birth=record.date_of_birth,
         birth_order=record.birth_order,
     )
+    added_from_log(match, record.ga_check_id)
     record.matched_screening_id = match["matched_screening_id"]
     record.matched_enrollment_id = match["matched_enrollment_id"]
     record.match_status = match["match_status"]

@@ -16,6 +16,11 @@ Not delivered -> current GA = GA at check + days since, and:
   crossed_32   eligible at the check, now >= 32w0d
   now_eligible logged (Reliable) before 25w0d, now 25w0d-31w6d
 
+A birth added from the log row ("Add birth details", PI 2026-12-10) carries
+the row's id (ga_check_id) and counts as her delivery whatever its CR or GA.
+`delivered_birth_log_id` names the Log of All Births entry of the delivery
+(linked, else the fitting same-CR one), so the row can show "Birth logged".
+
 Entries checked before the trial start date (PI 2026-10-17): a "CR match --
 check" or "Delivery not logged?" is shown as "pre_trial" instead. Those women
 delivered before the trial began and are outside its flow, so they raise no
@@ -37,6 +42,7 @@ PLAUSIBLE_DAYS = 14
 # its GA fits (e.g. a check entered the day after the birth). An earlier
 # pregnancy of the same mother can never fit, so the GA check protects it.
 BIRTH_BEFORE_CHECK_DAYS = 28
+LOG_SOURCE = "Log of All Births"
 
 
 def norm_cr(value) -> str:
@@ -102,8 +108,20 @@ def _live_status(entry: dict, births: Iterable[dict], today: date) -> dict:
     ga0 = _ga_days(entry.get("gestation_weeks"), entry.get("gestation_days"))
     cr = norm_cr(entry.get("mother_uid"))
     out = {"live_status": None, "current_ga_days": None, "delivered_on": None,
-           "delivered_ga_days": None, "delivered_source": None, "live_note": None}
+           "delivered_ga_days": None, "delivered_source": None, "delivered_birth_log_id": None,
+           "live_note": None}
     if entry.get("found_iufd"):
+        return out
+
+    # A birth added from this row is her delivery (staff linked it themselves).
+    births = list(births)
+    linked = [b for b in births if entry.get("id") is not None and b.get("ga_check_id") == entry.get("id")]
+    if linked:
+        b = min(linked, key=lambda b: (_as_date(b.get("date_of_birth")) or date.max, b.get("id") or 0))
+        dob = _as_date(b.get("date_of_birth"))
+        out.update(live_status="delivered", delivered_on=dob.isoformat() if dob else None,
+                   delivered_ga_days=_ga_days(b.get("gestation_weeks"), b.get("gestation_days")),
+                   delivered_source=b.get("source"), delivered_birth_log_id=b.get("id"))
         return out
 
     # Delivery: same mother's CR, born on/after the check, GA fits.
@@ -126,11 +144,14 @@ def _live_status(entry: dict, births: Iterable[dict], today: date) -> dict:
                 reasons.append("GA at birth does not fit")
             if names_differ(entry.get("mother_name"), b.get("mother_name")):
                 reasons.append("name differs")
-            (misfits if reasons else fits).append((dob, bga, b.get("source"), reasons))
+            (misfits if reasons else fits).append((dob, bga, b.get("source"), reasons, b))
         if fits:
-            dob, bga, src, _ = min(fits, key=lambda x: x[0])
+            dob, bga, src, _, _b = min(fits, key=lambda x: x[0])
+            logged = [f[4].get("id") for f in sorted(fits, key=lambda x: x[0])
+                      if f[2] == LOG_SOURCE and f[4].get("id") is not None]
             out.update(live_status="delivered", delivered_on=dob.isoformat(),
-                       delivered_ga_days=bga, delivered_source=src)
+                       delivered_ga_days=bga, delivered_source=src,
+                       delivered_birth_log_id=logged[0] if logged else None)
             return out
         # A birth before the check is most likely an earlier pregnancy of the
         # same mother -- not a problem with this entry. Flag only the rest.
@@ -138,7 +159,7 @@ def _live_status(entry: dict, births: Iterable[dict], today: date) -> dict:
                    and (m[0] - check).days >= -BIRTH_BEFORE_CHECK_DAYS
                    and m[3] != ["born before the check date"]]
         if current:
-            dob, _, src, reasons = current[0]
+            dob, _, src, reasons, _b = current[0]
             out.update(live_status="cr_check",
                        live_note=f"Same CR in {src} (born {dob.isoformat()}): {', '.join(reasons)}")
             return out
@@ -180,11 +201,16 @@ def attach_live_status(db, records, today):
         by_site.setdefault(r.site_name, []).append(r)
     for site, rows in by_site.items():
         births = [
-            {"mother_uid": b.mother_uid, "mother_name": b.mother_name, "date_of_birth": b.date_of_birth,
+            {"id": b.id, "ga_check_id": b.ga_check_id,
+             "mother_uid": b.mother_uid, "mother_name": b.mother_name, "date_of_birth": b.date_of_birth,
              "gestation_weeks": b.gestation_weeks, "gestation_days": b.gestation_days,
-             "source": "Log of All Births"}
+             "source": LOG_SOURCE}
             for b in db.query(BirthLogEntry).filter(BirthLogEntry.site_name == site).all()
         ]
+        added_from = {}
+        for b in births:
+            if b["ga_check_id"] is not None:
+                added_from.setdefault(b["ga_check_id"], []).append(b["id"])
         consent_by_sid = dict(db.query(Screening.screening_id, Screening.consent_given).filter(
             Screening.site_name == site, Screening.is_deleted.isnot(True)).all())
         live_sids = set(consent_by_sid)
@@ -216,7 +242,7 @@ def attach_live_status(db, records, today):
                                "date_of_birth": fb.date_of_birth, "gestation_weeks": fb.gestation_weeks,
                                "gestation_days": fb.gestation_days, "source": "Form B"})
         for r in rows:
-            entry = {"check_date": r.check_date, "gestation_weeks": r.gestation_weeks,
+            entry = {"id": r.id, "check_date": r.check_date, "gestation_weeks": r.gestation_weeks,
                      "gestation_days": r.gestation_days, "eligible": r.eligible,
                      "found_iufd": r.found_iufd, "ga_source": r.ga_source,
                      "mother_uid": r.mother_uid, "mother_name": r.mother_name,
@@ -227,5 +253,6 @@ def attach_live_status(db, records, today):
             for k, v in st.items():
                 setattr(r, k, v)
             r.has_form_a = entry["has_form_a"]
+            r.birth_log_ids = sorted(added_from.get(r.id, []))
             r.form_a_consent = consent_by_cr.get(norm_cr(r.mother_uid)) if norm_cr(r.mother_uid) else None
             r.in_gap = still_eligible_gap(entry, st)

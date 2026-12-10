@@ -1326,6 +1326,12 @@ BIRTH_LOG_REASON_NOT_APPROACHED_PATCHES = [
     "ALTER TABLE birth_log_all_births ADD COLUMN IF NOT EXISTS reason_not_approached_other VARCHAR",
 ]
 
+# Log of All Births entry added from a Gestation Log row (PI 2026-12-10).
+BIRTH_LOG_GA_CHECK_LINK_PATCHES = [
+    "ALTER TABLE birth_log_all_births ADD COLUMN IF NOT EXISTS ga_check_id INTEGER",
+    "CREATE INDEX IF NOT EXISTS ix_birth_log_all_births_ga_check_id ON birth_log_all_births (ga_check_id)",
+]
+
 # Independent of match_status -- whether a Gestation Log entry exists at
 # all, regardless of Form A status (2026-09-24 two-badge redesign).
 BIRTH_LOG_GA_LOG_MISSING_PATCHES = [
