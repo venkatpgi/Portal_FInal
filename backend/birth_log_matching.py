@@ -203,6 +203,14 @@ def _pick_baby(match: dict, birth_order, baby_ids: dict) -> dict:
     return match
 
 
+def added_from_log(match: dict, ga_check_id) -> dict:
+    """A birth added from a Gestation Log row (ga_check_id) has a log entry,
+    even if its CR or name was corrected afterwards."""
+    if ga_check_id is not None and match.get("ga_log_missing"):
+        match["ga_log_missing"] = False
+    return match
+
+
 def _site_ga_rows(db: Session, site_name: Optional[str]) -> list:
     query = db.query(GACheckEntry.mother_uid, GACheckEntry.mother_name)
     if site_name:
@@ -250,9 +258,9 @@ def refresh_birth_log_matches(db: Session, site_names: Optional[Iterable[str]] =
     for site, rows in by_site.items():
         cands, ga_rows, baby_ids = _site_candidates(db, site), _site_ga_rows(db, site), _site_baby_ids(db, site)
         for e in rows:
-            m = _pick_baby(match_against(cands, e.mother_uid, e.mother_name, e.gestation_weeks,
-                                         e.gestation_days, e.date_of_birth, ga_rows=ga_rows),
-                           e.birth_order, baby_ids)
+            m = added_from_log(_pick_baby(match_against(cands, e.mother_uid, e.mother_name, e.gestation_weeks,
+                                                        e.gestation_days, e.date_of_birth, ga_rows=ga_rows),
+                                          e.birth_order, baby_ids), e.ga_check_id)
             if any(getattr(e, f) != m[f] for f in _MATCH_FIELDS):
                 for f in _MATCH_FIELDS:
                     setattr(e, f, m[f])

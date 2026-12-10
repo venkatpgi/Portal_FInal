@@ -8,6 +8,7 @@ import PortalDateInput from "./components/PortalDateInput";
 // (Y/N), If Y, screening ID" column.
 
 import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import api from "./api/axios";
 import { useAuth } from "./context/AuthContext";
 import { isGlobalUser } from "./utils/roles";
@@ -24,6 +25,7 @@ import {
 } from "lucide-react";
 import { collapseSearchSpaces, filterLogEntries } from "./utils/gaCheckSearch";
 import useEntryFocus from "./hooks/useEntryFocus";
+import { takeGaBirthSeed } from "./utils/gaBirthSeed";
 import { stripDigits, toPersonNameCase } from "./utils/personName";
 import "./LogOfAllBirths.css";
 
@@ -209,6 +211,32 @@ export default function LogOfAllBirths() {
   // an entry that already has a reason saved) -- per the PI's explicit
   // "only show when clicked" decision, not always-visible in the form.
   const [showReasonSection, setShowReasonSection] = useState(false);
+  // "Add birth details" from a Gestation Log row (PI 2026-12-10): the row's
+  // id, sent as ga_check_id so the birth is linked back to it.
+  const [fromGa, setFromGa] = useState(null);
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const wanted = new URLSearchParams(location.search).get("from_ga");
+    if (!wanted) return;
+    const seed = takeGaBirthSeed();
+    if (!seed || String(seed.ga_check_id) !== wanted) return;
+    const site = isGlobalUser(user) ? (seed.site_name || "") : (user?.site || seed.site_name || "");
+    setLogSite(site);
+    setEditingId(null);
+    setForm({
+      ...BLANK_ENTRY,
+      mother_uid: sanitizeMaternalUid(site, seed.mother_uid || ""),
+      mother_name: toPersonNameCase(seed.mother_name || ""),
+      gestation_weeks: seed.gestation_weeks ?? "",
+      gestation_days: seed.gestation_days ?? "",
+      multiple_birth_count: seed.multiple_birth_count || 1,
+      birth_order: seed.birth_order || 1,
+    });
+    setFromGa(seed.ga_check_id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.search]);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -349,6 +377,7 @@ export default function LogOfAllBirths() {
   });
 
   const resetForm = () => {
+    setFromGa(null);
     setForm(BLANK_ENTRY);
     setEditingId(null);
     setAllowDuplicateCr(false);
@@ -358,6 +387,7 @@ export default function LogOfAllBirths() {
   };
 
   const startEdit = (entry) => {
+    setFromGa(null);
     setEditingId(entry.id);
     setAllowDuplicateCr(false);
     setLogSite(entry.site_name || (isSiteLocked ? user?.site : "") || "");
@@ -454,8 +484,10 @@ export default function LogOfAllBirths() {
         ? form.reason_not_approached_list.join(", ") : null,
       reason_not_approached_other: form.reason_not_approached_list.includes("Other")
         ? (form.reason_not_approached_other || null) : null,
+      ...(fromGa && !editingId ? { ga_check_id: fromGa } : {}),
     };
     const wasEdit = !!editingId;
+    const linkedGa = editingId ? null : fromGa;
     const savedCount = form.multiple_birth_count;
     const savedOrder = form.birth_order;
     const maternalSnap = maternalFieldsFromBirthForm(form);
@@ -478,6 +510,11 @@ export default function LogOfAllBirths() {
           birth_order: savedOrder + 1,
         });
         if (!isSiteLocked) setLogSite(siteKept);
+      } else if (linkedGa) {
+        // Back to the Gestation Log row, which now shows "Birth logged".
+        resetForm();
+        navigate(`/ga-check?entry=${linkedGa}`);
+        return;
       } else {
         resetForm();
       }
@@ -524,11 +561,26 @@ export default function LogOfAllBirths() {
 
       <form className="lob-card" onSubmit={handleSave}>
         <div className="lob-card-head">
-          <h2>{editingId ? "Edit entry" : "Add a birth"}</h2>
+          <h2>{editingId ? "Edit entry" : fromGa ? "Add birth details" : "Add a birth"}</h2>
           {editingId && (
             <button type="button" className="lob-link-btn" onClick={resetForm}>Cancel edit</button>
           )}
+          {!editingId && fromGa && (
+            <button
+              type="button"
+              className="lob-link-btn"
+              onClick={() => { const id = fromGa; resetForm(); navigate(`/ga-check?entry=${id}`); }}
+            >
+              Cancel
+            </button>
+          )}
         </div>
+        {!editingId && fromGa && (
+          <p className="lob-from-ga">
+            From gestation log entry #{fromGa}. Check the prefilled details (gestation is today&apos;s),
+            then add the date and time of birth and the other birth details.
+          </p>
+        )}
         <div className="lob-form-grid">
           <label className="lob-field">
             <span>Site</span>

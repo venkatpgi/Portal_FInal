@@ -391,3 +391,20 @@
 .gac-entry-no { color: var(--gac-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .gac-table tr.gac-row--focus td { background: #e0f2fe; }
 .gac-table tr.gac-row--focus td:first-child { box-shadow: inset 4px 0 0 var(--gac-sky); }
+
+/* "Add birth details" / "Birth logged: entry #N" (PI 2026-12-10). Three row
+   actions stack instead of running over the Outcome column. */
+.gac-row-actions { flex-direction: column; align-items: flex-end; gap: 6px; min-width: max-content; }
+.gac-row-action--birth { background: var(--gac-sky); }
+.gac-row-action--birth:hover { background: #075985; }
+.gac-birth-logged {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--gac-sky);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.gac-birth-logged:hover { text-decoration: underline; }

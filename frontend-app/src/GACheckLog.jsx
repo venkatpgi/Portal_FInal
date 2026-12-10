@@ -28,9 +28,10 @@ import { findDuplicateCr, maternalUidLiveError, maternalUidPlaceholder, maternal
 import { collapseSearchSpaces, filterGaChecks } from "./utils/gaCheckSearch";
 import { gaCheckFormAOutcome, gaCheckFormAShortLabel, gaCheckHasFilledFormA } from "./utils/gaCheckOutcome";
 import useEntryFocus from "./hooks/useEntryFocus";
+import { birthSeedFromGaEntry, canAddBirthDetails, loggedBirthId, saveGaBirthSeed } from "./utils/gaBirthSeed";
 import { stripDigits, toPersonNameCase } from "./utils/personName";
 import {
-  Search, AlertTriangle, CheckCircle2, ArrowRight, RefreshCw, X, UserX,
+  Search, AlertTriangle, CheckCircle2, ArrowRight, RefreshCw, X, UserX, Baby,
 } from "lucide-react";
 import "./GACheckLog.css";
 
@@ -437,6 +438,14 @@ export default function GACheckLog() {
     navigate("/form-a");
   };
 
+  // "Add birth details" (PI 2026-12-10): the Log of All Births form, prefilled
+  // from this row; the saved birth is linked back to it (utils/gaBirthSeed.js).
+  const addBirthDetails = (entry) => {
+    saveGaBirthSeed(birthSeedFromGaEntry(entry));
+    navigate(`/log-of-all-births?from_ga=${entry.id}`);
+  };
+  const openBirthLogEntry = (id) => navigate(`/log-of-all-births?entry=${id}`);
+
   const dismissResult = () => setLastResult(null);
 
   const resetForm = () => {
@@ -805,6 +814,16 @@ export default function GACheckLog() {
                     <td>
                       <div className="gac-badge-stack">
                       <LiveBadge e={e} />
+                      {loggedBirthId(e) != null && (
+                        <button
+                          type="button"
+                          className="gac-birth-logged"
+                          title="Open this birth in the Log of All Births"
+                          onClick={() => openBirthLogEntry(loggedBirthId(e))}
+                        >
+                          Birth logged: entry #{loggedBirthId(e)}
+                        </button>
+                      )}
                       {e.live_status && e.live_status !== "cr_check" && !e.continued_to_screening && !e.has_form_a
                         ? null
                         : (
@@ -822,6 +841,16 @@ export default function GACheckLog() {
                         {isGap && (
                           <button type="button" className="gac-row-action" onClick={() => continueEntryToFormA(e)}>
                             Form A <ArrowRight size={12} />
+                          </button>
+                        )}
+                        {canAddBirthDetails(e) && (
+                          <button
+                            type="button"
+                            className="gac-row-action gac-row-action--birth"
+                            onClick={() => addBirthDetails(e)}
+                            title="Add this woman's birth to the Log of All Births"
+                          >
+                            <Baby size={12} /> Add birth details
                           </button>
                         )}
                       </div>

@@ -2512,6 +2512,12 @@ class BirthLogEntry(Base):
     # every birth's own GA check).
     ga_log_missing = Column(Boolean, nullable=True)
 
+    # The Gestation Log entry this birth was added from ("Add birth details"
+    # on GACheckLog.jsx, PI 2026-12-10). Set once on create, never edited.
+    # The log row then shows "Birth logged: entry #N" even when the CR number
+    # was corrected on the birth (ga_log_status.py).
+    ga_check_id = Column(Integer, nullable=True, index=True)
+
     created_at = Column(DateTime, default=utcnow)
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
 
