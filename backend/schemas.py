@@ -3206,6 +3206,10 @@ class BirthLogEntryCreate(BaseModel):
     # PI 2026-12-10). Used on create only; an edit never moves the link.
     ga_check_id: Optional[int] = None
 
+    # Request-only (not a column): the user checked a gestation at birth that
+    # differs from the Gestation Log and keeps it (ga_birth_check.py).
+    confirm_ga_mismatch: Optional[bool] = None
+
     # Request-only (not a column): the user confirmed this is a genuinely
     # separate record despite sharing the mother's CR number and date (an
     # edge case the multiple_birth_count/birth_order fields don't fit).

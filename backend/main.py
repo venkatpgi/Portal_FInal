@@ -10760,7 +10760,8 @@ from birth_log_matching import added_from_log, match_birth_log_entry, refresh_bi
 from trial_dates import is_pre_trial, trial_start
 from ga_log_status import attach_live_status as ga_attach_live_status
 
-BIRTH_LOG_WRITE_FIELDS = set(BirthLogEntryCreate.model_fields.keys()) - {"site_name", "allow_duplicate_cr", "ga_check_id"}
+BIRTH_LOG_WRITE_FIELDS = set(BirthLogEntryCreate.model_fields.keys()) - {
+    "site_name", "allow_duplicate_cr", "ga_check_id", "confirm_ga_mismatch"}
 BIRTH_OUTCOMES = ("Live birth", "Stillbirth")   # PI 2026-12-01; blank = live birth
 
 
@@ -10802,6 +10803,23 @@ def _ga_entry_for_birth(db, ga_check_id, site_name, birth_order):
     return entry
 
 
+def _refuse_ga_mismatch(db, site_name, payload, ga_check_id, confirmed) -> None:
+    """Gestation at birth must match the Gestation Log (ga_birth_check.py,
+    PI 2026-12-10): 409 unless the user ticked 'Gestation checked, keep as
+    entered'."""
+    if confirmed:
+        return
+    from ga_birth_check import ga_mismatch, log_rows
+    m = ga_mismatch(log_rows(db, site_name), site_name, payload.get("mother_uid"),
+                    payload.get("date_of_birth"), payload.get("gestation_weeks"),
+                    payload.get("gestation_days"), ga_check_id)
+    if m:
+        raise HTTPException(
+            status_code=409,
+            detail=m["message"] + " Correct the gestation (or the gestation log entry), "
+                                  "or tick 'Gestation checked, keep as entered'.")
+
+
 def _mark_cr_pending(record):
     record.cr_pending = not normalize_cr(record.mother_uid)
     if isinstance(record, BirthLogEntry):
@@ -10835,6 +10853,7 @@ def create_birth_log_entry(
                                        "or tick 'This is a genuinely separate record'")
     if data.ga_check_id is not None:
         _ga_entry_for_birth(db, data.ga_check_id, site_name, payload.get("birth_order"))
+    _refuse_ga_mismatch(db, site_name, payload, data.ga_check_id, data.confirm_ga_mismatch)
     record = BirthLogEntry(**payload, site_name=site_name, entered_by=current_user.username,
                            ga_check_id=data.ga_check_id)
 
@@ -10880,6 +10899,7 @@ def update_birth_log_entry(
                          allow=bool(data.allow_duplicate_cr),
                          override_hint=", set the Birth order for a twin/triplet/quadruplet, "
                                        "or tick 'This is a genuinely separate record'")
+    _refuse_ga_mismatch(db, record.site_name, payload, record.ga_check_id, data.confirm_ga_mismatch)
     for key, value in payload.items():
         setattr(record, key, value)
 
