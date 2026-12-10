@@ -194,3 +194,8 @@ future change to the suggestion/detection functions in `main.py`,
 - DMS → Helper 3 transfusion "set by DMS" marker isn't saved (PR #49 comment).
 - Helper 4 "N days with no data entered" warning ignores the discharge day.
 - Form I death prefill doesn't read Form K deaths.
+
+## Data Queries page (PI 2026-12-09)
+Dates in query titles and details read **DD/MM/YYYY** on the page and in the daily email (`data_checks.dmy_text`,
+applied when shown, so older stored text reads the same). The page can group queries **by baby** (or mother / log
+entry), from the query's record key.

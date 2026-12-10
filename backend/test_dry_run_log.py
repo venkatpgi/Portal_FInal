@@ -1,4 +1,4 @@
-"""Dry run log (routers/dry_run_log.py): site scoping, PGIMER sees all,
+"""Dry run log (routers/dry_run_log.py): site scoping (own site; Global PI and Project Scientist see all),
 validation, per-site S.No, soft delete, audit, live-site exemption.
 In-memory SQLite, made-up rows; the endpoint functions are called directly."""
 from types import SimpleNamespace as NS
@@ -27,6 +27,7 @@ USERS = {
     "global_pi": NS(username="global_pi", role="superadmin", site_name=None),
     "proj_sci": NS(username="proj_sci", role="project_scientist", site_name=None),
     "tech": NS(username="tech", role="tech_support", site_name=None),
+    "glob_sci": NS(username="glob_sci", role="global_scientist", site_name=None),
 }
 
 
@@ -82,36 +83,38 @@ def test_site_sees_and_edits_only_its_own_rows(db):
     assert add(db, "iog_pi", uhid="20260005")["serial_no"] == 2
 
 
-def test_pgimer_pi_and_scientist_see_all_sites_but_edit_pgimer_only(db):
+def test_only_global_pi_and_project_scientist_see_every_site(db):
+    """PI 2026-12-09: each site sees its own dry runs; only the Global PI and
+    the Project Scientist see every site. PGIMER's Site PI and Site Scientist
+    are site staff like any other."""
     iog = add(db, "iog_pi")
     add(db, "amc_sci", uhid="12/2026")
     add(db, "pgi_nurse", uhid="201612345678")
-    for who in ("pgi_pi", "pgi_sci", "global_pi", "proj_sci", "tech"):
+    for who in ("global_pi", "proj_sci"):
         out = listed(db, who)
         assert out["all_sites"] is True, who
-        assert sorted(r["site_name"] for r in out["rows"]) == ["AMC", "IOG", "PGIMER"], who
+        assert {r["site_name"]: r["uhid"] for r in out["rows"]} == \
+            {"AMC": "12/2026", "IOG": "20260001", "PGIMER": "201612345678"}, who
         assert [r["site_name"] for r in listed(db, who, site="AMC")["rows"]] == ["AMC"], who
-    # a PGIMER nurse is site staff: own site only
-    assert [r["site_name"] for r in listed(db, "pgi_nurse")["rows"]] == ["PGIMER"]
-    # the PGIMER PI may not change another site's row
-    assert status_of(drl.edit_dry_run, iog["id"], row(remarks="x"), db, USERS["pgi_pi"]) == 403
-    assert status_of(drl.delete_dry_run, iog["id"], db, USERS["pgi_pi"]) == 403
-    rows = listed(db, "pgi_pi")["rows"]
-    assert {r["site_name"]: r["can_edit"] for r in rows} == {"AMC": False, "IOG": False, "PGIMER": True}
-    # PGIMER PI and Site Scientist see every site's UHID (PI 2026-12-09)
-    for who in ("pgi_pi", "pgi_sci"):
-        assert {r["site_name"]: r["uhid"] for r in listed(db, who)["rows"]} ==             {"AMC": "12/2026", "IOG": "20260001", "PGIMER": "201612345678"}, who
-    # other site staff never see another site's UHID (they never see its rows either)
-    assert [r["uhid"] for r in listed(db, "pgi_nurse")["rows"]] == ["201612345678"]
-    assert all(r["uhid"] is None for r in listed(db, "tech")["rows"])
-    # the Global PI sees every UHID and can edit any site
-    assert {r["uhid"] for r in listed(db, "global_pi")["rows"]} == {"20260001", "12/2026", "201612345678"}
+    for who in ("pgi_pi", "pgi_sci", "pgi_nurse"):
+        out = listed(db, who)
+        assert out["all_sites"] is False and out["chooses_site"] is False, who
+        assert [(r["site_name"], r["uhid"]) for r in out["rows"]] == [("PGIMER", "201612345678")], who
+        assert [r["site_name"] for r in listed(db, who, site="IOG")["rows"]] == ["PGIMER"], who
+        assert out["can_edit_sites"] == ["PGIMER"], who
+    # PGIMER staff cannot reach another site's row (as if it did not exist)
+    assert status_of(drl.edit_dry_run, iog["id"], row(remarks="x"), db, USERS["pgi_pi"]) == 404
+    assert status_of(drl.delete_dry_run, iog["id"], db, USERS["pgi_sci"]) == 404
+    # no other central role sees the log
+    for who in ("tech", "glob_sci"):
+        assert status_of(drl.list_dry_run, None, db, USERS[who]) == 403, who
+        assert status_of(drl.add_dry_run, row(site_name="IOG"), db, USERS[who]) == 403, who
+    # the Global PI can edit any site
     assert drl.edit_dry_run(iog["id"], row(remarks="fixed"), db, USERS["global_pi"])["remarks"] == "fixed"
 
 
 def test_tech_support_cannot_write(db):
     assert status_of(drl.add_dry_run, row(site_name="IOG"), db, USERS["tech"]) == 403
-    assert listed(db, "tech")["can_edit_sites"] == []
     req = NS(method="POST", url=NS(path="/dry-run-log/"))
     assert status_of(deps.refuse_role_restricted_request, req, USERS["tech"]) == 403
 

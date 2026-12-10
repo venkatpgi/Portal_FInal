@@ -227,7 +227,8 @@ OVERSIGHT_ALLOWED_WRITE_PATTERNS = (
     re.compile(r"^/sae-report/\d+/withdraw$"),
     re.compile(r"^/adverse-events/suggestions/[^/]+/dismiss$"),
     re.compile(r"^/followup-bookings/clinic/[^/]+$"),
-    # Dry run log: the Project Scientist adds rows for any site (PI 2026-12-09)
+    # Dry run log: the Project Scientist adds rows for any site (PI 2026-12-09);
+    # the router refuses every other oversight role.
     re.compile(r"^/dry-run-log/(\d+)?$"),
 )
 # PTS3 (tech_support) reads records to reproduce bugs, but never sees
