@@ -218,7 +218,6 @@ export default function LogOfAllBirths() {
   // Gestation at birth vs the Gestation Log (utils/gaBirthCheck.js, PI 2026-12-10)
   const [gaEntries, setGaEntries] = useState([]);
   const [editLinkedGa, setEditLinkedGa] = useState(null);
-  const [confirmGa, setConfirmGa] = useState(false);
   const [serverGaMsg, setServerGaMsg] = useState("");
   const location = useLocation();
   const navigate = useNavigate();
@@ -351,7 +350,7 @@ export default function LogOfAllBirths() {
       editingId, editLinkedGa, fromGa]
   );
   const gaCheckMsg = gaCheck?.message || "";
-  useEffect(() => { setConfirmGa(false); setServerGaMsg(""); }, [gaCheckMsg]);
+  useEffect(() => { setServerGaMsg(""); }, [gaCheckMsg]);
   const gaWarning = gaCheckMsg || serverGaMsg;
 
   const siblingTemplate = useCallback(
@@ -400,7 +399,6 @@ export default function LogOfAllBirths() {
   const resetForm = () => {
     setFromGa(null);
     setEditLinkedGa(null);
-    setConfirmGa(false);
     setServerGaMsg("");
     setForm(BLANK_ENTRY);
     setEditingId(null);
@@ -413,7 +411,6 @@ export default function LogOfAllBirths() {
   const startEdit = (entry) => {
     setFromGa(null);
     setEditLinkedGa(entry.ga_check_id ?? null);
-    setConfirmGa(false);
     setServerGaMsg("");
     setEditingId(entry.id);
     setAllowDuplicateCr(false);
@@ -484,10 +481,8 @@ export default function LogOfAllBirths() {
       setSaveError("Gestation must be between 20w0d and 46w6d.");
       return;
     }
-    if (gaCheck && !confirmGa) {
-      setSaveError("Gestation at birth does not match the gestation log — correct it, or tick 'Gestation checked, keep as entered'.");
-      return;
-    }
+    // Gestation lower than at the Gestation Log check: warned above, never
+    // blocks the save; a data query follows (PI 2026-12-10).
     if (duplicateCr && !allowDuplicateCr) {
       setSaveError("This CR number is already logged for this date of birth — edit that entry, set the Birth order above for a twin/triplet/quadruplet, or tick 'This is a genuinely separate record'.");
       return;
@@ -516,7 +511,6 @@ export default function LogOfAllBirths() {
       reason_not_approached_other: form.reason_not_approached_list.includes("Other")
         ? (form.reason_not_approached_other || null) : null,
       ...(fromGa && !editingId ? { ga_check_id: fromGa } : {}),
-      confirm_ga_mismatch: !!(gaWarning && confirmGa),
     };
     const wasEdit = !!editingId;
     const linkedGa = editingId ? null : fromGa;
@@ -767,14 +761,10 @@ export default function LogOfAllBirths() {
                     Use {fmtGa(gaCheck.expectedDays)}
                   </button>
                 )}
-                <label className="lob-ga-mismatch-confirm">
-                  <input type="checkbox" checked={confirmGa} onChange={(e) => setConfirmGa(e.target.checked)} />
-                  Gestation checked, keep as entered
-                </label>
               </div>
               <div className="lob-ga-mismatch-hint">
-                If the gestation log entry is the one that is wrong, correct it there; a data query is raised
-                for a birth kept with a different gestation.
+                Check both records. If the gestation log entry is the one that is wrong, correct it there.
+                You can still save; a data query is raised while the birth stays lower than the check.
               </div>
             </div>
           </div>

@@ -188,6 +188,32 @@ export default function ShiftReport() {
 
         {report && (
           <section className="ss-card">
+            {/* Should never happen (PI 2026-12-10): same rule as the BIRTH_ENROLLED_NOT_LOGGED query */}
+            <h2 style={(report.not_in_birth_log || []).length ? { color: "#b91c1c" } : undefined}>
+              Randomised but not in the Log of All Births ({(report.not_in_birth_log || []).length})
+            </h2>
+            {(report.not_in_birth_log || []).length ? (
+              <div className="ss-table-wrap">
+                <table className="ss-table">
+                  <thead><tr><th>Enrollment ID</th><th>Form A</th><th>Born</th><th>Action</th></tr></thead>
+                  <tbody>
+                    {report.not_in_birth_log.map(x => (
+                      <tr key={x.enrollment_id}>
+                        <td><span className="ss-id">{x.enrollment_id}</span></td>
+                        <td>{x.screening_id}</td>
+                        <td>{x.born}</td>
+                        <td>Add the mother's birth to the Log of All Births today</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : <p className="ss-none">Nil: every randomised baby's birth is in the Log of All Births.</p>}
+          </section>
+        )}
+
+        {report && (
+          <section className="ss-card">
             <h2>Follow-up coming up ({(report.followup || []).length})</h2>
             <p className="ss-none">Form I at 36, 40 and 44 wk PMA; window = date ± 2 days.</p>
             {(report.followup || []).length ? (

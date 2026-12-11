@@ -3208,7 +3208,7 @@ class BirthLogEntryCreate(BaseModel):
 
     # Request-only (not a column): the user checked a gestation at birth that
     # differs from the Gestation Log and keeps it (ga_birth_check.py).
-    confirm_ga_mismatch: Optional[bool] = None
+    confirm_ga_mismatch: Optional[bool] = None  # ignored since 2026-12-10 (warning only); kept for older clients
 
     # Request-only (not a column): the user confirmed this is a genuinely
     # separate record despite sharing the mother's CR number and date (an
