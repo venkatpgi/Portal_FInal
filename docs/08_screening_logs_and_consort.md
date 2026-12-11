@@ -310,3 +310,9 @@ stopwatch (table `dry_run_log`, `routers/dry_run_log.py`, page `DryRunLog.jsx`).
   44w 6d (an older entry belongs to an earlier pregnancy). **Warning only:** the form shows it and offers
   "Use <check + days since>"; the save is never refused (web, tablet, edits); a data query follows.
   `confirm_ga_mismatch` is accepted and ignored (older clients).
+  **Not flagged when the check was on the day of birth** (PI 2026-12-11): the triage check and the birth record
+  are counted separately on the same day.
+- **Gestation worked out from the date of birth** (PI 2026-12-11): on a new Log of All Births entry (web and
+  tablet) the gestation is filled in as the date of birth is entered: check + days to the birth, from the row
+  the birth is added from, else her latest same-CR check, with a note saying how. Typing a gestation stops it;
+  saved entries are never changed.

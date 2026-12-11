@@ -12,6 +12,9 @@ births, this rule about 4%).
 - Data query BIRTH_GA_MISMATCH (data_checks.py) for every saved one,
   including those saved before this rule (pre-trial left out).
 
+Not flagged when the check was on the day of birth (PI 2026-12-11): the triage
+check and the birth record are counted separately the same day.
+
 "expected_days" (check + days since) is still worked out, to suggest a value.
 
 Which Gestation Log entry: the one the birth was added from (ga_check_id),
@@ -83,6 +86,8 @@ def ga_mismatch(entries: Iterable[dict], site_name, mother_uid, date_of_birth,
     if p is None or birth >= p["check_ga_days"]:
         return None
     gap = (_as_date(date_of_birth) - p["check_date"]).days
+    if gap == 0:
+        return None   # checked on the day of birth: not flagged (PI 2026-12-11)
     p["birth_days"] = birth
     p["message"] = (
         f"Gestation at birth {fmt_ga(birth)} is lower than at gestation log entry #{p['entry']}: "

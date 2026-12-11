@@ -40,3 +40,8 @@ test("latest check, or the linked entry", () => {
   const linked = [entry({ id: 7, mother_uid: "202699999999", gestation_weeks: 30, gestation_days: 0 }), entry()];
   expect(expectedFromLog(linked, birth({ gaCheckId: 7 })).expectedDays).toBe(30 * 7 + 1);
 });
+
+test("checked on the day of birth is not flagged (PI 2026-12-11)", () => {
+  expect(gaMismatch([entry()], birth({ dateOfBirth: "2026-12-07", weeks: "38", days: "5" }))).toBeNull();
+  expect(gaMismatch([entry()], birth({ dateOfBirth: "2026-12-07", weeks: "37", days: "6" }))).toBeNull();
+});
