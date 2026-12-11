@@ -83,3 +83,11 @@ def test_data_query():
     births[0].date_of_birth = date(2026, 10, 1)   # pre-trial
     ga[0].check_date = date(2026, 9, 30)
     assert check_birth_ga_mismatch(ctx) == []
+
+
+def test_checked_on_the_day_of_birth_not_flagged():
+    # PI 2026-12-11: a check on the day of birth is never queried, even lower
+    cr = "202603680070"
+    assert ga_mismatch([entry()], "PGIMER", cr, date(2026, 12, 7), 38, 5) is None
+    assert ga_mismatch([entry()], "PGIMER", cr, date(2026, 12, 7), 37, 6) is None
+    assert ga_mismatch([entry()], "PGIMER", cr, date(2026, 12, 8), 38, 5) is not None

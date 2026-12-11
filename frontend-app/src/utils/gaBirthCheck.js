@@ -57,7 +57,8 @@ export function gaMismatch(entries, { site, motherUid, dateOfBirth, weeks, days,
   const birth = gaDays(weeks, days);
   if (birth == null) return null;
   const p = expectedFromLog(entries, { site, motherUid, dateOfBirth, gaCheckId });
-  if (!p || birth >= p.checkGaDays) return null;
+  // checked on the day of birth: not flagged (PI 2026-12-11)
+  if (!p || birth >= p.checkGaDays || p.gap === 0) return null;
   return {
     ...p,
     birthDays: birth,
