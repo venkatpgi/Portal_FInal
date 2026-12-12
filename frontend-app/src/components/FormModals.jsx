@@ -9,7 +9,10 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
 
-export default function FormModals({ session, onKeepEditing, onGoToDashboard }) {
+// alsoCheck: conflicts Save will ask about once the required fields are
+// filled (e.g. Form C vs Form B indication), shown here so the nurse sees them
+// the first time (user 2026-12-12).
+export default function FormModals({ session, onKeepEditing, onGoToDashboard, alsoCheck = [] }) {
   const navigate = useNavigate();
   const {
     showMissingModal, setShowMissingModal,
@@ -60,6 +63,13 @@ export default function FormModals({ session, onKeepEditing, onGoToDashboard }) 
                 </div>
               ))}
             </div>
+
+            {alsoCheck.length > 0 && (
+              <div className="mf-also" role="note">
+                <div className="mf-also-title">Also check (can be saved as it is)</div>
+                {alsoCheck.map((t, i) => <div key={i} className="mf-also-item">{t}</div>)}
+              </div>
+            )}
 
             <div className="mf-modal-footer">
               <button className="mf-btn-secondary" onClick={() => setShowMissingModal(false)}>

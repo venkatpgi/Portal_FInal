@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import api from "./api/axios";
 import { isFormJComplete } from "./utils/formCompletion";
+import { formKNote, useDeathFacts } from "./utils/deathCarry";
 import "./styles/global.css";
 import "./styles/FormComponents.css";
 import "./styles/FormJ.css";
@@ -521,6 +522,8 @@ export default function FormJ() {
   const [dob, setDob] = useState("");
   const [formData, setFormData] = useState(emptyForm);
   const [savedRows, setSavedRows] = useState([]);
+  // Death from the Daily Monitoring Sheet / Helper 4 vs "Death: No" (A2)
+  const deathFacts = useDeathFacts(enrollmentId || routeId);
   // Green tick = ≥1 saved assessment that is signed off
   // (utils/formCompletion), not "a save happened". savedRows only ever holds
   // server rows (set on load and after each save), so this tracks the
@@ -857,6 +860,9 @@ ${why}`);
           <span className="fj-q">Death due to any cause by {weeksLabel} weeks</span>
           <YesNo value={formData.death} onChange={(v) => set("death", v)} />
         </div>
+        {formKNote(deathFacts, formData.assessment_weeks, formData.death) && (
+          <div className="death-carry-warn" role="alert">{formKNote(deathFacts, formData.assessment_weeks, formData.death)}</div>
+        )}
         {formData.death === "Yes" && (
           <div className="fj-sub">
             <div className="form-group" style={{ marginBottom: 14 }}>
