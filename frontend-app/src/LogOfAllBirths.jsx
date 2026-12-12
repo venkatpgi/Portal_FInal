@@ -26,7 +26,7 @@ import {
 import { collapseSearchSpaces, filterLogEntries } from "./utils/gaCheckSearch";
 import useEntryFocus from "./hooks/useEntryFocus";
 import { takeGaBirthSeed } from "./utils/gaBirthSeed";
-import { expectedFromLog, fmtGa, gaMismatch } from "./utils/gaBirthCheck";
+import { gaMismatch } from "./utils/gaBirthCheck";
 import { stripDigits, toPersonNameCase } from "./utils/personName";
 import "./LogOfAllBirths.css";
 
@@ -219,9 +219,6 @@ export default function LogOfAllBirths() {
   const [gaEntries, setGaEntries] = useState([]);
   const [editLinkedGa, setEditLinkedGa] = useState(null);
   const [serverGaMsg, setServerGaMsg] = useState("");
-  // Gestation filled in from the date of birth (PI 2026-12-11): the gestation
-  // log check plus the days to the birth, until the user types a gestation.
-  const [gaAuto, setGaAuto] = useState(true);
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -237,13 +234,13 @@ export default function LogOfAllBirths() {
       ...BLANK_ENTRY,
       mother_uid: sanitizeMaternalUid(site, seed.mother_uid || ""),
       mother_name: toPersonNameCase(seed.mother_name || ""),
-      gestation_weeks: seed.gestation_weeks ?? "",
-      gestation_days: seed.gestation_days ?? "",
+      // gestation at birth is typed by hand, never copied (PI 2026-12-12)
+      gestation_weeks: "",
+      gestation_days: "",
       multiple_birth_count: seed.multiple_birth_count || 1,
       birth_order: seed.birth_order || 1,
     });
     setFromGa(seed.ga_check_id);
-    setGaAuto(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.search]);
 
@@ -353,25 +350,9 @@ export default function LogOfAllBirths() {
     [gaEntries, logSite, form.mother_uid, form.date_of_birth, form.gestation_weeks, form.gestation_days,
       editingId, editLinkedGa, fromGa]
   );
-  // Expected gestation at birth from the gestation log (linked row, else her
-  // latest same-CR check), filled in while gaAuto -- new entries only.
-  const gaExpected = useMemo(
-    () => (editingId ? null : expectedFromLog(gaEntries, {
-      site: logSite, motherUid: form.mother_uid, dateOfBirth: form.date_of_birth, gaCheckId: fromGa,
-    })),
-    [gaEntries, logSite, form.mother_uid, form.date_of_birth, fromGa, editingId]
-  );
-  useEffect(() => {
-    if (!gaAuto || !gaExpected) return;
-    const w = String(Math.floor(gaExpected.expectedDays / 7));
-    const d = String(gaExpected.expectedDays % 7);
-    setForm((p) => (String(p.gestation_weeks) === w && String(p.gestation_days) === d
-      ? p : { ...p, gestation_weeks: w, gestation_days: d }));
-  }, [gaAuto, gaExpected]);
-  const setGestation = (key, value) => {
-    setGaAuto(false);
-    setField(key, value);
-  };
+  // Gestation at birth is typed by hand and checked against the gestation log
+  // (PI 2026-12-12: Option B); it is not filled in or offered.
+  const setGestation = (key, value) => setField(key, value);
   const gaCheckMsg = gaCheck?.message || "";
   useEffect(() => { setServerGaMsg(""); }, [gaCheckMsg]);
   const gaWarning = gaCheckMsg || serverGaMsg;
@@ -423,7 +404,6 @@ export default function LogOfAllBirths() {
     setFromGa(null);
     setEditLinkedGa(null);
     setServerGaMsg("");
-    setGaAuto(true);
     setForm(BLANK_ENTRY);
     setEditingId(null);
     setAllowDuplicateCr(false);
@@ -436,7 +416,6 @@ export default function LogOfAllBirths() {
     setFromGa(null);
     setEditLinkedGa(entry.ga_check_id ?? null);
     setServerGaMsg("");
-    setGaAuto(false);
     setEditingId(entry.id);
     setAllowDuplicateCr(false);
     setLogSite(entry.site_name || (isSiteLocked ? user?.site : "") || "");
@@ -731,13 +710,6 @@ export default function LogOfAllBirths() {
               <input type="number" min="20" max="46" placeholder="wks" value={form.gestation_weeks} onChange={(e) => setGestation("gestation_weeks", e.target.value)} />
               <input type="number" min="0" max="6" placeholder="days" value={form.gestation_days} onChange={(e) => setGestation("gestation_days", e.target.value)} />
             </div>
-            {gaAuto && gaExpected && (
-              <span className="lob-ga-auto">
-                Worked out: {fmtGa(gaExpected.checkGaDays)} at gestation log entry #{gaExpected.entry} on{" "}
-                {formatDateToDDMMYYYY(gaExpected.checkDate)} + {gaExpected.gap} day{gaExpected.gap === 1 ? "" : "s"}.
-                You can change it.
-              </span>
-            )}
           </label>
           <label className="lob-field">
             <span>Birth outcome</span>
@@ -779,24 +751,9 @@ export default function LogOfAllBirths() {
             <AlertTriangle size={16} />
             <div>
               <div>{gaWarning}</div>
-              <div className="lob-ga-mismatch-actions">
-                {gaCheck && (
-                  <button
-                    type="button"
-                    className="lob-link-btn"
-                    onClick={() => { setGaAuto(true); setForm((p) => ({
-                      ...p,
-                      gestation_weeks: String(Math.floor(gaCheck.expectedDays / 7)),
-                      gestation_days: String(gaCheck.expectedDays % 7),
-                    })); }}
-                  >
-                    Use {fmtGa(gaCheck.expectedDays)}
-                  </button>
-                )}
-              </div>
               <div className="lob-ga-mismatch-hint">
                 Check both records. If the gestation log entry is the one that is wrong, correct it there.
-                You can still save; a data query is raised while the birth stays lower than the check.
+                You can still save; a data query is raised until the two records agree.
               </div>
             </div>
           </div>
