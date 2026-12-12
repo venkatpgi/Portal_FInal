@@ -20,6 +20,7 @@ import { cloneFormSnapshot } from "./utils/editModeGuard";
 import { Home, User, Heart, Activity, Shield, AlertTriangle, Zap, Pencil } from "lucide-react";
 import FieldLogicBadge, { FieldLogicLegend } from "./components/FieldLogicBadge";
 import { printPatientPdf } from "./utils/printPatientPdf";
+import { indicationConflicts } from "./utils/formCIndicationCheck";
 
 const STATES = [
   "Andhra Pradesh","Arunachal Pradesh","Assam","Bihar","Chhattisgarh",
@@ -277,8 +278,6 @@ function buildLegacySteroidSummary(steroidDrug, betaDoses, dexaDoses) {
    this text in fgr_centile, which is a text column. */
 const FGR_CENTILE_NOT_KNOWN = "Not known";
 
-/* Form B "Indication for delivery" lists pPROM (stored as a comma-separated
-   string, or an array on older drafts). */
 /* 33. Baseline fetal tachycardia (C5) and 47. Fetal tachycardia (C6) are the
    same observation: one Yes and the other No is a conflict to check
    (PI 2026-12-08). "Not known" is not a conflict. */
@@ -287,10 +286,6 @@ const fetalTachyConflict = (c5, c6) =>
 const FETAL_TACHY_MSG =
   "33. Baseline fetal tachycardia and 47. Fetal tachycardia disagree (one Yes, one No).";
 
-const indicationHasPprom = (raw) => {
-  const list = Array.isArray(raw) ? raw : String(raw || "").split(",");
-  return list.some(v => /pprom/i.test(String(v)));
-};
 
 function Toggle({ name, value, options, onChange, disabled, error, variant }) {
   const isActive = (opt) => {
@@ -454,12 +449,22 @@ export default function FormC() {
   // Gestation Log entry says single pregnancy (and Form A / Form B agree):
   // 14. Multiple pregnancy = Yes is not offered (PI 2026-12-08).
   const [singletonFromLog, setSingletonFromLog] = useState(false);
-  // Form B's indication for delivery includes pPROM: 30. pPROM = No is a
-  // conflict to check (PI 2026-12-08). The ref keeps Save from asking twice.
-  const [formBPprom, setFormBPprom] = useState(false);
-  const ppromCheckedRef = useRef(false);
+  // Form B 18. Indication for delivery lists pPROM / preterm labour / APH but
+  // Form C answers it No: a conflict to check (PI 2026-12-08 for pPROM; gap
+  // list B6 for the other two). The ref keeps Save asking once per answers.
+  const [formBIndication, setFormBIndication] = useState("");
+  const indicationCheckedRef = useRef("");
   // 33 vs 47 confirmed for this pair of answers ("Yes|No"), so Save asks once.
   const fetalTachyCheckedRef = useRef("");
+  // Note under 28 / 30 / 31 when Form B lists that reason but this is No (B6)
+  const indicationNote = (field, style) => {
+    const c = indicationConflicts(formBIndication, formData).find(x => x.field === field);
+    return c ? (
+      <div className="sequence-warn" data-indication-warn={field} style={style}>
+        Check: {c.text} Correct one of them, or Save will ask you to confirm.
+      </div>
+    ) : null;
+  };
   const [errors,         setErrors]         = useState({});
   const [touched,        setTouched]        = useState({});
   // session state managed by useFormSession hook
@@ -794,7 +799,7 @@ export default function FormC() {
         try {
           const resB = await api.get(`/birth-resuscitation/${enrollmentId}`);
           formBData = resB?.data || null;
-          setFormBPprom(indicationHasPprom(formBData?.indication_for_delivery));
+          setFormBIndication(formBData?.indication_for_delivery || "");
         } catch (_) {}
 
         if (formCData) disordersLoadedFromDb.current = true;
@@ -1516,15 +1521,17 @@ export default function FormC() {
       session.showMissing(list);
       return false;
     }
-    if (formBPprom && formData.pprom === "No" && !ppromCheckedRef.current) {
+    const indConflicts = indicationConflicts(formBIndication, formData);
+    const indKey = indConflicts.map(c => c.field).join("|");
+    if (indConflicts.length && indicationCheckedRef.current !== indKey) {
       if (!window.confirm(
-        "Form B (Indication for delivery) lists pPROM, but 30. Preterm premature rupture of membranes (pPROM) is No.\n\n"
-        + "OK = save with pPROM = No, Cancel = go back and check."
+        indConflicts.map(c => c.text).join("\n") + "\n\n"
+        + "OK = save as it is (a data query will be raised), Cancel = go back and check."
       )) {
-        document.querySelector('[data-field="pprom"]')?.closest(".c5-inf-row")?.scrollIntoView({ block: "center" });
+        document.querySelector(`[data-indication-warn="${indConflicts[0].field}"]`)?.scrollIntoView({ block: "center" });
         return false;
       }
-      ppromCheckedRef.current = true;
+      indicationCheckedRef.current = indKey;
     }
     const tachyPair = `${formData.fetal_tachycardia}|${formData.fetal_tachycardia_intrapartum}`;
     if (fetalTachyConflict(formData.fetal_tachycardia, formData.fetal_tachycardia_intrapartum)
@@ -1558,7 +1565,7 @@ export default function FormC() {
       setMessage("❌ Save failed — " + (err?.response?.data?.detail || err.message));
       return false;
     }
-  }, [formData, isFormCLoaded, buildPayload, markFormCompleted, session, formBPprom]); // eslint-disable-line
+  }, [formData, isFormCLoaded, buildPayload, markFormCompleted, session, formBIndication]); // eslint-disable-line
 
   const handleNext = async () => {
     const ok = await saveForm();
@@ -2491,6 +2498,7 @@ export default function FormC() {
                       <label>28. Antepartum hemorrhage (APH)<span className="required">*</span></label>
                       <Toggle name="aph" value={formData.aph} options={["Yes","No","Not known"]}
                         onChange={handleToggle} disabled={!isFieldEditable} error={E("aph")}/>
+                      {indicationNote("aph")}
                     </div>
                     {formData.aph==="Yes" && (
                       <div className="form-group">
@@ -2553,12 +2561,7 @@ export default function FormC() {
                         variant="infection"/>
                     </div>
                   </div>
-                  {formBPprom && formData.pprom === "No" && (
-                    <div className="sequence-warn" style={{ margin: "6px 12px" }}>
-                      Check: Form B lists pPROM as an indication for delivery, but 30. pPROM is No.
-                      Correct one of them, or Save will ask you to confirm.
-                    </div>
-                  )}
+                  {indicationNote("pprom", { margin: "6px 12px" })}
                   {formData.pprom==="Yes" && (
                     <div className="c5-inf-row c5-inf-row--sub">
                       <span className="c5-inf-num">30 (<span className="crf-subnum">a</span>)</span>
@@ -2589,6 +2592,7 @@ export default function FormC() {
                           variant="infection"/>
                       </div>
                     </div>
+                    {row.name === "preterm_labor" && indicationNote("preterm_labor", { margin: "6px 12px" })}
                     {row.name === "fetal_tachycardia"
                       && fetalTachyConflict(formData.fetal_tachycardia, formData.fetal_tachycardia_intrapartum) && (
                       <div className="sequence-warn" style={{ margin: "6px 12px" }}>
@@ -2760,6 +2764,11 @@ export default function FormC() {
       {/* ── MODALS (shared component) ── */}
       <FormModals
         session={session}
+        alsoCheck={[
+          ...indicationConflicts(formBIndication, formData).map(c => c.text),
+          ...(fetalTachyConflict(formData.fetal_tachycardia, formData.fetal_tachycardia_intrapartum)
+            ? [`${FETAL_TACHY_MSG} 33 is ${formData.fetal_tachycardia}, 47 is ${formData.fetal_tachycardia_intrapartum}.`] : []),
+        ]}
         onKeepEditing={() => session.setShowDraftModal(false)}
         onGoToDashboard={() => { session.setShowDraftModal(false); navigate("/dashboard"); }}
       />

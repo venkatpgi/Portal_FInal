@@ -1798,3 +1798,10 @@
   font-size: 12px;
   line-height: 1.4;
 }
+
+/* "Also check" under the required-fields list: conflicts Save will ask about
+   once the fields are filled (user 2026-12-12) */
+.mf-also { margin: 0 16px 12px; padding: 10px 12px; border-radius: 8px;
+  background: #fef2f2; border: 1px solid #fca5a5; border-left: 4px solid #dc2626; }
+.mf-also-title { font-weight: 700; font-size: 13px; color: #991b1b; margin-bottom: 4px; }
+.mf-also-item { font-size: 13px; color: #991b1b; line-height: 1.45; margin-top: 4px; }

@@ -5279,7 +5279,9 @@ def get_post_resus_prefill(
         .filter(MetabRenalVascEyeDayLog.enrollment_id == enrollment_id)
         .all()
     )
-    if not resp_logs and not inf_logs and not metab_logs:
+    import death_carry
+    df = death_carry.facts(db, enrollment_id)   # a death from the Daily Monitoring Sheet counts too (A2)
+    if not resp_logs and not inf_logs and not metab_logs and not df["died"]:
         return {"has_data": False}
 
     nicu = (
@@ -5396,6 +5398,16 @@ def get_post_resus_prefill(
                 mortality_7_days = "No"
             if last_known_day - 1 >= 28:
                 mortality_28_days = "No"
+
+    # A death entered first in the Daily Monitoring Sheet ("Record death or
+    # discharge" -> Form H outcome Died + date) counts as well, with or without
+    # Helper 4 (gap list 2026-12-11, A2): age = date of death - date of birth.
+    if df["died"] and df["death_date"] and df["dob"]:
+        age_days = (date.fromisoformat(df["death_date"]) - date.fromisoformat(df["dob"])).days
+        mortality_7_days = "Yes" if age_days <= 7 else "No"
+        mortality_28_days = "Yes" if age_days <= 28 else "No"
+        mortality_7d_date = df["death_date"] if mortality_7_days == "Yes" else None
+        mortality_28d_date = df["death_date"] if mortality_28_days == "Yes" else None
 
     return {
         "has_data": True,
@@ -9323,6 +9335,20 @@ def record_end_of_stay(
                              "death_time": form_h.death_time, "source": "end-of-stay"})
     db.commit()
     return {"outcome": data.outcome, "date": when.isoformat(), "time": form_h.death_time}
+
+
+@app.get("/enrollment/{enrollment_id}/death-facts")
+def get_death_facts(
+    enrollment_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """The death / end of stay as the Daily Monitoring Sheet (Form H) and
+    Helper 4 record it, for the forms that must agree with it (death_carry.py,
+    gap list 2026-12-11, A2). Read only."""
+    require_enrollment_access(enrollment_id, db, current_user)
+    import death_carry
+    return death_carry.facts(db, enrollment_id)
 
 
 @app.patch("/enrollment/{enrollment_id}/discharge")

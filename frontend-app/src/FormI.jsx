@@ -19,6 +19,7 @@ import { dobOnwardMinDate, dobOnwardMaxDate } from "./utils/clinicalDateBounds";
 import { fallbackCompletedByDesignation as getDesignation, withMannatLast, completedByNameList, nameWithoutDr } from "./utils/completedByDesignation";
 import { resolveEffectiveGestation } from "./utils/gestation";
 import { ageUpdates, deathDetailUpdates } from "./utils/deathDetails";
+import { formINotes, useDeathFacts } from "./utils/deathCarry";
 import {
   Wind, Skull, CalendarClock, CalendarCheck, CalendarRange, ClipboardList, Home, Clock,
   BarChart2,
@@ -522,6 +523,10 @@ const FIELD = { className: "field-num" };
 export default function FormI() {
   const navigate = useNavigate();
   const { enrollmentId } = useParams();
+  // Death from the Daily Monitoring Sheet / Helper 4 vs the mortality answers (A2)
+  const deathFacts = useDeathFacts(enrollmentId);
+  const deathNotes = (fields) => formINotes(deathFacts, formData).filter((n) => fields.includes(n.field))
+    .map((n) => <div key={n.field} className="death-carry-warn" role="alert">{n.text}</div>);
   const { patientData } = usePatient() || {};
   const { markFormCompleted, unmarkFormCompleted } = useFormProgress();
   // Bumped when a saved record finishes loading, so the tick re-syncs.
@@ -1901,6 +1906,7 @@ ${saveErrorText(err)}`);
               showInfo={formData.mortality_28_days === "Yes"}
               info={<DeathInfo fieldPrefix="mortality_28d" ageLabel="days" nums={{ cause: 18, date: 19, time: 20, age: 21 }} />} />
           </CrfTable>
+          {deathNotes(["mortality_7_days", "mortality_28_days"])}
         </div>
 
         <div className="field-hint field-hint-auto" style={{ margin: "0 0 16px" }}>
@@ -2329,6 +2335,7 @@ ${saveErrorText(err)}`);
               showInfo={formData.mortality_after_discharge === "Yes"}
               info={<DeathInfo fieldPrefix="mortality_after_discharge" ageLabel="days" nums={{ cause: 84, date: 85, time: 86, age: 87 }} />} />
           </CrfTable>
+          {deathNotes(["mortality_in_hospital"])}
         </div>
 
         {/* ================= I.7 COMPOSITE ================= */}

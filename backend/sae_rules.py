@@ -132,6 +132,39 @@ def check_events(events, fatal: bool) -> str | None:
     return None
 
 
+def _grade_text(g: str) -> str:
+    return GRADE_LABELS.get(g, "not chosen")
+
+
+def death_grade_problems(sae) -> list[str]:
+    """Grade and outcome that do not fit a death (gap list 2026-12-11, A1): a
+    death is Grade 5 (Death) with outcome Fatal, and Grade 5 is only for an
+    SAE that led to the death. Warned on the form and raised as a data query
+    (SAE_DEATH_GRADE_OUTCOME); never refused. "Ongoing" is not a problem: the
+    SAE that led to the death is recorded as ongoing at death (PI 2026-12-04).
+    Same rule as frontend utils/saeDeathCheck.js and the app's
+    lib/utils/sae_death_check.dart."""
+    ev = _get(sae, "events")
+    several = isinstance(ev, list) and any(isinstance(e, dict) and _txt(e.get("term")) for e in ev)
+    fatal = is_fatal(SimpleNamespace(seriousness=_get(sae, "seriousness"), outcome=_get(sae, "outcome")))
+    events = report_events(sae)
+    out = []
+    for i, e in enumerate(events, start=1):
+        term = _txt(e.get("term"))
+        who = f"SAE {i} ({term})" if several else f"The SAE ({term})"
+        died = led_to_death(e) or is_death_term(term) or (not several and fatal)
+        g = "5" if is_death_term(term) else grade_of(e.get("grade"))
+        outcome = _txt(e.get("outcome")) or ("Fatal" if several and died else "")
+        if died and g != "5":
+            out.append(f"{who} led to the death but its grade is {_grade_text(g)}: a death is Grade 5 — Death.")
+        if died and outcome != "Fatal":
+            out.append(f"{who} led to the death but its outcome is {outcome or 'not chosen'}: the outcome of a death is Fatal.")
+        if not died and g == "5":
+            out.append(f"{who} is Grade 5 — Death, but it is not marked as leading to the death: "
+                       "tick Death, or choose a lower grade.")
+    return out
+
+
 def summarize(payload: dict) -> None:
     """Fill the single fields of a report from its events (in place)."""
     events = [e for e in payload.get("events") or [] if isinstance(e, dict) and _txt(e.get("term"))]

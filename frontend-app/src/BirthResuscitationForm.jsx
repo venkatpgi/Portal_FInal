@@ -37,6 +37,7 @@ import {
 import ModernTimeInput from "./components/ModernTimeInput";
 import FieldLogicBadge, { FieldLogicLegend } from "./components/FieldLogicBadge";
 import { withClearedFields } from "./utils/formBClearedFields";
+import { clampBeforeBirth, cordClampMessage, ppvTotalNote, spo2TimeNote } from "./utils/formBTimeChecks";
 
 /* ── Safe localStorage helpers ──
    localStorage.setItem coerces its value with String(), so
@@ -360,6 +361,7 @@ export default function BirthResuscitationForm() {
   // Not next in its blender series (PI 2026-12-08): asked to check, not blocked.
   const [enrollmentSequenceWarn, setEnrollmentSequenceWarn] = useState("");
   const sequenceCheckedRef = useRef("");  // the ID the nurse said is right
+  const timeCheckedRef = useRef("");      // B5 time notes already confirmed on Save
   // While the number is still being typed: the next one for this blender.
   const [enrollmentNextHint, setEnrollmentNextHint] = useState(null);
   const SITE_ID_MAP = {
@@ -614,7 +616,8 @@ export default function BirthResuscitationForm() {
         const clamp = field === "cord_clamp_timestamp" ? next : updated.cord_clamp_timestamp;
         const elapsed = cordClampElapsedSeconds(birth, clamp);
         if (elapsed !== null) {
-          updated.cord_clamp_time = String(elapsed);
+          // Clamp before birth: 35 stays blank (user 2026-12-12)
+          updated.cord_clamp_time = clampBeforeBirth(elapsed) ? "" : String(elapsed);
         } else if (!clamp) {
           updated.cord_clamp_time = "";  // 35 is never typed (PI 2026-12-08)
         }
@@ -707,6 +710,10 @@ export default function BirthResuscitationForm() {
     !isResusFailureNa(formData.time_to_respiration)
     && optionalNum(formData.time_to_respiration) != null;
   const PPV_EFFORTS_MSG = "28. Duration of PPV must be ≥ 36. Time to spontaneous respiratory efforts";
+  // B5 (user 2026-12-12): warnings, Save asks once (utils/formBTimeChecks.js)
+  const spo2TimeText = spo2TimeNote(formData.spo2_5min, formatDurationMs(formData.time_to_spo2_80));
+  const ppvTotalText = ppvTotalNote(formData.ppv_duration, formData.total_resus_time === RESUS_FAILURE_NA
+    ? RESUS_FAILURE_NA : formatDurationMs(formData.total_resus_time));
 
   useEffect(() => {
     if (siteName === "IOG" && formData.baby_admission_no !== formData.baby_uid) {
@@ -867,19 +874,21 @@ export default function BirthResuscitationForm() {
       formData.cord_clamp_timestamp,
     );
     if (elapsed === null) return;
-    const valid = elapsed >= 0 && elapsed <= 300;
-    const asStr = String(elapsed);
+    // B5 (2026-12-12): a clamp time before birth says so, not "≤ 300 sec"
+    const cordMsg = cordClampMessage(elapsed);
+    // Clamp before birth: 35 stays blank, the message explains (user 2026-12-12)
+    const asStr = clampBeforeBirth(elapsed) ? "" : String(elapsed);
     if (String(formData.cord_clamp_time ?? "") === asStr) {
       setErrors(p => ({
         ...p,
-        cord_clamp_time: valid ? "" : "Must be ≤ 300 sec: check 11. Time of Birth and 34. Cord clamped at",
+        cord_clamp_time: cordMsg,
       }));
       return;
     }
     set({ cord_clamp_time: asStr });
     setErrors(p => ({
       ...p,
-      cord_clamp_time: valid ? "" : "Must be ≤ 300 sec: check 11. Time of Birth and 34. Cord clamped at",
+      cord_clamp_time: cordMsg,
     }));
   }, [formData.time_of_birth, formData.cord_clamp_timestamp]); // eslint-disable-line
 
@@ -1322,6 +1331,16 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
         return false;
       }
       sequenceCheckedRef.current = seqEid;
+    }
+    // B5 (user 2026-12-12): SpO2 vs time to SpO2 > 80%, PPV vs total time.
+    // Save asks once for the same answers; a data query follows if saved.
+    const timeNotes = [spo2TimeText, ppvTotalText].filter(Boolean);
+    if (timeNotes.length && timeCheckedRef.current !== timeNotes.join("|")) {
+      if (!window.confirm(`${timeNotes.join("\n")}\n\nOK = save as it is (a data query will be raised), Cancel = go back and check.`)) {
+        document.querySelector(".cross-check-warn")?.scrollIntoView({ block: "center" });
+        return false;
+      }
+      timeCheckedRef.current = timeNotes.join("|");
     }
     const payload = buildPayloadFrom(formData, true);
     try {
@@ -2813,6 +2832,7 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
                         {ppvShorterThanEfforts(formData.ppv_duration, formData.time_to_respiration) && (
                           <div className="field-error">Must be ≥ 36. Time to spontaneous respiratory efforts ({formData.time_to_respiration} sec)</div>
                         )}
+                        {ppvTotalText && <div className="cross-check-warn" role="alert">{ppvTotalText}</div>}
                       </div>
                     </div>
                   </div>
@@ -2998,6 +3018,7 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
                         disabled={!isFieldEditable}
                         placeholder="MM:SS" maxLength={6}
                         onChange={v => set({ time_to_spo2_80: v })}/>
+                      {spo2TimeText && <div className="cross-check-warn" role="alert">{spo2TimeText}</div>}
                     </div>
                     <div/>
                   </div>
@@ -3412,6 +3433,13 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
                 </div>
               ))}
             </div>
+            {/* B5 time checks Save asks about once the fields are filled (user 2026-12-12) */}
+            {(spo2TimeText || ppvTotalText) && (
+              <div className="mf-also" role="note">
+                <div className="mf-also-title">Also check (can be saved as it is)</div>
+                {[spo2TimeText, ppvTotalText].filter(Boolean).map((t, i) => <div key={i} className="mf-also-item">{t}</div>)}
+              </div>
+            )}
             <div className="mf-modal-footer">
               <button className="mf-btn-secondary" onClick={()=>setShowMissingModal(false)}>Dismiss</button>
               <button className="mf-btn-primary"
