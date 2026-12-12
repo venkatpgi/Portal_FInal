@@ -13,6 +13,8 @@
                 weeks, outcomes (components of the composites).
   ae_summary    Monthly AE / SAE summary for the IEC and DSMB, with the
                 literature baseline (ae_summary.py; dates = AE start date).
+  spurious_ae   Spurious AE check (spurious_ae.py, PI 2026-12-12): each AE,
+                baby by baby, against the daily logs; terms picked at generation.
   data_queries  Data queries as they stand when generated (PI 2026-11-12):
                 by site, by check, the open list, closed in the last 7 days
                 (dates = when a query was first raised).
@@ -37,6 +39,7 @@ from datetime import date, datetime
 
 from clinical_time import clinical_now
 from participant_counts import scoped_screenings
+from spurious_ae import TERM_OPTIONS as SPURIOUS_AE_TERMS
 
 REPORTS = [
     {"key": "consent", "title": "Eligible births to consent",
@@ -64,6 +67,12 @@ REPORTS = [
     {"key": "ae_summary", "title": "AE summary for IEC / DSMB",
      "description": "Monthly: AEs and SAEs by term and site, pooled (blinded), with the literature baseline. "
                     "Dates = AE start date."},
+    {"key": "spurious_ae", "title": "Spurious AE check",
+     "description": "Baby by baby, each AE against the daily logs: a single abnormal value with normal values "
+                    "12 h either side and no associated sign, start / end dates that differ from the logs, "
+                    "extreme values and AEs in the logs but not reported. Dates = AE start date. Pick the AEs "
+                    "to check; the CSV is one row per AE for filtering.",
+     "options": SPURIOUS_AE_TERMS},
 ]
 REPORT_KEYS = {r["key"] for r in REPORTS}
 
@@ -748,9 +757,20 @@ def glance_report(db, rows, sites, composite_for, followup_for):
     }]
 
 
-def build(key, db, sites, date_from=None, date_to=None, *, status_for=None, composite_for=None, followup_for=None):
+def build(key, db, sites, date_from=None, date_to=None, *, status_for=None, composite_for=None, followup_for=None,
+          terms=None):
     if key not in REPORT_KEYS:
         raise KeyError(key)
+    if key == "spurious_ae":
+        import spurious_ae
+        picked = spurious_ae.parse_terms(terms)
+        babies = randomised_babies(db, screenings(db, sites, None, None))
+        lines = spurious_ae.collect(db, babies, picked, date_from, date_to)
+        period = ("AEs starting " + " to ".join(d.strftime("%d/%m/%Y") for d in (date_from, date_to) if d)
+                  if date_from or date_to else "all AEs to date")
+        rep = _report(key, sites, period, spurious_ae.sections(lines, picked, site_label))
+        rep["terms"] = sorted(picked)
+        return rep
     if key == "ae_summary":
         import ae_summary
         babies = ae_summary.collect(db, randomised_babies(db, screenings(db, sites, None, None)))
@@ -792,6 +812,13 @@ def to_csv(rep) -> str:
     buf = io.StringIO()
     buf.write("﻿")   # Excel reads UTF-8
     w = csv.writer(buf)
+    if rep["key"] == "spurious_ae":
+        # PI 2026-12-12: one plain table (header on row 1, no title rows, no
+        # merged cells) so Excel filters work on every column
+        sec = next(s for s in rep["sections"] if s.get("csv", True))
+        w.writerow(sec["columns"])
+        w.writerows(sec["rows"])
+        return buf.getvalue()
     w.writerow([f"PORTAL Trial — {rep['title']}"])
     w.writerow([rep["scope"], f"Generated {rep['generated_at']}"])
     for sec in rep["sections"]:

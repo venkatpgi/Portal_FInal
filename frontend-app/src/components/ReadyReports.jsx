@@ -7,6 +7,7 @@ import { Download, Eye, FileText } from "lucide-react";
 import api from "../api/axios";
 import { SITE_ORDER } from "../utils/siteNames";
 import { formatSiteName } from "./dashboard/siteLabels";
+import { termsParam, toggleTerm } from "../utils/readyReportTerms";
 
 const COLOURS = ["#1d4ed8", "#0f766e", "#b45309", "#7c3aed", "#be123c", "#15803d"];
 
@@ -56,9 +57,15 @@ export default function ReadyReports({ global, userSite }) {
   const [shown, setShown] = useState(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  // AEs ticked per report that offers a choice (Spurious AE check); all to start
+  const [picked, setPicked] = useState({});
 
   useEffect(() => {
-    api.get("/reports/ready").then(res => setList(res.data || [])).catch(() => setList([]));
+    api.get("/reports/ready").then(res => {
+      const rows = res.data || [];
+      setList(rows);
+      setPicked(Object.fromEntries(rows.filter(r => r.options).map(r => [r.key, new Set(r.options.map(o => o.key))])));
+    }).catch(() => setList([]));
   }, []);
 
   // PI 2026-11-09: the IEC / DSMB summary goes monthly; one click sets the last calendar month.
@@ -72,17 +79,33 @@ export default function ReadyReports({ global, userSite }) {
     setShown(null);
   };
 
-  const params = () => ({
-    ...(global && site ? { site } : {}),
-    ...(from ? { date_from: from } : {}),
-    ...(to ? { date_to: to } : {}),
-  });
+  const termsFor = r => (r?.options ? termsParam(r.options, picked[r.key]) : "");
+
+  const params = key => {
+    const terms = termsFor(list.find(r => r.key === key));
+    return {
+      ...(global && site ? { site } : {}),
+      ...(from ? { date_from: from } : {}),
+      ...(to ? { date_to: to } : {}),
+      ...(terms ? { terms } : {}),
+    };
+  };
+
+  const pick = (key, termKey) => {
+    setPicked(p => ({ ...p, [key]: toggleTerm(p[key], termKey) }));
+    setShown(null);
+  };
+
+  const pickAll = (r, on) => {
+    setPicked(p => ({ ...p, [r.key]: new Set(on ? r.options.map(o => o.key) : []) }));
+    setShown(null);
+  };
 
   const preview = async key => {
     setBusy(`${key}:view`);
     setError("");
     try {
-      const res = await api.get(`/reports/ready/${key}`, { params: params() });
+      const res = await api.get(`/reports/ready/${key}`, { params: params(key) });
       setShown(res.data);
     } catch (err) {
       setError(apiError(err, "Could not build the report."));
@@ -95,7 +118,7 @@ export default function ReadyReports({ global, userSite }) {
     setBusy(`${key}:${format}`);
     setError("");
     try {
-      const res = await api.get(`/reports/ready/${key}/download`, { params: { ...params(), format }, responseType: "blob" });
+      const res = await api.get(`/reports/ready/${key}/download`, { params: { ...params(key), format }, responseType: "blob" });
       const cd = res.headers?.["content-disposition"] || "";
       const name = (cd.match(/filename="([^"]+)"/) || [])[1] || `portal_${key}.${format}`;
       const url = URL.createObjectURL(res.data);
@@ -145,7 +168,7 @@ export default function ReadyReports({ global, userSite }) {
       <p className="rb-note">
         Dates are the screening date, except the AE summary, where they are the AE start date (it also shows
         everything up to the end date), and Data queries, where they are the date a query was raised (leave
-        them empty for all queries as they stand now). Blender check, Follow-up due and Outcome matrix ignore the dates.
+        them empty for all queries as they stand now). In the Spurious AE check they are the AE start date. Blender check, Follow-up due and Outcome matrix ignore the dates.
       </p>
       {error && <div className="rb-error" role="alert">{error}</div>}
       <div className="rr-cards">
@@ -153,14 +176,32 @@ export default function ReadyReports({ global, userSite }) {
           <div key={r.key} className={`rr-card${shown?.key === r.key ? " rr-card--on" : ""}`}>
             <strong><FileText size={14} aria-hidden="true" /> {r.title}</strong>
             <span className="rb-note">{r.description}</span>
+            {r.options && (
+              <fieldset className="rr-terms">
+                <legend>AEs to check</legend>
+                <label className="rr-term rr-term--all">
+                  <input type="checkbox"
+                    checked={picked[r.key]?.size === r.options.length}
+                    onChange={e => pickAll(r, e.target.checked)} />
+                  All
+                </label>
+                {r.options.map(o => (
+                  <label key={o.key} className="rr-term">
+                    <input type="checkbox" checked={!!picked[r.key]?.has(o.key)} onChange={() => pick(r.key, o.key)} />
+                    {o.label}
+                  </label>
+                ))}
+                {termsFor(r) === null && <span className="rb-error" role="alert">Tick at least one AE.</span>}
+              </fieldset>
+            )}
             <div className="rr-card-actions">
-              <button type="button" className="rb-btn" onClick={() => preview(r.key)} disabled={!!busy}>
+              <button type="button" className="rb-btn" onClick={() => preview(r.key)} disabled={!!busy || termsFor(r) === null}>
                 <Eye size={14} /> {busy === `${r.key}:view` ? "Building…" : "Preview"}
               </button>
-              <button type="button" className="rb-btn rb-btn--primary" onClick={() => download(r.key, "pdf")} disabled={!!busy}>
+              <button type="button" className="rb-btn rb-btn--primary" onClick={() => download(r.key, "pdf")} disabled={!!busy || termsFor(r) === null}>
                 <Download size={14} /> {busy === `${r.key}:pdf` ? "Preparing…" : "PDF"}
               </button>
-              <button type="button" className="rb-btn" onClick={() => download(r.key, "csv")} disabled={!!busy}>
+              <button type="button" className="rb-btn" onClick={() => download(r.key, "csv")} disabled={!!busy || termsFor(r) === null}>
                 <Download size={14} /> {busy === `${r.key}:csv` ? "Preparing…" : "CSV"}
               </button>
             </div>

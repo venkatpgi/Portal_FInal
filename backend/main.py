@@ -6010,6 +6010,8 @@ READY_REPORT_ROLES = {
     "ae_summary": {ROLE_SUPERADMIN, ROLE_PROJECT_SCIENTIST, "global_scientist", ROLE_SITE_PI, "site_scientist"},
     # same people as the Data queries page (routers/data_queries.py)
     "data_queries": {ROLE_SUPERADMIN, ROLE_PROJECT_SCIENTIST, "global_scientist", ROLE_SITE_PI, "site_scientist"},
+    # PI 2026-12-12: same people as the AE summary
+    "spurious_ae": {ROLE_SUPERADMIN, ROLE_PROJECT_SCIENTIST, "global_scientist", ROLE_SITE_PI, "site_scientist"},
 }
 
 
@@ -6018,7 +6020,7 @@ def _may_see_ready(key, user) -> bool:
     return allowed is None or (user.role or "").lower() in allowed
 
 
-def _ready_report(key, site, date_from, date_to, db, current_user):
+def _ready_report(key, site, date_from, date_to, db, current_user, terms=None):
     from routers.dashboard import followup_by_baby
     from routers.reports import _scope_sites
     if key not in ready_reports.REPORT_KEYS:
@@ -6052,7 +6054,7 @@ def _ready_report(key, site, date_from, date_to, db, current_user):
         return ready_reports._report(key, sites, "randomised babies born since the trial start",
                                      om.report_sections(rows, ready_reports.site_label))
     return ready_reports.build(key, db, sites, date_from, date_to, status_for=status_for,
-                               composite_for=composite_for, followup_for=followup_for)
+                               composite_for=composite_for, followup_for=followup_for, terms=terms)
 
 
 # Form I's own fill-ins (FormI.jsx), so the outcome matrix shows what Form I
@@ -6191,22 +6193,24 @@ def list_ready_reports(current_user: User = Depends(get_current_user)):
 
 @app.get("/reports/ready/{key}")
 def get_ready_report(key: str, site: Optional[str] = None, date_from: Optional[date] = None,
-                     date_to: Optional[date] = None, db: Session = Depends(get_db),
+                     date_to: Optional[date] = None, terms: Optional[str] = None, db: Session = Depends(get_db),
                      current_user: User = Depends(get_current_user)):
-    return _ready_report(key, site, date_from, date_to, db, current_user)
+    # terms: comma-separated AE term keys for the Spurious AE check (blank = all)
+    return _ready_report(key, site, date_from, date_to, db, current_user, terms)
 
 
 @app.get("/reports/ready/{key}/download")
 def download_ready_report(key: str, format: str = "pdf", site: Optional[str] = None,
                           date_from: Optional[date] = None, date_to: Optional[date] = None,
+                          terms: Optional[str] = None,
                           db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     if format not in ("pdf", "csv"):
         raise HTTPException(status_code=422, detail="format must be pdf or csv")
-    rep = _ready_report(key, site, date_from, date_to, db, current_user)
+    rep = _ready_report(key, site, date_from, date_to, db, current_user, terms)
     record_audit(db, user_id=current_user.id, username=current_user.full_name or current_user.username,
                  action="EXPORT", table_name="report_ready",
                  new_values={"report": key, "format": format, "site": site, "date_from": str(date_from or ""),
-                             "date_to": str(date_to or "")})
+                             "date_to": str(date_to or ""), **({"terms": terms} if terms else {})})
     db.commit()
     name = f"portal_{key}_{datetime.now():%Y%m%d_%H%M}.{format}"
     if format == "csv":
