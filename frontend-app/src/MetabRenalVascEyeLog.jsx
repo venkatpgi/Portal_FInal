@@ -18,6 +18,7 @@ import { auditActionLabel, AUDIT_HELPER_HIDE_KEYS } from "./utils/auditDiff";
 import { useRegisterActiveFormSession } from "./context/ActiveFormSessionContext";
 import { normalizeHelperDob } from "./hooks/useHelperDobSyncDay1";
 import { resolveEffectiveGestation } from "./utils/gestation";
+import { helper4Note, useDeathFacts } from "./utils/deathCarry";
 import {
   mmlSyncGlucoseFieldFromMml,
   effectiveFeedWeightKg,
@@ -718,6 +719,8 @@ export default function MetabRenalVascEyeLog() {
   const navigate         = useNavigate();
   const { markFormCompleted, unmarkFormCompleted } = useFormProgress();
   const { patientData }  = usePatient();
+  // Death / discharge from the Daily Monitoring Sheet (A2, utils/deathCarry.js)
+  const deathFacts       = useDeathFacts(enrollmentId);
   const { user }         = useAuth();
   const userRole         = user?.role || "site_user";
   const isSuperadmin     = (userRole || "").toLowerCase() === "superadmin";
@@ -2864,6 +2867,9 @@ export default function MetabRenalVascEyeLog() {
                     ? setAskDeath(true)
                     : setTail("survived_the_day", v))} disabled={!isFieldEditable}/>
               </div>
+              {helper4Note(deathFacts, activeDay, tailData.survived_the_day) && (
+                <div className="death-carry-warn" role="alert">{helper4Note(deathFacts, activeDay, tailData.survived_the_day)}</div>
+              )}
               {tailData.survived_the_day === false && laterDaysSaved.length > 0 && (
                 <div className="field-hint field-hint-warning">
                   {laterDaysSaved.map(sheetName).join(", ")} already {laterDaysSaved.length > 1 ? "have" : "has"} entries after this

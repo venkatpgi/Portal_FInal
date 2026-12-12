@@ -674,6 +674,79 @@ def check_followup_booking_outside(ctx):
     return out
 
 
+def check_sae_death_grade(ctx):
+    """SAE report whose grade or outcome does not fit a death
+    (sae_rules.death_grade_problems; gap list 2026-12-11, A1). The form warns
+    and saves; this query follows it up. Withdrawn reports are left out."""
+    from models import SAEReport
+    from sae_rules import death_grade_problems
+    out = []
+    for r in ctx["db"].query(SAEReport).filter(SAEReport.withdrawn_at.is_(None)).all():
+        problems = death_grade_problems(r)
+        if not problems or not r.enrollment_id:
+            continue
+        out.append(finding(r.site or ctx["site_of_eid"].get(r.enrollment_id), "enrollment",
+                           f"{r.enrollment_id}/sae/{r.id}", "SAE report: grade or outcome does not fit a death",
+                           f"{r.enrollment_id}, SAE report #{r.id} ({r.report_type or 'type not chosen'}, "
+                           f"{r.report_date or 'no date'}): " + " ".join(problems),
+                           {"report": r.id, "problems": problems}, r.updated_at or r.created_at or ctx["now"]))
+    return out
+
+
+def check_formb_time_conflict(ctx):
+    """Form B saved with SpO2 at 5 min above 80% but time to SpO2 > 80% after
+    05:00, or PPV longer than the total resuscitation time (formb_time_checks.py;
+    gap list 2026-12-11, B5). The form warns and asks once on Save. Only once
+    Form B has been saved with the Save button (explicitly_saved): autosave
+    while typing never raises it (user 2026-12-12)."""
+    from formb_time_checks import problems
+    rows = ctx["db"].execute(text(
+        "SELECT b.enrollment_id, b.spo2_5min, b.time_to_spo2_80, b.ppv_duration, b.total_resus_time, "
+        "s.site_name FROM birth_resuscitation b LEFT JOIN screenings s ON s.screening_id = b.screening_id "
+        "WHERE b.enrollment_id IS NOT NULL AND b.explicitly_saved IS TRUE")).mappings()
+    out = []
+    for r in rows:
+        found = problems(r)
+        if found:
+            eid = r["enrollment_id"]
+            out.append(finding(r["site_name"] or ctx["site_of_eid"].get(eid), "enrollment", f"{eid}/formb/times",
+                               "Form B: resuscitation times do not fit together", f"{eid}: " + " ".join(found),
+                               {"problems": found}, ctx["now"]))
+    return out
+
+
+def check_formc_indication_conflict(ctx):
+    """Form B 18. Indication for delivery lists pPROM / preterm labour / APH but
+    Form C answers it No (formc_indication_check.py; gap list 2026-12-11, B6).
+    The form warns and asks once on Save; only Form C saved with Save."""
+    from formc_indication_check import conflicts
+    rows = ctx["db"].execute(text(
+        "SELECT m.enrollment_id, m.pprom, m.preterm_labor, m.aph, b.indication_for_delivery, s.site_name "
+        "FROM maternal_details m JOIN birth_resuscitation b ON b.enrollment_id = m.enrollment_id "
+        "LEFT JOIN screenings s ON s.screening_id = b.screening_id "
+        "WHERE m.explicitly_saved IS TRUE AND b.indication_for_delivery IS NOT NULL")).mappings()
+    out = []
+    for r in rows:
+        found = [t for _, t in conflicts(r["indication_for_delivery"], dict(r))]
+        if found:
+            eid = r["enrollment_id"]
+            out.append(finding(r["site_name"] or ctx["site_of_eid"].get(eid), "enrollment", f"{eid}/formc/indication",
+                               "Form C: reason for delivery does not match Form B", f"{eid}: " + " ".join(found),
+                               {"problems": found}, ctx["now"]))
+    return out
+
+
+def check_death_not_carried(ctx):
+    """A death / discharge from the Daily Monitoring Sheet (Form H) or Helper 4
+    not carried into Helper 4, the hospital course, Form I, Form K or the SAE
+    report (death_carry.py; gap list 2026-12-11, A2). One query per form."""
+    from death_carry import all_problems
+    return [finding(ctx["site_of_eid"].get(p["enrollment_id"]), "enrollment",
+                    f"{p['enrollment_id']}/death/{p['key']}", p["title"], f"{p['enrollment_id']}: {p['detail']}",
+                    {"key": p["key"], "death_date": p["death_date"], "detail": p["detail"]}, ctx["now"])
+            for p in all_problems(ctx["db"])]
+
+
 CHECKS = [
     Check("GA_ELIGIBLE_NO_FORM_A", "Gestation Log", "Eligible woman, still pregnant, with no Form A", check_ga_eligible_no_form_a),
     Check("GA_NOW_ELIGIBLE", "Gestation Log", "Logged before 25 weeks, now in the window, no Form A", check_ga_now_eligible),
@@ -711,6 +784,12 @@ CHECKS = [
           check_followup_booked_missed),
     Check("FOLLOWUP_BOOKING_OUTSIDE_WINDOW", "Follow-up", "Booked follow-up date outside the checkpoint window",
           check_followup_booking_outside),
+    Check("SAE_DEATH_GRADE_OUTCOME", "Safety", "SAE report: a death not Grade 5 or not Fatal, or Grade 5 without a death",
+          check_sae_death_grade),
+    Check("FORMC_INDICATION_CONFLICT", "Clinical consistency", "Form C pPROM / preterm labour / APH is No while Form B lists it as the indication for delivery", check_formc_indication_conflict),
+    Check("FORMB_TIME_CONFLICT", "Clinical consistency", "Form B: SpO2 at 5 min vs time to SpO2 > 80%, or PPV longer than the total resuscitation time", check_formb_time_conflict),
+    Check("DEATH_NOT_CARRIED", "Safety", "Death or discharge from the daily sheet not carried into Helper 4, Form H, I, K or the SAE report",
+          check_death_not_carried),
     Check("LOG_AFTER_STAY_END", "Clinical consistency", "DMS or Helper entries after death or discharge", check_entries_after_stay_end),
     Check("FORM_C_INCOMPLETE", "Form timeliness", "Form C (maternal details) not complete", _incomplete("Form C", "maternal_details"), raise_after=AMBER_AFTER),
     Check("FORM_D_INCOMPLETE", "Form timeliness", "Form D (postnatal day 1) not complete", _incomplete("Form D", "postnatal_day1", 1), raise_after=AMBER_AFTER),

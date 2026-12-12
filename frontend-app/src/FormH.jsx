@@ -29,6 +29,7 @@ import { isPgimerBaby } from "./utils/helperLocation";
 import PortalDateInput from "./components/PortalDateInput";
 import { linkPnald } from "./utils/pnaldLink";
 import FORMH_SECTION_FIELDS from "./components/formh/formHSectionFields";
+import { hospitalCourseNote, useDeathFacts } from "./utils/deathCarry";
 
 // PDA medical Rx agents (#127) and their per-drug courses / cumulative
 // dose fields (#128–129).
@@ -286,6 +287,8 @@ export default function FormH({ hospitalCourseOnly = false }) {
   const [formHSaveCount, setFormHSaveCount] = useState(0); // H12.6 calendar reloads after every save
   const [saveMessage, setSaveMessage] = useState("");
   const { enrollmentId } = useParams();
+  // Death from Helper 4 / an SAE report vs this outcome (A2, utils/deathCarry.js)
+  const deathFacts = useDeathFacts(enrollmentId);
   // Birth date / time from Form B, for the discharge / death checks. The
   // patient context only has them after Form B or D was opened this visit.
   const [formBBirth, setFormBBirth] = useState(null);
@@ -11841,6 +11844,9 @@ const peripheralStatus= getPeripheralStatus();
         touched={!!errors.outcome}
       />
     </div>
+    {hospitalCourseNote(deathFacts, formData.outcome) && (
+      <div className="death-carry-warn" role="alert">{hospitalCourseNote(deathFacts, formData.outcome)}</div>
+    )}
     {formData.outcome && (
       <button type="button" className="fu-cal-link"
         onClick={() => setFormData((prev) => ({ ...prev, outcome: "" }))}>

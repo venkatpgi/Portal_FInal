@@ -10,6 +10,8 @@ import "react-datepicker/dist/react-datepicker.css";
 import { toDateOnlyValue, parseDateOnly } from "./utils/datetime";
 import { dateProblem, dateBounds, showYmd } from "./utils/safetyDates";
 import useDateLimits from "./utils/useDateLimits";
+import { saeDeathProblems, saeDeathKey } from "./utils/saeDeathCheck";
+import { saeNote, useDeathFacts } from "./utils/deathCarry";
 import { fallbackCompletedByDesignation as getDesignation, withMannatLast, completedByNameList, nameWithoutDr } from "./utils/completedByDesignation";
 import FormNavBar from "./components/FormNavBar";
 import { usePatient } from "./context/PatientContext";
@@ -958,6 +960,10 @@ export default function FormY_SAE() {
   // A baby who died with no fatal report yet: a new report starts pre-filled.
   // Nothing is saved until staff enter the diagnosis and save.
   const deathPrefilled = useRef(false);
+  // Death vs grade / outcome answers already confirmed on Save (saeDeathKey)
+  const deathCheckedRef = useRef("");
+  // The death as the Daily Monitoring Sheet / Helper 4 record it (A2)
+  const deathFacts = useDeathFacts(formData.enrollment_id);
   useEffect(() => {
     const id = formData.enrollment_id;
     if (!id || isSaved || formData._record_id || formData.report_type || deathPrefilled.current) return;
@@ -1111,6 +1117,19 @@ export default function FormY_SAE() {
       setSaveMessage(`❌ Check the dates. ${badDates.join("; ")}.`);
       return false;
     }
+    // A1 (gap list 2026-12-11): grade / outcome that do not fit a death. Save
+    // asks once for the same answers; never refused (data query follows).
+    const deathProblems = saeDeathProblems(formData);
+    if (deathProblems.length && deathCheckedRef.current !== saeDeathKey(deathProblems)) {
+      if (!window.confirm(
+        `${deathProblems.map((p) => p.text).join("\n")}\n\n`
+        + "OK = save as it is (a data query will be raised), Cancel = go back and check."
+      )) {
+        document.querySelector(".fy-death-warn")?.scrollIntoView({ block: "center" });
+        return false;
+      }
+      deathCheckedRef.current = saeDeathKey(deathProblems);
+    }
     if (formData.report_type === "Final") {
       const noCause = multi
         ? evs.map((e, i) => (e.causality && e.sponsor_causality ? "" : `SAE ${i + 1}`)).filter(Boolean)
@@ -1152,6 +1171,10 @@ export default function FormY_SAE() {
   };
 
   const multiSae = !!formData.multi_sae;
+  const deathNotes = saeDeathProblems(formData);
+  const deathNote = (field) => deathNotes.filter((p) => p.field === field).map((p) => (
+    <div key={p.text} className="fy-death-warn" role="alert">{p.text}</div>
+  ));
   const fatalReport = multiSae ? (formData.events || []).some(evDied) : isFatal(formData);
   const endDisabled = !!formData.ongoing;
   const oneSaeAtDeath = !multiSae && isFatal(formData) && formData.death_from_event === "Yes";
@@ -1443,6 +1466,7 @@ export default function FormY_SAE() {
                   </select>
                 </div>
               </div>
+              {deathNote(`event:${i}`)}
               <div className={`fy-grid-2${causalityOff ? " fy-dull" : ""}`}>
                 <div className="form-group">
                   <label>11. Causality (investigator)</label>
@@ -1710,6 +1734,7 @@ export default function FormY_SAE() {
           INC Neonatal Adverse Event Severity Scale (NAESS) — the same grade used by
           the AE detection tool.
         </small>
+        {deathNote("severity")}
       </SectionCard>
 
       <SectionCard icon={Link2} num="V" title="Causality (relationship to oxygen intervention)">
@@ -1747,6 +1772,7 @@ export default function FormY_SAE() {
           value={formData.outcome}
           onChange={(v) => set("outcome", v)}
         />
+        {deathNote("outcome")}
         {isFatal(formData) && (
           <div className="form-group" style={{ marginTop: 16 }}>
             <label>13 (a) Did this SAE lead to the death?</label>
@@ -1792,6 +1818,10 @@ export default function FormY_SAE() {
       </SectionCard>
 
 </>)}
+
+      {fatalReport && deathFacts && !deathFacts.died && (
+        <div className="death-carry-warn" role="alert">{saeNote(deathFacts, null)}</div>
+      )}
 
       <SectionCard icon={FileText} num="VIII" title="Narrative">
         <div className="form-group">
