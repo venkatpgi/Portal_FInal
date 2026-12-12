@@ -26,7 +26,7 @@ import {
 import { collapseSearchSpaces, filterLogEntries } from "./utils/gaCheckSearch";
 import useEntryFocus from "./hooks/useEntryFocus";
 import { takeGaBirthSeed } from "./utils/gaBirthSeed";
-import { fmtGa, gaMismatch } from "./utils/gaBirthCheck";
+import { gaMismatch } from "./utils/gaBirthCheck";
 import { stripDigits, toPersonNameCase } from "./utils/personName";
 import "./LogOfAllBirths.css";
 
@@ -234,8 +234,9 @@ export default function LogOfAllBirths() {
       ...BLANK_ENTRY,
       mother_uid: sanitizeMaternalUid(site, seed.mother_uid || ""),
       mother_name: toPersonNameCase(seed.mother_name || ""),
-      gestation_weeks: seed.gestation_weeks ?? "",
-      gestation_days: seed.gestation_days ?? "",
+      // gestation at birth is typed by hand, never copied (PI 2026-12-12)
+      gestation_weeks: "",
+      gestation_days: "",
       multiple_birth_count: seed.multiple_birth_count || 1,
       birth_order: seed.birth_order || 1,
     });
@@ -349,6 +350,9 @@ export default function LogOfAllBirths() {
     [gaEntries, logSite, form.mother_uid, form.date_of_birth, form.gestation_weeks, form.gestation_days,
       editingId, editLinkedGa, fromGa]
   );
+  // Gestation at birth is typed by hand and checked against the gestation log
+  // (PI 2026-12-12: Option B); it is not filled in or offered.
+  const setGestation = (key, value) => setField(key, value);
   const gaCheckMsg = gaCheck?.message || "";
   useEffect(() => { setServerGaMsg(""); }, [gaCheckMsg]);
   const gaWarning = gaCheckMsg || serverGaMsg;
@@ -607,8 +611,8 @@ export default function LogOfAllBirths() {
         </div>
         {!editingId && fromGa && (
           <p className="lob-from-ga">
-            From gestation log entry #{fromGa}. Check the prefilled details (gestation is today&apos;s),
-            then add the date and time of birth and the other birth details.
+            From gestation log entry #{fromGa}. Check the prefilled details, then add the date and time
+            of birth: the gestation is worked out from the date of birth. Add the other birth details.
           </p>
         )}
         <div className="lob-form-grid">
@@ -703,8 +707,8 @@ export default function LogOfAllBirths() {
           <label className="lob-field lob-field--ga">
             <span>Gestation (completed)</span>
             <div className="lob-ga-row">
-              <input type="number" min="20" max="46" placeholder="wks" value={form.gestation_weeks} onChange={(e) => setField("gestation_weeks", e.target.value)} />
-              <input type="number" min="0" max="6" placeholder="days" value={form.gestation_days} onChange={(e) => setField("gestation_days", e.target.value)} />
+              <input type="number" min="20" max="46" placeholder="wks" value={form.gestation_weeks} onChange={(e) => setGestation("gestation_weeks", e.target.value)} />
+              <input type="number" min="0" max="6" placeholder="days" value={form.gestation_days} onChange={(e) => setGestation("gestation_days", e.target.value)} />
             </div>
           </label>
           <label className="lob-field">
@@ -747,24 +751,9 @@ export default function LogOfAllBirths() {
             <AlertTriangle size={16} />
             <div>
               <div>{gaWarning}</div>
-              <div className="lob-ga-mismatch-actions">
-                {gaCheck && (
-                  <button
-                    type="button"
-                    className="lob-link-btn"
-                    onClick={() => setForm((p) => ({
-                      ...p,
-                      gestation_weeks: String(Math.floor(gaCheck.expectedDays / 7)),
-                      gestation_days: String(gaCheck.expectedDays % 7),
-                    }))}
-                  >
-                    Use {fmtGa(gaCheck.expectedDays)}
-                  </button>
-                )}
-              </div>
               <div className="lob-ga-mismatch-hint">
                 Check both records. If the gestation log entry is the one that is wrong, correct it there.
-                You can still save; a data query is raised while the birth stays lower than the check.
+                You can still save; a data query is raised until the two records agree.
               </div>
             </div>
           </div>

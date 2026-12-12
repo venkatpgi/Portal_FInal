@@ -1,7 +1,7 @@
-// Gestation at birth lower than at the Gestation Log check (PI 2026-12-10); the
-// same rule as backend/ga_birth_check.py. A baby cannot be younger at birth
-// than at the check. Only a warning: the save is never refused. The expected
-// gestation (check + days since) is still worked out, to suggest a value.
+// Gestation at birth must match the Gestation Log check (PI 2026-12-12); the
+// same rule as backend/ga_birth_check.py: the gestation at the check plus the
+// days to the birth. Any difference, higher or lower, is flagged. Only a
+// warning: the save is never refused; the expected value is offered.
 import { normalizeCr } from "./maternalUid";
 
 const MAX_PREGNANCY_DAYS = 44 * 7 + 6;
@@ -52,17 +52,19 @@ export function expectedFromLog(entries, { site, motherUid, dateOfBirth, gaCheck
     || (dayNo(b.checkDate) === dayNo(a.checkDate) && b.entry > a.entry) ? b : a));
 }
 
-/** Prediction plus birthDays and message when the gestation is lower than at the check; else null. */
+/** Prediction plus birthDays and message when the gestation differs from the check plus the days since; else null. */
 export function gaMismatch(entries, { site, motherUid, dateOfBirth, weeks, days, gaCheckId = null }) {
   const birth = gaDays(weeks, days);
   if (birth == null) return null;
   const p = expectedFromLog(entries, { site, motherUid, dateOfBirth, gaCheckId });
-  if (!p || birth >= p.checkGaDays) return null;
+  if (!p || birth === p.expectedDays) return null;
+  const when = p.gap === 0
+    ? "the day of birth, so the two must be the same"
+    : `${p.gap} day${p.gap === 1 ? "" : "s"} before the birth, so ${fmtGa(p.expectedDays)} is expected`;
   return {
     ...p,
     birthDays: birth,
-    message: `Gestation at birth ${fmtGa(birth)} is lower than at gestation log entry #${p.entry}: `
-      + `${fmtGa(p.checkGaDays)} on ${dmy(p.checkDate)}. A baby cannot be younger at birth than at the check `
-      + `(${p.gap} day${p.gap === 1 ? "" : "s"} later: ${fmtGa(p.expectedDays)}).`,
+    message: `Gestation at birth ${fmtGa(birth)} does not match gestation log entry #${p.entry}: `
+      + `${fmtGa(p.checkGaDays)} on ${dmy(p.checkDate)}, ${when}.`,
   };
 }

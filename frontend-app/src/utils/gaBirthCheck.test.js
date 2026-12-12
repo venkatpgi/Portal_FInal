@@ -11,16 +11,13 @@ const birth = (kw = {}) => ({
 test("the reported case is flagged with the same message as the server", () => {
   const m = gaMismatch([entry()], birth());
   expect(m.expectedDays).toBe(39 * 7);
-  expect(m.message).toBe(
-    "Gestation at birth 38w 5d is lower than at gestation log entry #1252: 38w 6d on 07/12/2026. "
-      + "A baby cannot be younger at birth than at the check (1 day later: 39w 0d)."
-  );
+  expect(m.message).toBe("Gestation at birth 38w 5d does not match gestation log entry #1252: 38w 6d on 07/12/2026, 1 day before the birth, so 39w 0d is expected.");
 });
 
-test("only lower than the check is flagged (PI 2026-12-10)", () => {
-  expect(gaMismatch([entry()], birth({ weeks: "38", days: "6" }))).toBeNull();
+test("any difference from the check plus the days since is flagged (PI 2026-12-12)", () => {
   expect(gaMismatch([entry()], birth({ weeks: "39", days: "0" }))).toBeNull();
-  expect(gaMismatch([entry()], birth({ weeks: "39", days: "1" }))).toBeNull();
+  expect(gaMismatch([entry()], birth({ weeks: "38", days: "6" }))).not.toBeNull();
+  expect(gaMismatch([entry()], birth({ weeks: "39", days: "3" }))).not.toBeNull();
   expect(gaMismatch([entry()], birth({ weeks: "38", days: "5" }))).not.toBeNull();
 });
 
@@ -39,4 +36,11 @@ test("latest check, or the linked entry", () => {
   expect(expectedFromLog(rows, birth()).entry).toBe(1252);
   const linked = [entry({ id: 7, mother_uid: "202699999999", gestation_weeks: 30, gestation_days: 0 }), entry()];
   expect(expectedFromLog(linked, birth({ gaCheckId: 7 })).expectedDays).toBe(30 * 7 + 1);
+});
+
+test("checked on the day of birth must match (PI 2026-12-12)", () => {
+  const same = (weeks, days) => gaMismatch([entry()], birth({ dateOfBirth: "2026-12-07", weeks, days }));
+  expect(same("38", "6")).toBeNull();
+  expect(same("39", "0")).not.toBeNull();
+  expect(same("38", "5").message).toBe("Gestation at birth 38w 5d does not match gestation log entry #1252: 38w 6d on 07/12/2026, the day of birth, so the two must be the same.");
 });

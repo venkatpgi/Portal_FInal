@@ -295,3 +295,5 @@
 .lob-ga-mismatch svg { flex: none; margin-top: 2px; }
 .lob-ga-mismatch-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-top: 6px; }
 .lob-ga-mismatch-hint { margin-top: 6px; font-size: 12px; color: #64748b; }
+
+/* Gestation worked out from the date of birth (PI 2026-12-11) */

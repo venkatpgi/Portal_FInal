@@ -206,5 +206,5 @@ entry), from the query's record key.
   **Should never happen (PI 2026-12-10):** the same list (`data_checks.enrolled_not_logged`, one rule for both) is also
   shown on every **twice-daily report** (page and PDF, "Randomised but not in the Log of All Births", nil line when
   none) until the birth is logged. First trial case: 01-B-003 (Form A 01-0114, born 23/10/2026), birth never entered.
-- **BIRTH_GA_MISMATCH:** a saved birth whose gestation is lower than at the mother's Gestation Log check (chapter 08),
-  including those saved before the rule; pre-trial births left out. Correct whichever record is wrong.
+- **BIRTH_GA_MISMATCH:** a saved birth whose gestation is not the mother's Gestation Log check plus the days since (any difference) (chapter 08),
+  including those saved before the rule; pre-trial births and births on the day of the check left out. Correct whichever record is wrong.

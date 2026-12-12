@@ -301,12 +301,16 @@ stopwatch (table `dry_run_log`, `routers/dry_run_log.py`, page `DryRunLog.jsx`).
   edited) and the row then shows "Birth logged: entry #N", even if the CR number was later corrected on the birth.
   Refused: a row that does not exist (404), a row of another site (422), a second birth with the same birth order
   from the same row (409). Otherwise the same checks as a direct birth entry (`ga_log_link.birth_link_error`).
-- **Gestation at birth lower than at the Gestation Log check** (`ga_birth_check.py`, PI 2026-12-10): a baby cannot be
-  younger at birth than at the mother's check, so a birth gestation **lower than the gestation recorded at the
-  check** is flagged. A birth that only differs from "check + days since" is **not** flagged: both logs are counted
-  by hand and slip by a day either way (on trial data, any difference flagged 43% of PGIMER births; this rule about
-  4%). The entry used is the one the birth was added from, else her latest entry at the same site with the same CR
+- **Gestation at birth must match the Gestation Log check** (`ga_birth_check.py`, PI 2026-12-12): the gestation
+  at birth must be exactly the gestation recorded at the mother's check plus the days from the check to the birth
+  (checked on the day of birth, the two are the same). Any difference, higher or lower, is flagged. This replaces
+  the 2026-12-10 rule (only a birth lower than at the check; on trial data, any difference flagged 43% of PGIMER
+  births and that rule about 4%) and the 2026-12-11 rule (a check on the day of birth was never flagged). The
+  entry used is the one the birth was added from, else her latest entry at the same site with the same CR
   number, checked on or before the birth date, with a gestation, not IUFD, whose check + days since is at most
   44w 6d (an older entry belongs to an earlier pregnancy). **Warning only:** the form shows it and offers
   "Use <check + days since>"; the save is never refused (web, tablet, edits); a data query follows.
   `confirm_ga_mismatch` is accepted and ignored (older clients).
+- **Gestation at birth typed by hand** (PI 2026-12-12, Option B; replaces the 2026-12-11 auto-fill): on the
+  Log of All Births (web and tablet) the gestation is never filled in, copied from the Gestation Log or offered
+  as a button; staff type it, and the check above compares it with the log.

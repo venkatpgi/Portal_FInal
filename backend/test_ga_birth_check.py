@@ -18,18 +18,17 @@ def entry(**kw):
 def test_the_reported_case_is_flagged():
     m = ga_mismatch([entry()], "PGIMER", "202603680070", date(2026, 12, 8), 38, 5)
     assert m["expected_days"] == 39 * 7 and m["birth_days"] == 38 * 7 + 5 and m["entry"] == 1252
-    assert m["message"] == ("Gestation at birth 38w 5d is lower than at gestation log entry #1252: "
-                            "38w 6d on 07/12/2026. A baby cannot be younger at birth than at the check "
-                            "(1 day later: 39w 0d).")
+    assert m["message"] == "Gestation at birth 38w 5d does not match gestation log entry #1252: 38w 6d on 07/12/2026, 1 day before the birth, so 39w 0d is expected."
 
 
-def test_only_lower_than_the_check_is_flagged():
+def test_any_difference_from_check_plus_days_is_flagged():
+    # PI 2026-12-12: must be exactly the check plus the days since, higher or lower
     cr = "202603680070"
-    for w, d in ((38, 6), (39, 0), (39, 1), (40, 3)):          # same as the check, or any higher
-        assert ga_mismatch([entry()], "PGIMER", cr, date(2026, 12, 8), w, d) is None, (w, d)
-    # copied the check figure 3 days later: not flagged (PI 2026-12-10)
-    assert ga_mismatch([entry()], "PGIMER", cr, date(2026, 12, 10), 38, 6) is None
-    assert ga_mismatch([entry()], "PGIMER", cr, date(2026, 12, 10), 38, 5) is not None
+    assert ga_mismatch([entry()], "PGIMER", cr, date(2026, 12, 8), 39, 0) is None
+    for w, d in ((38, 5), (38, 6), (39, 1), (39, 3), (40, 3)):
+        assert ga_mismatch([entry()], "PGIMER", cr, date(2026, 12, 8), w, d) is not None, (w, d)
+    assert ga_mismatch([entry()], "PGIMER", cr, date(2026, 12, 10), 39, 2) is None
+    assert ga_mismatch([entry()], "PGIMER", cr, date(2026, 12, 10), 38, 6) is not None
 
 
 def test_save_is_never_refused():
@@ -60,8 +59,8 @@ def test_latest_check_used():
 
 def test_linked_entry_used_even_with_other_cr():
     rows = [entry(id=7, mother_uid="202699999999", gestation_weeks=30, gestation_days=0), entry()]
-    m = ga_mismatch(rows, "PGIMER", "202603680070", date(2026, 12, 8), 39, 0, ga_check_id=7)
-    assert m is None                                            # 39w 0d is above 30w 0d
+    m = ga_mismatch(rows, "PGIMER", "202603680070", date(2026, 12, 8), 30, 1, ga_check_id=7)
+    assert m is None                                            # 30w 0d + 1 day
     m = ga_mismatch(rows, "PGIMER", "202603680070", date(2026, 12, 8), 29, 6, ga_check_id=7)
     assert m["entry"] == 7 and m["expected_days"] == 30 * 7 + 1
 
@@ -83,3 +82,13 @@ def test_data_query():
     births[0].date_of_birth = date(2026, 10, 1)   # pre-trial
     ga[0].check_date = date(2026, 9, 30)
     assert check_birth_ga_mismatch(ctx) == []
+
+
+def test_checked_on_the_day_of_birth_must_match():
+    # PI 2026-12-12: checked on the day of birth (38w 6d), any difference is flagged
+    cr = "202603680070"
+    assert ga_mismatch([entry()], "PGIMER", cr, date(2026, 12, 7), 38, 6) is None
+    lower = ga_mismatch([entry()], "PGIMER", cr, date(2026, 12, 7), 38, 5)
+    higher = ga_mismatch([entry()], "PGIMER", cr, date(2026, 12, 7), 39, 0)
+    assert lower is not None and higher is not None
+    assert lower["message"] == "Gestation at birth 38w 5d does not match gestation log entry #1252: 38w 6d on 07/12/2026, the day of birth, so the two must be the same."
