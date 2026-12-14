@@ -8,6 +8,13 @@ import api from "../api/axios";
 import { SITE_ORDER } from "../utils/siteNames";
 import { formatSiteName } from "./dashboard/siteLabels";
 import { termsParam, toggleTerm } from "../utils/readyReportTerms";
+import SpuriousDecision, { DECISIONS, decisionKey } from "./SpuriousDecision";
+
+// "2026-11-30..." -> "30/11/2026"
+export const fmtDate = iso => {
+  const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : "";
+};
 
 const COLOURS = ["#1d4ed8", "#0f766e", "#b45309", "#7c3aed", "#be123c", "#15803d"];
 
@@ -49,6 +56,106 @@ function Bars({ chart }) {
   );
 }
 
+// Line chart (monthly TSC recruitment graph): x = labels, one line per
+// series (null = no point), dashed / dotted as the server says, optional target line.
+const LINE_COLOURS = ["#64748b", "#00132c", "#c2410c"];
+
+export function Lines({ chart }) {
+  const W = 640, H = 240, L = 40, R = 10, T = 10, B = 34;
+  const n = chart.labels.length;
+  const vals = chart.series.flatMap(s => s.values).filter(v => v !== null && v !== undefined);
+  const top = Math.max(1, chart.hline || 0, ...vals) * 1.08;
+  const x = i => L + (n > 1 ? (i * (W - L - R)) / (n - 1) : 0);
+  const y = v => T + (H - T - B) * (1 - v / top);
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map(f => Math.round(top * f / 1.08));
+  const step = n > 18 ? 6 : 1;
+  return (
+    <figure className="rr-chart rr-line">
+      <figcaption>{chart.title}</figcaption>
+      <div className="rr-legend">
+        {chart.series.map((s, i) => (
+          <span key={s.name}><i style={{ background: LINE_COLOURS[i % LINE_COLOURS.length] }} />{s.name}</span>
+        ))}
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={chart.title}>
+        {ticks.map(t => (
+          <g key={t}>
+            <line x1={L} x2={W - R} y1={y(t)} y2={y(t)} stroke="#e2e8f0" />
+            <text x={L - 4} y={y(t) + 3} fontSize="9" textAnchor="end" fill="#475569">{t}</text>
+          </g>
+        ))}
+        {chart.labels.map((l, i) => ((i + 1) % step === 0 || i === 0) && (
+          <text key={l} x={x(i)} y={H - B + 12} fontSize="9" textAnchor="middle" fill="#475569">{l}</text>
+        ))}
+        {chart.x_title && <text x={(L + W - R) / 2} y={H - 4} fontSize="9" textAnchor="middle" fill="#475569">{chart.x_title}</text>}
+        {chart.hline ? (
+          <g>
+            <line x1={L} x2={W - R} y1={y(chart.hline)} y2={y(chart.hline)} stroke="#3b82f6" strokeDasharray="5 2 1 2" />
+            <text x={W - R - 2} y={y(chart.hline) - 3} fontSize="9" textAnchor="end" fill="#1d4ed8">{chart.hline_label}</text>
+          </g>
+        ) : null}
+        {chart.series.map((s, si) => {
+          const pts = s.values.map((v, i) => (v === null || v === undefined ? null : `${x(i)},${y(v)}`)).filter(Boolean);
+          return pts.length > 0 && (
+            <polyline key={s.name} points={pts.join(" ")} fill="none" stroke={LINE_COLOURS[si % LINE_COLOURS.length]}
+              strokeWidth={s.dash || s.dot ? 1.6 : 2.4} strokeDasharray={s.dash ? "6 3" : s.dot ? "1.5 2.5" : undefined} />
+          );
+        })}
+      </svg>
+    </figure>
+  );
+}
+
+// Rows of the Spurious AE check with the site's decision on each flagged row.
+// `decided` holds decisions saved on this page ({eid|key: decision or null}).
+export function decisionText(d) {
+  if (!d) return "";
+  return `${DECISIONS[d.decision] || d.decision}: ${d.reason || ""}`;
+}
+
+export function DecisionTable({ sec, canDecide, decided, openOnly, setOpenOnly, onSaved }) {
+  const iStatus = sec.columns.indexOf("Status");
+  const iDecision = sec.columns.indexOf("Site decision");
+  const rows = sec.rows.map((r, i) => {
+    const item = sec.decide[i] || {};
+    const k = decisionKey(item);
+    const d = k in decided ? decided[k] : item.decision;
+    const cells = [...r];
+    if (item.flagged && k in decided) {
+      if (iStatus >= 0) cells[iStatus] = d ? "Closed" : "Open";
+      if (iDecision >= 0) cells[iDecision] = decisionText(d);
+    }
+    return { cells, item, d, i };
+  });
+  const open = rows.filter(x => x.item.flagged && !x.d).length;
+  const shownRows = openOnly ? rows.filter(x => x.item.flagged && !x.d) : rows;
+  return (
+    <>
+      <label className="rr-term sd-filter">
+        <input type="checkbox" checked={openOnly} onChange={e => setOpenOnly(e.target.checked)} />
+        Open flags only ({open})
+      </label>
+      <div className="rb-table-wrap">
+        <table className="rb-table">
+          <thead><tr>{sec.columns.map(c => <th key={c}>{c}</th>)}<th>Record decision</th></tr></thead>
+          <tbody>
+            {shownRows.length === 0
+              ? <tr><td colSpan={sec.columns.length + 1} className="rb-muted">None.</td></tr>
+              : shownRows.map(x => (
+                <tr key={x.i}>
+                  {x.cells.map((c, j) => <td key={j}>{String(c)}</td>)}
+                  <td className="sd-cell">
+                    <SpuriousDecision item={x.item} decision={x.d} canDecide={canDecide} onSaved={onSaved} />
+                  </td>
+                </tr>
+              ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
 export default function ReadyReports({ global, userSite }) {
   const [list, setList] = useState([]);
   const [site, setSite] = useState("");
@@ -59,12 +166,22 @@ export default function ReadyReports({ global, userSite }) {
   const [error, setError] = useState("");
   // AEs ticked per report that offers a choice (Spurious AE check); all to start
   const [picked, setPicked] = useState({});
+  // reporting period per report that has fixed periods (Monthly TSC report); "" = the latest
+  const [period, setPeriod] = useState({});
+  // Monthly TSC reports as emailed (kept by the server), newest first
+  const [sent, setSent] = useState([]);
+  // Spurious AE check: decisions saved on this page (override the report's), and the open-only filter
+  const [decided, setDecided] = useState({});
+  const [openOnly, setOpenOnly] = useState(false);
 
   useEffect(() => {
     api.get("/reports/ready").then(res => {
       const rows = res.data || [];
       setList(rows);
       setPicked(Object.fromEntries(rows.filter(r => r.options).map(r => [r.key, new Set(r.options.map(o => o.key))])));
+      if (rows.some(r => r.periods)) {
+        api.get("/reports/tsc/sent").then(r => setSent(r.data || [])).catch(() => setSent([]));
+      }
     }).catch(() => setList([]));
   }, []);
 
@@ -82,11 +199,16 @@ export default function ReadyReports({ global, userSite }) {
   const termsFor = r => (r?.options ? termsParam(r.options, picked[r.key]) : "");
 
   const params = key => {
-    const terms = termsFor(list.find(r => r.key === key));
+    const r = list.find(x => x.key === key);
+    const terms = termsFor(r);
+    // a report with its own periods ignores the page's dates
+    const [pf, pt] = (period[key] || "").split("|");
+    const dates = r?.periods
+      ? { ...(pf ? { date_from: pf } : {}), ...(pt ? { date_to: pt } : {}) }
+      : { ...(from ? { date_from: from } : {}), ...(to ? { date_to: to } : {}) };
     return {
       ...(global && site ? { site } : {}),
-      ...(from ? { date_from: from } : {}),
-      ...(to ? { date_to: to } : {}),
+      ...dates,
       ...(terms ? { terms } : {}),
     };
   };
@@ -106,6 +228,7 @@ export default function ReadyReports({ global, userSite }) {
     setError("");
     try {
       const res = await api.get(`/reports/ready/${key}`, { params: params(key) });
+      setDecided({});
       setShown(res.data);
     } catch (err) {
       setError(apiError(err, "Could not build the report."));
@@ -114,11 +237,13 @@ export default function ReadyReports({ global, userSite }) {
     }
   };
 
-  const download = async (key, format) => {
-    setBusy(`${key}:${format}`);
+  const download = async (key, format, sentId) => {
+    setBusy(`${key}:${format}${sentId ? `:${sentId}` : ""}`);
     setError("");
     try {
-      const res = await api.get(`/reports/ready/${key}/download`, { params: { ...params(key), format }, responseType: "blob" });
+      const res = sentId
+        ? await api.get(`/reports/tsc/sent/${sentId}/pdf`, { responseType: "blob" })
+        : await api.get(`/reports/ready/${key}/download`, { params: { ...params(key), format }, responseType: "blob" });
       const cd = res.headers?.["content-disposition"] || "";
       const name = (cd.match(/filename="([^"]+)"/) || [])[1] || `portal_${key}.${format}`;
       const url = URL.createObjectURL(res.data);
@@ -168,7 +293,7 @@ export default function ReadyReports({ global, userSite }) {
       <p className="rb-note">
         Dates are the screening date, except the AE summary, where they are the AE start date (it also shows
         everything up to the end date), and Data queries, where they are the date a query was raised (leave
-        them empty for all queries as they stand now). In the Spurious AE check they are the AE start date. Blender check, Follow-up due and Outcome matrix ignore the dates.
+        them empty for all queries as they stand now). In the Spurious AE check they are the AE start date. Blender check, Follow-up due and Outcome matrix ignore the dates. The Monthly TSC report has its own period list.
       </p>
       {error && <div className="rb-error" role="alert">{error}</div>}
       <div className="rr-cards">
@@ -176,6 +301,33 @@ export default function ReadyReports({ global, userSite }) {
           <div key={r.key} className={`rr-card${shown?.key === r.key ? " rr-card--on" : ""}`}>
             <strong><FileText size={14} aria-hidden="true" /> {r.title}</strong>
             <span className="rb-note">{r.description}</span>
+            {r.periods && (
+              <label className="rb-field rr-period">
+                <span>Reporting period</span>
+                <select value={period[r.key] || ""} onChange={e => { setPeriod(p => ({ ...p, [r.key]: e.target.value })); setShown(null); }}>
+                  {r.periods.length === 0 && <option value="">14/10/2026 to 30/11/2026 (still running)</option>}
+                  {r.periods.map((p, i) => (
+                    <option key={p.from} value={i === 0 ? "" : `${p.from}|${p.to}`}>{p.label}{i === 0 ? " (latest)" : ""}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {r.periods && sent.length > 0 && (
+              <div className="rr-sent">
+                <span>Sent to the PIs (the PDF exactly as emailed)</span>
+                <ul>
+                  {sent.map(x => (
+                    <li key={x.id}>
+                      <button type="button" className="rb-link" disabled={!!busy}
+                        onClick={() => download(r.key, "pdf", x.id)}>
+                        <Download size={12} aria-hidden="true" /> {fmtDate(x.from)} to {fmtDate(x.to)}
+                      </button>
+                      <span className="rb-muted"> sent {fmtDate(x.sent_at)}{x.recipients ? ` to ${x.recipients}` : ""}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {r.options && (
               <fieldset className="rr-terms">
                 <legend>AEs to check</legend>
@@ -215,7 +367,12 @@ export default function ReadyReports({ global, userSite }) {
             <div key={sec.title} className="rr-section">
               <h4>{sec.title}</h4>
               {sec.note && <p className="rb-note">{sec.note}</p>}
-              {sec.chart && sec.chart.labels.length > 0 && <Bars chart={sec.chart} />}
+              {sec.chart && sec.chart.labels.length > 0 && (sec.chart.type === "line" ? <Lines chart={sec.chart} /> : <Bars chart={sec.chart} />)}
+              {sec.decide ? (
+                <DecisionTable sec={sec} canDecide={!!shown.can_decide} decided={decided} openOnly={openOnly}
+                  setOpenOnly={setOpenOnly}
+                  onSaved={(item, d) => setDecided(m => ({ ...m, [decisionKey(item)]: d }))} />
+              ) : (
               <div className="rb-table-wrap">
                 <table className="rb-table">
                   <thead><tr>{sec.columns.map(c => <th key={c}>{c}</th>)}</tr></thead>
@@ -226,6 +383,7 @@ export default function ReadyReports({ global, userSite }) {
                   </tbody>
                 </table>
               </div>
+              )}
             </div>
           ))}
         </div>

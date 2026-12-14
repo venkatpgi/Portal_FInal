@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Boolean, Float, DateTime, Date, JSON, Time, Text
+from sqlalchemy import Column, Integer, String, Boolean, Float, DateTime, Date, JSON, Time, Text, LargeBinary
 from datetime import datetime, timezone
 from sqlalchemy import UniqueConstraint
 
@@ -2725,3 +2725,36 @@ class DryRunLogEntry(Base):
     is_deleted = Column(Boolean, default=False, nullable=False)
     deleted_at = Column(DateTime(timezone=True), nullable=True)
     deleted_by = Column(String, nullable=True)
+
+
+class TSCReportCopy(Base):
+    """A copy of each monthly TSC report as emailed (tsc_monthly_email.py, PI
+    2026-12-12): some statuses keep no history, so the TSC can always open
+    the exact PDF it was sent, listed on Reports > Ready reports. Pooled
+    counts and IDs only. create_all makes the table."""
+    __tablename__ = "tsc_report_copies"
+
+    id = Column(Integer, primary_key=True, index=True)
+    period_from = Column(Date, nullable=False, index=True)
+    period_to = Column(Date, nullable=False, index=True)
+    pdf = Column(LargeBinary, nullable=False)
+    sent_at = Column(DateTime(timezone=True), nullable=False)
+    recipients = Column(Integer, nullable=True)
+
+
+class SpuriousAEDecision(Base):
+    """A site's decision on one flagged row of the Spurious AE check
+    (spurious_ae.py, PI 2026-12-14): real AE kept, spurious removed, not an
+    AE, or AE form corrected, with a reason. Rows are only added: the latest
+    for a (baby, flag key) counts, and decision "open" reopens the flag.
+    create_all makes the table."""
+    __tablename__ = "spurious_ae_decisions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    enrollment_id = Column(String, nullable=False, index=True)
+    site_name = Column(String, nullable=True, index=True)
+    flag_key = Column(String, nullable=False)
+    decision = Column(String, nullable=False)   # spurious_ae.DECISIONS key, or "open"
+    reason = Column(Text, nullable=True)
+    decided_by = Column(String, nullable=True)
+    decided_at = Column(DateTime(timezone=True), nullable=False)
