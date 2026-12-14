@@ -172,6 +172,7 @@ class UserRosterOut(BaseModel):
     """Public "Completed by" dropdown row — no username/email/mobile."""
     full_name: str
     designation: str | None = None
+    role: str | None = None  # account role (e.g. site_scientist); None for site-staff rows
 
 
 class SitePiContactOut(BaseModel):

@@ -926,6 +926,7 @@ def list_site_roster(
         out.append({
             "full_name": name_without_dr(u.full_name),
             "designation": u.designation,
+            "role": u.role,  # lets the PDF sign-off name the site scientist
         })
     # Site-staff names (screened-by) also belong on Completed-by, so a
     # nurse already in Manage Staff but missing users.full_name still
