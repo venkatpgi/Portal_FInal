@@ -6012,6 +6012,8 @@ READY_REPORT_ROLES = {
     "data_queries": {ROLE_SUPERADMIN, ROLE_PROJECT_SCIENTIST, "global_scientist", ROLE_SITE_PI, "site_scientist"},
     # PI 2026-12-12: same people as the AE summary
     "spurious_ae": {ROLE_SUPERADMIN, ROLE_PROJECT_SCIENTIST, "global_scientist", ROLE_SITE_PI, "site_scientist"},
+    # PI 2026-12-12: the TSC report goes to the PIs
+    "tsc_monthly": {ROLE_SUPERADMIN, ROLE_PROJECT_SCIENTIST, "global_scientist", ROLE_SITE_PI, "site_scientist"},
 }
 
 
@@ -6053,8 +6055,19 @@ def _ready_report(key, site, date_from, date_to, db, current_user, terms=None):
         rows = _outcome_matrix_rows(db, sites, current_user)
         return ready_reports._report(key, sites, "randomised babies born since the trial start",
                                      om.report_sections(rows, ready_reports.site_label))
-    return ready_reports.build(key, db, sites, date_from, date_to, status_for=status_for,
-                               composite_for=composite_for, followup_for=followup_for, terms=terms)
+    rep = ready_reports.build(key, db, sites, date_from, date_to, status_for=status_for,
+                              composite_for=composite_for, followup_for=followup_for, terms=terms,
+                              outcome_rows_for=lambda as_of: _outcome_matrix_rows(db, sites, current_user, as_of))
+    if key == "spurious_ae":
+        rep["can_decide"] = _may_decide_spurious(current_user)
+    return rep
+
+
+def _may_decide_spurious(user) -> bool:
+    """Site PI, site scientist and Global PI; the view-only roles cannot save."""
+    from deps import READ_ONLY_ROLES
+    role = (user.role or "").lower()
+    return _may_see_ready("spurious_ae", user) and role not in READ_ONLY_ROLES
 
 
 # Form I's own fill-ins (FormI.jsx), so the outcome matrix shows what Form I
@@ -6122,15 +6135,18 @@ def _form_i_suggestions(eid, ga_days, db, current_user) -> dict:
     return out
 
 
-def _outcome_matrix_rows(db, sites, current_user):
-    """outcome_matrix.py rows for these sites (PI 2026-11-26)."""
+def _outcome_matrix_rows(db, sites, current_user, as_of=None):
+    """outcome_matrix.py rows for these sites (PI 2026-11-26). as_of (monthly
+    TSC report): babies born by then, due / overdue worked out on that day."""
     import followup_booking as fbk
     import followup_due as fd
     import followup_list as fl
     import outcome_matrix as om
     from clinical_time import clinical_today
-    today = clinical_today()
+    today = as_of or clinical_today()
     kids = fd.babies(db, sites)
+    if as_of:
+        kids = [b for b in kids if b.get("dob") is None or b["dob"] <= as_of]
     eids = [b["enrollment_id"] for b in kids]
     if not eids:
         return []
@@ -6188,7 +6204,14 @@ def get_outcome_matrix(
 def list_ready_reports(current_user: User = Depends(get_current_user)):
     from routers.reports import _scope_sites
     _scope_sites(current_user, None)
-    return [r for r in ready_reports.REPORTS if _may_see_ready(r["key"], current_user)]
+    import tsc_report
+    from clinical_time import clinical_today
+    out = []
+    for r in ready_reports.REPORTS:
+        if _may_see_ready(r["key"], current_user):
+            # the TSC report's periods: complete ones, newest first
+            out.append({**r, "periods": tsc_report.period_options(clinical_today())} if r.get("periods") else r)
+    return out
 
 
 @app.get("/reports/ready/{key}")
@@ -6218,6 +6241,87 @@ def download_ready_report(key: str, format: str = "pdf", site: Optional[str] = N
     else:
         body, media = ready_reports.to_pdf(rep), "application/pdf"
     return Response(content=body, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+class SpuriousAEDecisionIn(BaseModel):
+    enrollment_id: str
+    key: str
+    decision: str          # spurious_ae.DECISIONS key, or "open" to reopen
+    reason: Optional[str] = None
+
+
+@app.post("/spurious-ae/decisions")
+def save_spurious_ae_decision(body: SpuriousAEDecisionIn, db: Session = Depends(get_db),
+                              current_user: User = Depends(get_current_user)):
+    """A site closes (or reopens) one flagged row of the Spurious AE check
+    (PI 2026-12-14). Same roles as the report; site staff for their own
+    site's babies only. Not under /reports/, so the live-site rule applies."""
+    import spurious_ae
+    from models import SpuriousAEDecision
+    if not _may_decide_spurious(current_user):
+        raise HTTPException(status_code=403, detail="Only the site PI, site scientist or Global PI can record this")
+    if body.decision != "open" and body.decision not in spurious_ae.DECISIONS:
+        raise HTTPException(status_code=422, detail="Choose a decision")
+    reason = " ".join((body.reason or "").split())
+    if body.decision != "open" and len(reason) < 3:
+        raise HTTPException(status_code=422, detail="Give a short reason")
+    key = (body.key or "").strip()
+    if not key or len(key) > 200:
+        raise HTTPException(status_code=422, detail="Flag key missing")
+    row = (db.query(BirthResuscitation.enrollment_id, Screening.site_name)
+           .join(Screening, Screening.screening_id == BirthResuscitation.screening_id)
+           .filter(BirthResuscitation.enrollment_id == body.enrollment_id).first())
+    if not row:
+        raise HTTPException(status_code=404, detail="Baby not found")
+    if not is_global(current_user) and (current_user.site_name or "") != (row.site_name or ""):
+        raise HTTPException(status_code=403, detail="Only for your own site's babies")
+    who = current_user.full_name or current_user.username
+    rec = SpuriousAEDecision(enrollment_id=body.enrollment_id, site_name=row.site_name, flag_key=key,
+                             decision=body.decision, reason=reason or None, decided_by=who,
+                             decided_at=datetime.now(timezone.utc))
+    db.add(rec)
+    db.flush()
+    record_audit(db, user_id=current_user.id, username=who, action="CREATE", table_name="spurious_ae_decisions",
+                 record_id=rec.id, new_values={"enrollment_id": body.enrollment_id, "key": key,
+                                               "decision": body.decision, "reason": reason})
+    db.commit()
+    if body.decision == "open":
+        return {"decision": None}
+    return {"decision": {"decision": rec.decision, "reason": rec.reason, "by": who,
+                         "at": rec.decided_at.date().isoformat()}}
+
+
+@app.get("/reports/tsc/sent")
+def list_sent_tsc_reports(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Monthly TSC reports as emailed (models.TSCReportCopy), newest first."""
+    from models import TSCReportCopy
+    if not _may_see_ready("tsc_monthly", current_user):
+        raise HTTPException(status_code=403, detail="Not available for your role")
+    rows = (db.query(TSCReportCopy.id, TSCReportCopy.period_from, TSCReportCopy.period_to, TSCReportCopy.sent_at,
+                     TSCReportCopy.recipients)
+            .order_by(TSCReportCopy.period_to.desc(), TSCReportCopy.id.desc()).all())
+    return [{"id": r.id, "from": r.period_from.isoformat(), "to": r.period_to.isoformat(),
+             "sent_at": r.sent_at.isoformat() if r.sent_at else None, "recipients": r.recipients} for r in rows]
+
+
+@app.get("/reports/tsc/sent/{copy_id}/pdf")
+def download_sent_tsc_report(copy_id: int, db: Session = Depends(get_db),
+                             current_user: User = Depends(get_current_user)):
+    """The PDF exactly as emailed; the download is audited like other reports."""
+    from models import TSCReportCopy
+    if not _may_see_ready("tsc_monthly", current_user):
+        raise HTTPException(status_code=403, detail="Not available for your role")
+    row = db.query(TSCReportCopy).filter(TSCReportCopy.id == copy_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Report not found")
+    record_audit(db, user_id=current_user.id, username=current_user.full_name or current_user.username,
+                 action="EXPORT", table_name="report_ready",
+                 new_values={"report": "tsc_monthly_sent", "copy_id": copy_id, "format": "pdf",
+                             "date_from": row.period_from.isoformat(), "date_to": row.period_to.isoformat()})
+    db.commit()
+    name = f"PORTAL_TSC_report_{row.period_from:%d-%m-%Y}_to_{row.period_to:%d-%m-%Y}_as_sent.pdf"
+    return Response(content=row.pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @app.get("/neonatal-morbidities/pma-assessment-prefill/{enrollment_id}")
