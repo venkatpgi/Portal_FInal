@@ -10,9 +10,10 @@ import {
   Eye, Edit, Trash2, ArrowRight, Filter, AlertTriangle,
   RefreshCw, Users, FileText, Activity, ShieldAlert,
   CheckCircle2, Clock, XCircle, ClipboardList, X,
-  History, Baby, Hourglass, Ban, Shuffle, UserX,
+  History, Baby, Hourglass, Ban, Shuffle, UserX, FileDown,
 } from "lucide-react";
 import "./ViewEntries.css";
+import DownloadPdfModal from "./components/DownloadPdfModal";
 import { formatMotherFirstName, formatParticipantListName } from "./utils/babyName";
 import { fetchAllScreenings, fetchPiiBatch } from "./utils/screeningList";
 import { resolveConsentSignatureFromRecord } from "./utils/consentSignature";
@@ -570,7 +571,7 @@ function ActionBtn({ label, variant, onClick }) {
 }
 
 /* ─── Expanded detail panel ──────────────────────────────────── */
-function ExpandedPanel({ entry, forms, onEdit, onDelete, onViewForm, babyName, initialTab, babyLabel }) {
+function ExpandedPanel({ entry, forms, onEdit, onDelete, onViewForm, onDownloadPdf, babyName, initialTab, babyLabel }) {
   const [tab, setTab] = useState(initialTab || "Forms");
   const [saves, setSaves] = useState(null);
   const [savesError, setSavesError] = useState("");
@@ -622,6 +623,9 @@ function ExpandedPanel({ entry, forms, onEdit, onDelete, onViewForm, babyName, i
           </button>
         ))}
         <div className="exp-tabs-actions">
+          <button className="exp-quick-btn exp-quick-btn--pdf" onClick={onDownloadPdf}>
+            <FileDown size={13}/> Download PDF
+          </button>
           <button className="exp-quick-btn exp-quick-btn--edit" onClick={onEdit}>
             <Edit size={13}/> Edit Screening
           </button>
@@ -781,6 +785,7 @@ export default function ViewEntries() {
   const [stageByScreening, setStageByScreening] = useState({});
   const [tileFilter, setTileFilter] = useState("");
   const [kpiModal,   setKpiModal]   = useState(null);
+  const [pdfFor,     setPdfFor]     = useState(null); // { entry, babyLabel } for the Download PDF chooser
   // Back from a baby to the list it was opened from (/entries?list=<tile key>)
   useEffect(() => {
     const key = new URLSearchParams(window.location.search).get("list");
@@ -1065,7 +1070,7 @@ export default function ViewEntries() {
                 <th className="ve-th ve-th--stage">Stage</th>
                 <th className="ve-th ve-th--center">Consent</th>
                 <th className="ve-th">Next Action</th>
-                <th className="ve-th ve-th--right">Actions</th>
+                <th className="ve-th ve-th--center">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -1188,33 +1193,45 @@ export default function ViewEntries() {
                       </td>
 
                       {/* Icon actions with larger size (18px) */}
-                      <td className="ve-td ve-td--right" onClick={e => e.stopPropagation()}>
-                        <div className="icon-btns">
-                          <button
-                            className="icon-btn"
-                            title="View completed forms"
-                            onClick={() => {
-                              setDetailTab("Forms");
-                              setExpanded(p => p === entry.id ? null : entry.id);
-                            }}
-                          >
-                            <Eye size={15}/>
-                          </button>
-                          <button
-                            className="icon-btn"
-                            title="Audit trail — who saved this patient"
-                            onClick={() => {
-                              setDetailTab("Audit History");
-                              setExpanded(entry.id);
-                            }}
-                          >
-                            <History size={15}/>
-                          </button>
-                          <button className="icon-btn" title="Edit screening" onClick={() => handleEdit(entry)}>
-                            <Edit size={15}/>
-                          </button>
-                          <button className="icon-btn icon-btn--del" title="Delete" onClick={() => handleDelete(entry.id, entry.screening_id)}>
-                            <Trash2 size={15}/>
+                      <td className="ve-td ve-td--actions" onClick={e => e.stopPropagation()}>
+                        <div className="row-actions" role="group" aria-label="Actions for this participant">
+                          <div className="row-actions__group">
+                            <button
+                              className="row-act row-act--view"
+                              title="View forms"
+                              aria-label="View forms"
+                              onClick={() => {
+                                setDetailTab("Forms");
+                                setExpanded(p => p === entry.id ? null : entry.id);
+                              }}
+                            >
+                              <Eye size={16}/>
+                            </button>
+                            <button
+                              className="row-act row-act--history"
+                              title="Audit history — who saved what"
+                              aria-label="Audit history"
+                              onClick={() => {
+                                setDetailTab("Audit History");
+                                setExpanded(entry.id);
+                              }}
+                            >
+                              <History size={16}/>
+                            </button>
+                            <button
+                              className="row-act row-act--pdf"
+                              title="Download PDF of filled forms"
+                              aria-label="Download PDF of filled forms"
+                              onClick={() => setPdfFor({ entry, babyLabel: multi && selBaby ? `Baby ${selBaby.baby_number} of ${babies.length}` : "", formStatus: Object.fromEntries(forms.map(f => [f.short, f.status])) })}
+                            >
+                              <FileDown size={16}/>
+                            </button>
+                            <button className="row-act row-act--edit" title="Edit screening" aria-label="Edit screening" onClick={() => handleEdit(entry)}>
+                              <Edit size={16}/>
+                            </button>
+                          </div>
+                          <button className="row-act row-act--del" title="Delete screening" aria-label="Delete screening" onClick={() => handleDelete(entry.id, entry.screening_id)}>
+                            <Trash2 size={16}/>
                           </button>
                         </div>
                       </td>
@@ -1231,6 +1248,7 @@ export default function ViewEntries() {
                             onEdit={() => handleEdit(entry)}
                             onDelete={() => handleDelete(entry.id, entry.screening_id)}
                             onViewForm={(formKey) => openForm(entry, formKey)}
+                            onDownloadPdf={() => setPdfFor({ entry, babyLabel: multi && selBaby ? `Baby ${selBaby.baby_number} of ${babies.length}` : "", formStatus: Object.fromEntries(forms.map(f => [f.short, f.status])) })}
                             babyLabel={multi && selBaby ? `Baby ${selBaby.baby_number} of ${babies.length} (${babyIdLabel(selBaby)})` : ""}
                           />
                         </td>
@@ -1278,6 +1296,14 @@ export default function ViewEntries() {
       </div>
 
     </div>
+    {pdfFor && (
+      <DownloadPdfModal
+        entry={pdfFor.entry}
+        babyLabel={pdfFor.babyLabel}
+        formStatus={pdfFor.formStatus}
+        onClose={() => setPdfFor(null)}
+      />
+    )}
     {kpiModal && kpiModalRecords && (
       <KpiRecordsModal
         title={kpiModal.label}
