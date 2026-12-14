@@ -356,25 +356,25 @@ button.kpi-card--btn:focus-visible {
 .ve-table {
   width: 100%;
   border-collapse: collapse;
-  min-width: 1180px;
+  min-width: 1360px;
   table-layout: fixed;
   text-align: left;
 }
-.ve-th:nth-child(1), .ve-td--id { width: 8%; }
-.ve-th:nth-child(2), .ve-td--baby { width: 10%; }
-.ve-th:nth-child(3) { width: 9%; }
-.ve-th:nth-child(4) { width: 7%; }
-.ve-th:nth-child(5) { width: 6%; }
-.ve-th:nth-child(6), .ve-td--dots { width: 13%; }
-.ve-th:nth-child(7), .ve-td--comp { width: 5%; }
-.ve-th:nth-child(8),
-.ve-th--status,
-.ve-td--status { width: 9%; min-width: 92px; }
-.ve-th:nth-child(9),
-.ve-th--stage,
-.ve-td--stage { width: 12%; min-width: 128px; }
-.ve-th:nth-child(10), .ve-td--action { width: 11%; }
-.ve-th:nth-child(11), .ve-td--right { width: 10%; }
+/* Column widths (12 columns; a fixed layout takes them from the header).
+   They add up to 100%, so the last column, Actions, gets room of its own
+   instead of spilling past the table's edge. */
+.ve-th:nth-child(1)  { width: 7%; }   /* Screening ID */
+.ve-th:nth-child(2)  { width: 8%; }   /* Name */
+.ve-th:nth-child(3)  { width: 8%; }   /* Enrollment ID */
+.ve-th:nth-child(4)  { width: 6%; }   /* Site */
+.ve-th:nth-child(5)  { width: 6%; }   /* Gestation */
+.ve-th:nth-child(6)  { width: 14%; }  /* Form progress */
+.ve-th:nth-child(7)  { width: 6%; }   /* Completion */
+.ve-th:nth-child(8)  { width: 8%; }   /* Status */
+.ve-th:nth-child(9)  { width: 8%; }   /* Stage */
+.ve-th:nth-child(10) { width: 5%; }   /* Consent */
+.ve-th:nth-child(11) { width: 10%; }  /* Next action */
+.ve-th:nth-child(12) { width: 14%; }  /* Actions */
 
 /* ── Next action button ── */
 .act-btn {
@@ -464,6 +464,7 @@ button.kpi-card--btn:focus-visible {
 .ve-td--bold   { font-weight: 700; }
 .ve-td--action { overflow: hidden; }
 .ve-td--right  { text-align: right; white-space: nowrap; }
+.ve-td--actions { text-align: center; white-space: nowrap; }
 
 /* Empty state */
 .ve-empty {
@@ -582,35 +583,57 @@ button.pdot {
   color: #fff !important; 
 }
 
-/* ── Icon action buttons (Increased target button sizing to 36px) ── */
-.icon-btns { 
-  display: inline-flex; 
-  align-items: center; 
-  justify-content: flex-end; 
-  gap: 2px;
+/* ── Row actions: one framed group (view, history, PDF, edit) and a
+   separate delete, so the harmful one sits apart. Each has its own colour. ── */
+.row-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   flex-wrap: nowrap;
 }
-.icon-btn {
-  width: 28px; 
-  height: 28px;
-  display: flex; 
-  align-items: center; 
+.row-actions__group {
+  display: inline-flex;
+  align-items: center;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 2px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+}
+.row-actions__group .row-act + .row-act { margin-left: 2px; }
+.row-act {
+  --act: #475569;
+  --act-bg: #f1f5f9;
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
   justify-content: center;
-  background: none; 
-  border: none; 
+  background: none;
+  border: none;
   border-radius: 8px;
-  color: var(--ve-muted); 
+  color: var(--act);
   cursor: pointer !important;
-  transition: background 0.12s, color 0.12s;
+  transition: background 0.12s, color 0.12s, transform 0.12s;
 }
-.icon-btn:hover { 
-  background: #f1f5f9; 
-  color: var(--ve-primary); 
+.row-act:hover { background: var(--act-bg); transform: translateY(-1px); }
+.row-act:active { transform: none; }
+.row-act:focus-visible { outline: 2px solid var(--act); outline-offset: 1px; }
+.row-act--view    { --act: #2563eb; --act-bg: #eff6ff; }
+.row-act--history { --act: #7c3aed; --act-bg: #f5f3ff; }
+.row-act--pdf     { --act: #0f766e; --act-bg: #ecfdf5; }
+.row-act--edit    { --act: #b45309; --act-bg: #fffbeb; }
+.row-act--del {
+  --act: #dc2626;
+  --act-bg: #fef2f2;
+  border: 1px solid #fecaca;
+  background: #fff;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
 }
-.icon-btn--del:hover { 
-  background: #fef2f2; 
-  color: var(--ve-red); 
-}
+.row-act--del:hover { border-color: #fca5a5; }
 
 /* ============================================================
    EXPANDED PANEL
@@ -985,3 +1008,42 @@ button.pdot {
   background: #eef2f7; color: #0f2f4f; font-weight: 700; font-size: 12px;
   text-transform: uppercase; letter-spacing: 0.04em; padding: 6px 10px;
 }
+
+/* ============================================================
+   DOWNLOAD PDF CHOOSER (components/DownloadPdfModal.jsx)
+   ============================================================ */
+.pdf-modal { width: min(560px, 100%); }
+.pdf-modal-body { padding: 14px 22px; overflow: auto; }
+.pdf-modal-note { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 13px; color: var(--ve-muted); }
+.pdf-modal-error { margin: 10px 0 0; font-size: 13px; color: var(--ve-red); }
+.pdf-modal-options { border: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.pdf-modal-legend { padding: 0; margin-bottom: 8px; font-size: 12px; font-weight: 700; color: var(--ve-muted); }
+.pdf-opt {
+  display: flex; align-items: center; gap: 10px;
+  padding: 9px 12px; border: 1px solid var(--ve-border); border-radius: 8px;
+  cursor: pointer; font-size: 13px; color: var(--ve-text); background: #fff;
+}
+.pdf-opt:hover { border-color: var(--ve-primary); }
+.pdf-opt--on { border-color: var(--ve-primary); background: #f0f7ff; }
+.pdf-opt input { margin: 0; accent-color: var(--ve-primary); }
+.pdf-opt-name { font-weight: 600; flex: 1; }
+.pdf-opt-meta { font-size: 12px; color: var(--ve-muted); }
+.pdf-modal-footer {
+  display: flex; justify-content: flex-end; gap: 10px;
+  padding: 12px 22px 16px; border-top: 1px solid var(--ve-border);
+}
+.pdf-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 8px 16px; border-radius: 8px; font-size: 13px; font-weight: 700;
+  font-family: var(--ve-font); cursor: pointer; border: 1px solid transparent;
+}
+.pdf-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.pdf-btn--primary { background: var(--ve-primary); color: #fff; }
+.pdf-btn--ghost { background: #fff; color: var(--ve-muted); border-color: var(--ve-border); }
+.pdf-spin { animation: pdf-spin 0.9s linear infinite; }
+@keyframes pdf-spin { to { transform: rotate(360deg); } }
+.exp-quick-btn--pdf {
+  background: #e0f2fe !important;
+  color: var(--ve-on-primary) !important;
+}
+.exp-quick-btn--pdf:hover { background: #bae6fd !important; }
