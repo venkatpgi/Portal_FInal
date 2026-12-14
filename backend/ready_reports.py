@@ -15,6 +15,9 @@
                 literature baseline (ae_summary.py; dates = AE start date).
   spurious_ae   Spurious AE check (spurious_ae.py, PI 2026-12-12): each AE,
                 baby by baby, against the daily logs; terms picked at generation.
+  tsc_monthly   Monthly Trial Steering Committee report (tsc_report.py, PI
+                2026-12-12): first 14/10-30/11/2026, then monthly; also emailed
+                by tsc_monthly_email.py.
   data_queries  Data queries as they stand when generated (PI 2026-11-12):
                 by site, by check, the open list, closed in the last 7 days
                 (dates = when a query was first raised).
@@ -67,10 +70,15 @@ REPORTS = [
     {"key": "ae_summary", "title": "AE summary for IEC / DSMB",
      "description": "Monthly: AEs and SAEs by term and site, pooled (blinded), with the literature baseline. "
                     "Dates = AE start date."},
+    {"key": "tsc_monthly", "title": "Monthly TSC report",
+     "description": "Trial Steering Committee report for one period (the first 14/10/2026 to 30/11/2026, then each "
+                    "month): snapshot, CONSORT flow, sites, recruitment graph and forecast, outcomes, top 10 AEs and "
+                    "SAEs, all as at the period end. Emailed to the PIs on the 1st of each month.",
+     "periods": True},
     {"key": "spurious_ae", "title": "Spurious AE check",
      "description": "Baby by baby, each AE against the daily logs: a single abnormal value with normal values "
                     "12 h either side and no associated sign, start / end dates that differ from the logs, "
-                    "extreme values and AEs in the logs but not reported. Dates = AE start date. Pick the AEs "
+                    "extreme values and AEs in the logs but not reported. Trial babies only (born from the trial start). Dates = AE start date. Pick the AEs "
                     "to check; the CSV is one row per AE for filtering.",
      "options": SPURIOUS_AE_TERMS},
 ]
@@ -758,13 +766,23 @@ def glance_report(db, rows, sites, composite_for, followup_for):
 
 
 def build(key, db, sites, date_from=None, date_to=None, *, status_for=None, composite_for=None, followup_for=None,
-          terms=None):
+          terms=None, outcome_rows_for=None):
     if key not in REPORT_KEYS:
         raise KeyError(key)
+    if key == "tsc_monthly":
+        import tsc_report
+        today = clinical_now().date()
+        start, end = tsc_report.period_for(date_from, date_to, today)
+        data = tsc_report.collect(db, sites, start, end, outcome_rows_for or (lambda _d: []), today)
+        rep = _report(key, sites, f"reporting period {tsc_report.fmt(start)} to {tsc_report.fmt(end)}",
+                      tsc_report.build_sections(data))
+        rep["title"] = "Monthly Trial Steering Committee (TSC) report"
+        rep["period"] = {"from": start.isoformat(), "to": end.isoformat()}
+        return rep
     if key == "spurious_ae":
         import spurious_ae
         picked = spurious_ae.parse_terms(terms)
-        babies = randomised_babies(db, screenings(db, sites, None, None))
+        babies = spurious_ae.trial_babies(db, randomised_babies(db, screenings(db, sites, None, None)))
         lines = spurious_ae.collect(db, babies, picked, date_from, date_to)
         period = ("AEs starting " + " to ".join(d.strftime("%d/%m/%Y") for d in (date_from, date_to) if d)
                   if date_from or date_to else "all AEs to date")
@@ -834,7 +852,65 @@ def to_csv(rep) -> str:
 PALETTE = ["#1d4ed8", "#0f766e", "#b45309", "#7c3aed", "#be123c", "#15803d"]
 
 
+def _line_chart(chart, width):
+    """Line chart (TSC recruitment graph): series values per x label, None =
+    no point; optional dashed / dotted series and a horizontal target line."""
+    from reportlab.graphics.charts.legends import Legend
+    from reportlab.graphics.charts.lineplots import LinePlot
+    from reportlab.graphics.shapes import Drawing, Line, String
+    from reportlab.lib import colors
+
+    labels, series = chart["labels"], chart["series"]
+    if not labels or not series:
+        return None
+    plot_h = 170
+    d = Drawing(width, plot_h + 80)
+    d.add(String(0, plot_h + 66, chart["title"], fontName="Helvetica-Bold", fontSize=9))
+    lp = LinePlot()
+    lp.x, lp.y, lp.height, lp.width = 40, 30, plot_h, width - 60
+    data = []
+    for sr in series:
+        pts = [(i + 1, v) for i, v in enumerate(sr["values"]) if v is not None]
+        data.append(pts or [(1, 0)])
+    lp.data = data
+    top = max([v for sr in series for v in sr["values"] if v is not None] + [chart.get("hline") or 0, 1])
+    lp.yValueAxis.valueMin, lp.yValueAxis.valueMax = 0, top * 1.08
+    lp.xValueAxis.valueMin, lp.xValueAxis.valueMax = 1, len(labels)
+    step = 6 if len(labels) > 18 else 1
+    lp.xValueAxis.valueSteps = [1] + list(range(step, len(labels) + 1, step))
+    lp.xValueAxis.labels.fontSize = lp.yValueAxis.labels.fontSize = 7
+    lp.yValueAxis.gridStrokeColor = colors.HexColor("#e2e8f0")
+    lp.yValueAxis.visibleGrid = 1
+    palette = ["#64748b", "#00132c", "#c2410c"]
+    for i, sr in enumerate(series):
+        ln = lp.lines[i]
+        ln.strokeColor = colors.HexColor(palette[i % len(palette)])
+        ln.strokeWidth = 2.2 if not (sr.get("dash") or sr.get("dot")) else 1.6
+        if sr.get("dash"):
+            ln.strokeDashArray = [6, 3]
+        if sr.get("dot"):
+            ln.strokeDashArray = [1.5, 2.5]
+    d.add(lp)
+    if chart.get("hline"):
+        y = lp.y + lp.height * chart["hline"] / lp.yValueAxis.valueMax
+        d.add(Line(lp.x, y, lp.x + lp.width, y, strokeColor=colors.HexColor("#3b82f6"), strokeWidth=0.8,
+                   strokeDashArray=[5, 2, 1, 2]))
+        d.add(String(lp.x + lp.width - 4, y + 3, chart.get("hline_label") or "", fontName="Helvetica", fontSize=7,
+                     fillColor=colors.HexColor("#1d4ed8"), textAnchor="end"))
+    if chart.get("x_title"):
+        d.add(String(lp.x + lp.width / 2, 8, chart["x_title"], fontName="Helvetica", fontSize=7, textAnchor="middle"))
+    lg = Legend()
+    lg.x, lg.y = lp.x, plot_h + 58
+    lg.alignment, lg.columnMaximum, lg.fontSize = "right", 1, 7
+    lg.dx, lg.dy, lg.deltax = 14, 2, 150
+    lg.colorNamePairs = [(colors.HexColor(palette[i % len(palette)]), sr["name"]) for i, sr in enumerate(series)]
+    d.add(lg)
+    return d
+
+
 def _chart(chart, width):
+    if chart.get("type") == "line":
+        return _line_chart(chart, width)
     from reportlab.graphics.charts.barcharts import HorizontalBarChart
     from reportlab.graphics.charts.legends import Legend
     from reportlab.graphics.shapes import Drawing, String
@@ -913,14 +989,16 @@ def to_pdf(rep) -> bytes:
             if ch:
                 block += [ch, Spacer(1, 4)]
         story.append(KeepTogether(block))   # heading + note (+ chart) stay together
-        data = [[Paragraph(esc(c), head) for c in sec["columns"]]]
-        data += [[Paragraph(esc(c), cell) for c in r] for r in sec["rows"]] or \
-                [[Paragraph("None.", cell)] + [""] * (len(sec["columns"]) - 1)]
-        widths = sec.get("widths")
+        # a section may give the PDF its own narrower table (Spurious AE check)
+        tab = {**sec, **sec["pdf"]} if sec.get("pdf") else sec
+        data = [[Paragraph(esc(c), head) for c in tab["columns"]]]
+        data += [[Paragraph(esc(c), cell) for c in r] for r in tab["rows"]] or \
+                [[Paragraph("None.", cell)] + [""] * (len(tab["columns"]) - 1)]
+        widths = tab.get("widths")
         if widths:
             widths = [width * w / sum(widths) for w in widths]
-        elif len(sec["columns"]) > 6:
-            widths = [width / len(sec["columns"])] * len(sec["columns"])
+        elif len(tab["columns"]) > 6:
+            widths = [width / len(tab["columns"])] * len(tab["columns"])
         t = Table(data, repeatRows=1, hAlign="LEFT", colWidths=widths)
         t.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#00132c")),

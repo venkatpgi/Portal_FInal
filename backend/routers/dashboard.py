@@ -150,7 +150,49 @@ ALL_SITES = ["PGIMER", "GMCH", "IOG", "AFMC", "GMCH-A", "AMC"]
 from trial_dates import TRIAL_START_DATE  # noqa: E402
 # Randomised in error (randomised_in_error.py). IS TRUE / IS FALSE never give NULL.
 _IN_ERROR_SQL = "(br.blender_activated IS TRUE AND br.required_resuscitation IS FALSE)"
-_BIRTH_LOG_IN_TRIAL_SQL = "COALESCE(date_of_birth, CAST(created_at AS DATE)) >= CAST(:trial_start AS DATE)"
+_BIRTH_LOG_IN_TRIAL_SQL = ("COALESCE(date_of_birth, CAST(created_at AS DATE)) >= CAST(:trial_start AS DATE) "
+                           "AND COALESCE(date_of_birth, CAST(created_at AS DATE)) <= CAST(:as_of AS DATE)")
+
+# "As at" a date (monthly TSC report, 2026-12-14): every box counted from the
+# records whose own date falls on or before it -- Gestation Log check date,
+# Log of All Births date of birth, Form A screening date, consent date, Form B
+# date of birth -- and follow-up worked out on that day. Statuses that keep
+# no history (exclusions, reasons) are as they stand now. No date = today,
+# the same numbers as before.
+FAR_FUTURE = date(9999, 12, 31)
+
+
+FAR_PAST = date(1900, 1, 1)
+
+
+def _as_of_params(as_of, since=None):
+    """since (monthly TSC report): only babies born on or after it, and
+    mothers screened on or after it or with such a baby -- the trial
+    babies, as on the follow-up lists and the outcome matrix. None = all."""
+    d = as_of or FAR_FUTURE
+    nxt = d + timedelta(days=1) if d < FAR_FUTURE else d
+    return {"as_of": d.isoformat(), "as_of_next": nxt.isoformat(), "since": (since or FAR_PAST).isoformat()}
+
+
+# Form A rows screened by the as-of date, with consent only if given by then;
+# Form B rows of babies born by then.
+_SCREENINGS_AS_OF_SQL = """(
+    SELECT s0.*, CASE WHEN s0.consent_datetime IS NULL
+                           OR s0.consent_datetime < CAST(:as_of_next AS TIMESTAMP)
+                      THEN s0.consent_given END AS consent_asof
+    FROM screenings s0
+    WHERE (COALESCE(s0.screening_datetime, s0.created_at) IS NULL
+           OR COALESCE(s0.screening_datetime, s0.created_at) < CAST(:as_of_next AS TIMESTAMP))
+      AND (COALESCE(s0.screening_datetime, s0.created_at) IS NULL
+           OR COALESCE(s0.screening_datetime, s0.created_at) >= CAST(:since AS TIMESTAMP)
+           OR EXISTS (SELECT 1 FROM birth_resuscitation b0 WHERE b0.screening_id = s0.screening_id
+                      AND b0.date_of_birth >= CAST(:since AS DATE)))
+)"""
+_BIRTHS_AS_OF_SQL = """(
+    SELECT * FROM birth_resuscitation
+    WHERE date_of_birth IS NULL
+       OR (date_of_birth <= CAST(:as_of AS DATE) AND date_of_birth >= CAST(:since AS DATE))
+)"""
 
 
 def _dashboard_sites(user: User, site: str | None = None) -> list[str]:
@@ -232,7 +274,7 @@ ORPHAN_SCREENINGS_QUERY = text("""
 """)
 
 
-def _orphan_screenings_by_site(db: Session) -> dict:
+def _orphan_screenings_by_site(db: Session, as_of=None, since=None) -> dict:
     """Orphans per ORPHAN_SCREENINGS_QUERY, except a Form A whose CR matches an
     in-period same-site log entry not linked to another live Form A is
     covered by that entry, not an orphan (2026-10-20: 01-0104 was opened
@@ -240,17 +282,27 @@ def _orphan_screenings_by_site(db: Session) -> dict:
     are encrypted, so this runs in Python; see ga_log_link.orphan_counts."""
     from models import ParticipantPII, Screening
     from ga_log_link import orphan_counts
-    rows = (db.query(Screening.screening_id, Screening.site_name)
+    rows = (db.query(Screening.screening_id, Screening.site_name, Screening.screening_datetime,
+                     Screening.created_at)
             .filter(Screening.is_deleted == False, Screening.site_name.isnot(None),  # noqa: E712
                     Screening.site_name != "").all())
+    if as_of:
+        rows = [r for r in rows if not (r.screening_datetime or r.created_at)
+                or _as_date(r.screening_datetime or r.created_at) <= as_of]
+    if since:
+        from models import BirthResuscitation
+        born = {x for (x,) in db.query(BirthResuscitation.screening_id)
+                .filter(BirthResuscitation.date_of_birth >= since)}
+        rows = [r for r in rows if not (r.screening_datetime or r.created_at)
+                or _as_date(r.screening_datetime or r.created_at) >= since or r.screening_id in born]
     cr = {p.screening_id: p.maternal_uid
           for p in db.query(ParticipantPII).filter(ParticipantPII.screening_id.isnot(None)).all()}
     screenings = [{"screening_id": r.screening_id, "site_name": r.site_name,
                    "maternal_uid": cr.get(r.screening_id)} for r in rows]
-    return orphan_counts(screenings, _ga_log_in_period_entries(db))
+    return orphan_counts(screenings, _ga_log_in_period_entries(db, as_of))
 
 
-def _ga_log_in_period_entries(db: Session) -> list:
+def _ga_log_in_period_entries(db: Session, as_of=None) -> list:
     """Gestation Log entries checked on/after the trial start, as dicts."""
     from models import GACheckEntry
     from trial_dates import trial_start
@@ -258,7 +310,7 @@ def _ga_log_in_period_entries(db: Session) -> list:
     entries = []
     for g in db.query(GACheckEntry).all():
         d = g.check_date or (g.created_at.date() if g.created_at else None)
-        if d is None or d < start:
+        if d is None or d < start or (as_of and d > as_of):
             continue
         entries.append({"id": g.id, "site_name": g.site_name, "mother_uid": g.mother_uid,
                         "screening_id": g.screening_id, "check_date": d,
@@ -314,7 +366,7 @@ SCREENING_QUERY = text(f"""
         -- and no Form B record exists at all.
         SUM(CASE WHEN COALESCE(br.baby_rank, 1) = 1 AND COALESCE(s.exclusion_present, FALSE) = FALSE
                  AND {_GA_IN_WINDOW_SQL}
-                 AND (s.consent_given IS NULL OR s.consent_given != 'Yes')
+                 AND (s.consent_asof IS NULL OR s.consent_asof != 'Yes')
                  AND br.enrollment_id IS NULL
             THEN 1 ELSE 0 END) AS box6,
 
@@ -326,18 +378,18 @@ SCREENING_QUERY = text(f"""
         -- could never appear in the dynamic reason breakdown below.
         -- Randomised in error (randomised_in_error.py: blender activated, PPV
         -- not needed) is left out of Box 7 and shown under Box 8 instead.
-        SUM(CASE WHEN s.consent_given = 'Yes'
+        SUM(CASE WHEN s.consent_asof = 'Yes'
                  AND COALESCE(br.randomised, FALSE) = FALSE AND NOT {_IN_ERROR_SQL}
             THEN 1 ELSE 0 END) AS box7,
-        SUM(CASE WHEN s.consent_given = 'Yes'
+        SUM(CASE WHEN s.consent_asof = 'Yes'
                  AND COALESCE(br.randomised, FALSE) = FALSE
                  AND br.required_resuscitation = FALSE AND NOT {_IN_ERROR_SQL}
             THEN 1 ELSE 0 END) AS box7_vigorous,
-        SUM(CASE WHEN s.consent_given = 'Yes' AND br.id IS NULL THEN 1 ELSE 0 END) AS box7_no_form_b,
+        SUM(CASE WHEN s.consent_asof = 'Yes' AND br.id IS NULL THEN 1 ELSE 0 END) AS box7_no_form_b,
         -- Consented, Form A pregnancy follow-up says stillbirth (PI 2026-12-01)
-        SUM(CASE WHEN s.consent_given = 'Yes' AND br.id IS NULL AND s.pregnancy_outcome = 'Stillbirth'
+        SUM(CASE WHEN s.consent_asof = 'Yes' AND br.id IS NULL AND s.pregnancy_outcome = 'Stillbirth'
             THEN 1 ELSE 0 END) AS box7_stillbirth,
-        COUNT(DISTINCT CASE WHEN s.consent_given = 'Yes' AND COALESCE(br.randomised, FALSE) = FALSE
+        COUNT(DISTINCT CASE WHEN s.consent_asof = 'Yes' AND COALESCE(br.randomised, FALSE) = FALSE
                                  AND NOT {_IN_ERROR_SQL}
                             THEN s.screening_id END) AS box7_mothers,
         SUM(CASE WHEN COALESCE(br.randomised, FALSE) = FALSE AND {_IN_ERROR_SQL}
@@ -347,13 +399,13 @@ SCREENING_QUERY = text(f"""
         SUM(CASE WHEN br.randomised = TRUE THEN 1 ELSE 0 END) AS box8,
         COUNT(DISTINCT CASE WHEN br.randomised = TRUE THEN s.screening_id END) AS box8_mothers
 
-    FROM screenings s
+    FROM {_SCREENINGS_AS_OF_SQL} s
     -- Twins / triplets (babies.py): one row per baby. Boxes 3-6 count the
     -- mother once (her first baby's row, baby_rank 1); Boxes 7-8 count babies.
     LEFT JOIN (
         SELECT b.*, ROW_NUMBER() OVER (
             PARTITION BY b.screening_id ORDER BY COALESCE(b.baby_number, 1), b.id) AS baby_rank
-        FROM birth_resuscitation b
+        FROM {_BIRTHS_AS_OF_SQL} b
     ) br ON br.screening_id = s.screening_id
     WHERE s.is_deleted = FALSE
       AND s.site_name IS NOT NULL AND s.site_name != ''
@@ -366,13 +418,13 @@ SCREENING_QUERY = text(f"""
 # reason_for_consent_refusal. Excludes required_resuscitation=FALSE rows
 # (the separate "Vigorous, no PPV needed" bucket above) so a stray
 # leftover text value there is never double-counted.
-NOT_RANDOMISED_REASON_QUERY = text("""
+NOT_RANDOMISED_REASON_QUERY = text(f"""
     SELECT s.site_name AS site_name,
            br.enrollment_reason_not_randomized AS reason,
            COUNT(*) AS n
-    FROM birth_resuscitation br
-    JOIN screenings s ON s.screening_id = br.screening_id
-    WHERE s.consent_given = 'Yes'
+    FROM {_BIRTHS_AS_OF_SQL} br
+    JOIN {_SCREENINGS_AS_OF_SQL} s ON s.screening_id = br.screening_id
+    WHERE s.consent_asof = 'Yes'
       AND COALESCE(br.randomised, FALSE) = FALSE
       AND br.required_resuscitation IS DISTINCT FROM FALSE
       AND s.is_deleted = FALSE
@@ -382,7 +434,7 @@ NOT_RANDOMISED_REASON_QUERY = text("""
     GROUP BY s.site_name, br.enrollment_reason_not_randomized
 """)
 
-FOLLOWUP_QUERY = text("""
+FOLLOWUP_QUERY = text(f"""
     SELECT
         s.site_name AS site_name,
         br.enrollment_id AS enrollment_id,
@@ -391,8 +443,8 @@ FOLLOWUP_QUERY = text("""
         br.gestation_days AS gestation_days,
         br.gestation_rand_weeks AS gestation_rand_weeks,
         br.gestation_rand_days AS gestation_rand_days
-    FROM birth_resuscitation br
-    JOIN screenings s ON s.screening_id = br.screening_id
+    FROM {_BIRTHS_AS_OF_SQL} br
+    JOIN {_SCREENINGS_AS_OF_SQL} s ON s.screening_id = br.screening_id
     WHERE br.randomised = TRUE
       AND s.is_deleted = FALSE
       AND s.site_name IS NOT NULL AND s.site_name != ''
@@ -460,12 +512,13 @@ def _blank_ga_check_counts():
     }
 
 
-def _compute_screening_boxes(db: Session):
+def _compute_screening_boxes(db: Session, as_of=None, since=None):
+    params = _as_of_params(as_of, since)
     counts_by_site = {site: _blank_screening_counts() for site in ALL_SITES}
     refusal_reasons_by_site = {site: {} for site in ALL_SITES}
     not_randomised_reasons_by_site = {site: {} for site in ALL_SITES}
 
-    for row in db.execute(SCREENING_QUERY).mappings():
+    for row in db.execute(SCREENING_QUERY, params).mappings():
         site = row["site_name"]
         if site not in counts_by_site:
             counts_by_site[site] = _blank_screening_counts()
@@ -481,25 +534,25 @@ def _compute_screening_boxes(db: Session):
         SELECT s.site_name AS site_name,
                s.reason_for_consent_refusal AS reason,
                COUNT(*) AS n
-        FROM screenings s
-        LEFT JOIN birth_resuscitation br ON br.screening_id = s.screening_id
+        FROM {_SCREENINGS_AS_OF_SQL} s
+        LEFT JOIN {_BIRTHS_AS_OF_SQL} br ON br.screening_id = s.screening_id
         WHERE s.is_deleted = FALSE
           AND s.site_name IS NOT NULL AND s.site_name != ''
           AND COALESCE(s.exclusion_present, FALSE) = FALSE
           AND {_GA_IN_WINDOW_SQL}
-          AND (s.consent_given IS NULL OR s.consent_given != 'Yes')
+          AND (s.consent_asof IS NULL OR s.consent_asof != 'Yes')
           AND br.enrollment_id IS NULL
           AND s.reason_for_consent_refusal IS NOT NULL
           AND s.reason_for_consent_refusal != ''
         GROUP BY s.site_name, s.reason_for_consent_refusal
     """)
-    for row in db.execute(refusal_query).mappings():
+    for row in db.execute(refusal_query, params).mappings():
         site = row["site_name"]
         refusal_reasons_by_site.setdefault(site, {})
         refusal_reasons_by_site[site][row["reason"]] = int(row["n"] or 0)
 
     # Box 7 sub-reason breakdown: Form B's own enrollment_reason_not_randomized.
-    for row in db.execute(NOT_RANDOMISED_REASON_QUERY).mappings():
+    for row in db.execute(NOT_RANDOMISED_REASON_QUERY, params).mappings():
         site = row["site_name"]
         not_randomised_reasons_by_site.setdefault(site, {})
         not_randomised_reasons_by_site[site][row["reason"]] = int(row["n"] or 0)
@@ -507,7 +560,7 @@ def _compute_screening_boxes(db: Session):
     return counts_by_site, refusal_reasons_by_site, not_randomised_reasons_by_site
 
 
-def _compute_ga_check_boxes(db: Session):
+def _compute_ga_check_boxes(db: Session, as_of=None, since=None):
     """Box 1 (Approached for Screening) + most of Box 2 (Not Screened)'s
     sub-reasons -- sourced from the Gestation (Inclusion Criteria)
     Screening Log itself, plus the "never_checked" sub-reason sourced from
@@ -523,20 +576,21 @@ def _compute_ga_check_boxes(db: Session):
     # Counted per woman, not per log entry (ga_log_link.ga_box_counts, PI
     # 2026-10-20): a readmitted woman logged twice is approached once.
     from ga_log_link import ga_box_counts
-    for site, counts in ga_box_counts(_ga_log_in_period_entries(db)).items():
+    params = {"trial_start": TRIAL_START_DATE, **_as_of_params(as_of)}
+    for site, counts in ga_box_counts(_ga_log_in_period_entries(db, as_of)).items():
         ga_counts_by_site.setdefault(site, _blank_ga_check_counts()).update(counts)
 
-    for row in db.execute(NEVER_CHECKED_QUERY, {"trial_start": TRIAL_START_DATE}).mappings():
+    for row in db.execute(NEVER_CHECKED_QUERY, params).mappings():
         site = row["site_name"]
         never_checked_by_site.setdefault(site, 0)
         never_checked_by_site[site] = int(row["n"] or 0)
 
-    for row in db.execute(NEVER_CHECKED_REASON_QUERY, {"trial_start": TRIAL_START_DATE}).mappings():
+    for row in db.execute(NEVER_CHECKED_REASON_QUERY, params).mappings():
         site = row["site_name"]
         never_checked_reasons_by_site.setdefault(site, {})
         never_checked_reasons_by_site[site][row["reason"]] = int(row["n"] or 0)
 
-    for site, n in _orphan_screenings_by_site(db).items():
+    for site, n in _orphan_screenings_by_site(db, as_of, since).items():
         orphan_screenings_by_site[site] = n
 
     return ga_counts_by_site, never_checked_by_site, never_checked_reasons_by_site, orphan_screenings_by_site
@@ -568,10 +622,11 @@ def followup_states(dob, gest_weeks, gest_days, form_i, known_death, death_date,
     return states
 
 
-def followup_by_baby(db: Session) -> dict:
+def followup_by_baby(db: Session, as_of=None, since=None) -> dict:
     """{enrollment_id: (site, {36: state, 40: state, 44: state}, {wk: LTFU reason})}
-    for every randomised baby (CONSORT Boxes 9-11; also the At a glance report)."""
-    today = clinical_today()
+    for every randomised baby (CONSORT Boxes 9-11; also the At a glance report).
+    as_of: babies born by then, states worked out on that day."""
+    today = as_of or clinical_today()
     # Latest row per baby, as site_summary._load.
     form_i = {r.enrollment_id: r for r in db.query(StudyOutcomes).order_by(StudyOutcomes.id)}
     form_h = {r.enrollment_id: r for r in db.query(NeonatalMorbidities).order_by(NeonatalMorbidities.id)}
@@ -582,7 +637,7 @@ def followup_by_baby(db: Session) -> dict:
             death_days[eid] = min(day, death_days.get(eid, day))
     from gestation_at_birth import ga_at_birth
 
-    rows = list(db.execute(FOLLOWUP_QUERY).mappings())
+    rows = list(db.execute(FOLLOWUP_QUERY, _as_of_params(as_of, since)).mappings())
     eids = [r["enrollment_id"] for r in rows]
     form_d_map = {
         r.enrollment_id: r
@@ -606,7 +661,7 @@ def followup_by_baby(db: Session) -> dict:
     return out
 
 
-def _compute_followup_boxes(db: Session):
+def _compute_followup_boxes(db: Session, as_of=None, since=None):
     # counts[box][state][site] -> int; LTFU reasons from Form I (PI 2026-11-06).
     boxes = {
         9: {s: {"died": 0, "assessed": 0, "ltfu": 0, "awaiting": 0} for s in ALL_SITES},
@@ -615,7 +670,7 @@ def _compute_followup_boxes(db: Session):
     }
     ltfu_reasons = {9: {s: {} for s in ALL_SITES}, 10: {s: {} for s in ALL_SITES}, 11: {s: {} for s in ALL_SITES}}
 
-    for site, states, reasons in followup_by_baby(db).values():
+    for site, states, reasons in followup_by_baby(db, as_of, since).values():
         for box in boxes:
             boxes[box].setdefault(site, {"died": 0, "assessed": 0, "ltfu": 0, "awaiting": 0})
             ltfu_reasons[box].setdefault(site, {})
@@ -902,6 +957,21 @@ def _flatten_for_csv(rows, sites, depth=0):
     return flat
 
 
+def consort_rows(db: Session, sites: list, as_of=None, since=None):
+    """(rows, eligible_gap_total) of the CONSORT flow; as_of, since: see _as_of_params."""
+    refresh_birth_log_matches(db)  # Box 2 'never checked' reads stored match_status
+    ga_counts_by_site, never_checked_by_site, never_checked_reasons_by_site, orphan_screenings_by_site = \
+        _compute_ga_check_boxes(db, as_of, since)
+    counts_by_site, refusal_reasons_by_site, not_randomised_reasons_by_site = \
+        _compute_screening_boxes(db, as_of, since)
+    followup_boxes, followup_ltfu_reasons = _compute_followup_boxes(db, as_of, since)
+    return _build_rows(
+        ga_counts_by_site, never_checked_by_site, never_checked_reasons_by_site, orphan_screenings_by_site,
+        counts_by_site, refusal_reasons_by_site, not_randomised_reasons_by_site,
+        followup_boxes, followup_ltfu_reasons, sites,
+    )
+
+
 @router.get("/consort")
 def get_consort_flow(
     format: str = Query("json", pattern="^(json|csv)$"),
@@ -920,15 +990,7 @@ def get_consort_flow(
 
     sites = _dashboard_sites(current_user, site)
 
-    refresh_birth_log_matches(db)  # Box 2 'never checked' reads stored match_status
-    ga_counts_by_site, never_checked_by_site, never_checked_reasons_by_site, orphan_screenings_by_site = _compute_ga_check_boxes(db)
-    counts_by_site, refusal_reasons_by_site, not_randomised_reasons_by_site = _compute_screening_boxes(db)
-    followup_boxes, followup_ltfu_reasons = _compute_followup_boxes(db)
-    rows, eligible_gap_total = _build_rows(
-        ga_counts_by_site, never_checked_by_site, never_checked_reasons_by_site, orphan_screenings_by_site,
-        counts_by_site, refusal_reasons_by_site, not_randomised_reasons_by_site,
-        followup_boxes, followup_ltfu_reasons, sites,
-    )
+    rows, eligible_gap_total = consort_rows(db, sites)
 
     generated_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 

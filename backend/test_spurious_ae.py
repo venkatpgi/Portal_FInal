@@ -245,3 +245,237 @@ def test_report_listed_with_term_options():
     meta = next(r for r in ready_reports.REPORTS if r["key"] == "spurious_ae")
     assert [o["key"] for o in meta["options"]][-1] == "other"
     assert "spurious_ae" in ready_reports.REPORT_KEYS
+
+
+def test_pdf_gets_a_compact_table_that_fits_a4():
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib.units import mm
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+    lg = logs(potassium=[rd((11, 1), 6.5, "08:00"), rd((11, 3), 9.1, "08:00"), rd((11, 4), 5.0, "08:00")])
+    rows = [ae("Hyperkalemia", "2026-11-01", "2026-11-01"), ae("Neonatal Intraventricular Hemorrhage", "2026-11-02")]
+    res = sa.baby_results(rows, lg, LIM, set(sa.TERMS) | {"other"}, set())
+    lines = [["01-D-901", "PGIMER", r] for r in res]
+    rep = {"key": "spurious_ae", "title": "Spurious AE check", "scope": "x", "generated_at": "y",
+           "sections": sa.sections(lines, set(sa.TERMS) | {"other"})}
+    pdf = rep["sections"][1]["pdf"]
+    assert pdf["columns"] == sa.PDF_COLUMNS and len(pdf["widths"]) == len(pdf["columns"])
+    first = pdf["rows"][0]
+    assert first[2] == "Hyperkalemia" and first[3] == "01/11/2026 to 01/11/2026"
+    assert first[4].startswith("2: 6.5 (01/11 08:00), 9.1 (03/11 08:00)")
+    assert first[6] == "Start: Match; End: Differs: reported 01/11/2026, logs 03/11/2026"
+    # no single word (heading or cell) wider than its column, so nothing breaks letter by letter
+    width = landscape(A4)[0] - 24 * mm
+    for i, col in enumerate(pdf["columns"]):
+        room = width * pdf["widths"][i] / sum(pdf["widths"]) - 12
+        words = col.split() + [w for r in pdf["rows"] for w in str(r[i]).split()]
+        if i == 2:
+            words += [w for o in sa.TERM_OPTIONS for w in sa._short_term(o["label"]).split()]
+        for w in words:
+            assert stringWidth(w, "Helvetica-Bold", 7.5) <= room, (col, w)
+    assert ready_reports.to_pdf(rep)[:4] == b"%PDF"
+    # the CSV keeps every check in its own column
+    assert list(csv.reader(io.StringIO(ready_reports.to_csv(rep).lstrip("\ufeff"))))[0] == sa.COLUMNS
+
+
+# ---- grade check (PI 2026-12-14) ----------------------------------------------
+def test_grade_lower_than_the_values_is_flagged():
+    lg = logs(glucose=[rd((11, 2), 15, "08:00"), rd((11, 2), 30, "14:00")])
+    [r] = one("hypoglycemia", [ae("Hypoglycemia", "2026-11-02", "2026-11-02", grade="1")], lg)
+    assert r["grade"] == "Reported grade 1; 1 value at grade 3 or above in the logs"
+    assert "Grade lower than the values" in r["flags"]
+
+
+def test_grade_3_without_an_extreme_value_is_noted_not_flagged():
+    lg = logs(glucose=[rd((11, 2), 35, "08:00"), rd((11, 2), 30, "14:00")])
+    [r] = one("hypoglycemia", [ae("Hypoglycemia", "2026-11-02", "2026-11-02", grade="3")], lg)
+    assert r["grade"].startswith("Reported grade 3; no value at grade 3 level")
+    assert "Grade lower" not in r["flags"]
+
+
+def test_grade_agrees_blank_or_not_checkable():
+    lg = logs(glucose=[rd((11, 2), 15, "08:00")])
+    [r] = one("hypoglycemia", [ae("Hypoglycemia", "2026-11-02", "2026-11-02", grade="3")], lg)
+    assert r["grade"] == "Grade 3 agrees with the values"
+    [r] = one("hypoglycemia", [ae("Hypoglycemia", "2026-11-02", "2026-11-02")], lg)
+    assert r["grade"] == "Grade blank on the AE form"
+    lg = logs(glucose=[rd((11, 2), 300, "08:00")])
+    [r] = one("hyperglycemia", [ae("Hyperglycemia", "2026-11-02", "2026-11-02", grade="1")], lg)
+    assert r["grade"] == "No value cut-off for grade"
+    [r] = one("hypoglycemia", [], logs(glucose=[rd((11, 2), 15, "08:00")]))   # unreported: no grade
+    assert r["grade"] == ""
+
+
+# ---- impossible values ----------------------------------------------------------
+def test_impossible_values_are_left_out():
+    lg = logs(temperature=[rd((11, 11), 4, "06:00"), rd((11, 11), 36.8, "12:00")],
+              glucose=[rd((11, 11), 1200, "06:00")])
+    assert one("hypothermia", [], lg) == []
+    assert one("hyperglycemia", [], lg) == []
+    assert sa.plausible("temperature", Reading(date(2026, 1, 1), 25.0)) and \
+        not sa.plausible("sodium", Reading(date(2026, 1, 1), 89.0))
+
+
+# ---- flag keys, status, decisions -------------------------------------------------
+def test_flag_keys_are_stable():
+    assert sa.flag_key("hypoglycemia", None, date(2026, 11, 2)) == "hypoglycemia|unreported|2026-11-02"
+    assert sa.flag_key("hypoglycemia", {"row_id": "abc"}, None) == "hypoglycemia|row|abc"
+    assert sa.flag_key("other", {"start_date": "2026-11-02", "description": "  Sepsis  late"}, None) == \
+        "other|start|2026-11-02|sepsis late"
+
+
+def test_status_and_decision_text():
+    res = {"flags": "Unreported AE?", "decision": None}
+    assert sa.status_of(res) == "Open"
+    res["decision"] = {"decision": "not_ae", "reason": "probe error", "by": "Dr A", "at": date(2026, 12, 14)}
+    assert sa.status_of(res) == "Closed"
+    assert sa.decision_text(res["decision"]) == "Not an AE: probe error (Dr A, 14/12/2026)"
+    assert sa.status_of({"flags": "Match"}) == "" and sa.status_of({"flags": "No date error"}) == ""
+
+
+def _line(eid, flags, decision=None, **kw):
+    res = {"key": f"k-{eid}", "term": "Hypoglycaemia (glucose below 40)", "reported_start": "Not reported",
+           "reported_end": "Not reported", "n": 2, "values": "30 (02/11), 32 (02/11)", "first": "02/11/2026",
+           "last": "02/11/2026", "next": "", "context": "", "logged": "1/1", "awaited": "Not applicable",
+           "start_check": "Not reported", "end_check": "Not reported", "isolated": "No: 2 abnormal values",
+           "signs": "None recorded", "extreme": "", "grade": "", "date_errors": "", "spurious": "No",
+           "flags": flags, "anchor": date(2026, 11, 2), "last_day": date(2026, 11, 2), "decision": decision}
+    res.update(kw)
+    return [eid, "PGIMER", res]
+
+
+def test_sections_carry_status_decision_and_open_closed_counts():
+    lines = [_line("01-A-001", "Unreported AE?"),
+             _line("01-A-002", "Unreported AE?", {"decision": "real_ae", "reason": "added", "by": "x", "at": None}),
+             _line("01-A-003", "Match")]
+    summary, detail = sa.sections(lines, {"hypoglycemia"})
+    assert detail["columns"][-2:] == ["Status", "Site decision"]
+    assert [r[-2] for r in detail["rows"]] == ["Open", "Closed", ""]
+    assert detail["rows"][1][-1] == "Real AE, kept on the AE form: added (x)"
+    assert [d["flagged"] for d in detail["decide"]] == [True, True, False]
+    assert detail["decide"][0] == {"enrollment_id": "01-A-001", "key": "k-01-A-001", "flagged": True, "decision": None}
+    s = {r[0]: r[1:] for r in summary["rows"]}
+    assert s["Flagged rows still open"] == [1, 1] and s["Flagged rows closed by the site"] == [1, 1]
+
+
+def test_decisions_latest_counts_and_open_reopens():
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    import models
+    eng = create_engine("sqlite:///:memory:")
+    models.Base.metadata.create_all(eng, tables=[models.SpuriousAEDecision.__table__])
+    db = sessionmaker(bind=eng)()
+    t = datetime(2026, 12, 14, 10, 0)
+    for eid, key, dec in (("01-A-001", "k1", "spurious"), ("01-A-001", "k1", "real_ae"),
+                          ("01-A-001", "k2", "not_ae"), ("01-A-001", "k2", "open"), ("01-A-009", "k1", "not_ae")):
+        db.add(models.SpuriousAEDecision(enrollment_id=eid, flag_key=key, decision=dec, reason="r", decided_by="x",
+                                         decided_at=t))
+    db.commit()
+    got = sa.decisions_for(db, ["01-A-001"])
+    assert list(got) == [("01-A-001", "k1")] and got[("01-A-001", "k1")]["decision"] == "real_ae"
+    assert sa.decisions_for(db, []) == {}
+
+
+# ---- missed AE data queries ----------------------------------------------------
+def test_missed_ae_findings_only_for_real_looking_unreported_episodes():
+    lines = [
+        _line("01-A-001", "Unreported AE?"),                                              # 2 values: raised
+        _line("01-A-002", "Unreported AE?", n=1),                                         # lone value: no
+        _line("01-A-003", "Unreported AE?", n=1, signs="hypoglycaemia treated (Helper 4) on 02/11/2026"),
+        _line("01-A-004", "Unreported AE?", n=1, extreme="15 (02/11 08:00)"),
+        _line("01-A-005", "Unreported AE?; Possibly spurious: isolated abnormal value", n=1, spurious="Yes"),
+        _line("01-A-006", "Marked not an AE"),
+        _line("01-A-007", "Unreported AE?", {"decision": "not_ae", "reason": "r"}),
+        _line("01-A-008", "Match"),
+    ]
+    got = [f["enrollment_id"] for f in sa.missed_ae_findings(lines)]
+    assert got == ["01-A-001", "01-A-003", "01-A-004"]
+
+
+def test_missed_ae_data_check_builds_queries(monkeypatch):
+    import data_checks as dc
+    monkeypatch.setattr(sa, "collect", lambda db, babies, picked, *a: [_line("01-A-001", "Unreported AE?")])
+
+    class Q:
+        def __init__(self, *a): pass
+        def join(self, *a): return self
+        def filter(self, *a): return self
+        def all(self): return [("01-A-001", "PGIMER")]
+
+    fake_db = type("DB", (), {"query": lambda self, *a: Q()})()
+    [f] = dc.check_missed_ae_in_logs({"db": fake_db, "now": datetime(2026, 12, 14)})
+    assert f["record_key"] == "01-A-001/missed_ae/k-01-A-001" and f["site_name"] == "PGIMER"
+    assert f["title"] == "Possible missed AE: Hypoglycaemia"
+    assert "2 abnormal values in the logs (30 (02/11), 32 (02/11)), 02/11/2026, and no matching AE" in f["detail"]
+    assert f["due_at"].date() == date(2026, 11, 2)
+    assert dc.CHECKS_BY_ID["MISSED_AE_IN_LOGS"].raise_after.total_seconds() == 72 * 3600
+
+
+# ---- saving a decision -----------------------------------------------------------
+def _decision_db():
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    import models
+    eng = create_engine("sqlite:///:memory:")
+    models.Base.metadata.create_all(eng, tables=[models.SpuriousAEDecision.__table__, models.Screening.__table__,
+                                                 models.BirthResuscitation.__table__, models.AuditLog.__table__])
+    db = sessionmaker(bind=eng)()
+    db.add(models.Screening(screening_id="S1", site_name="PGIMER"))
+    db.add(models.BirthResuscitation(screening_id="S1", enrollment_id="01-A-001"))
+    db.commit()
+    return db
+
+
+def test_save_decision_rules():
+    import pytest
+    from types import SimpleNamespace as NS
+    from fastapi import HTTPException
+    import main
+    db = _decision_db()
+    pi = NS(id=1, role="site_pi", site_name="PGIMER", full_name="Dr PI", username="pi")
+    body = main.SpuriousAEDecisionIn(enrollment_id="01-A-001", key="hypoglycemia|unreported|2026-11-02",
+                                     decision="not_ae", reason="glucometer error, lab normal")
+    got = main.save_spurious_ae_decision(body, db=db, current_user=pi)
+    assert got["decision"]["decision"] == "not_ae" and got["decision"]["by"] == "Dr PI"
+    assert sa.decisions_for(db, ["01-A-001"])[("01-A-001", body.key)]["reason"] == "glucometer error, lab normal"
+    reopen = main.save_spurious_ae_decision(body.model_copy(update={"decision": "open", "reason": ""}),
+                                            db=db, current_user=pi)
+    assert reopen == {"decision": None} and sa.decisions_for(db, ["01-A-001"]) == {}
+
+    def status(user, **kw):
+        with pytest.raises(HTTPException) as e:
+            main.save_spurious_ae_decision(body.model_copy(update=kw), db=db, current_user=user)
+        return e.value.status_code
+
+    assert status(pi, reason="") == 422                                   # reason needed
+    assert status(pi, decision="maybe") == 422
+    assert status(pi, enrollment_id="01-A-999") == 404
+    assert status(NS(id=2, role="site_pi", site_name="GMCH", full_name="x", username="x")) == 403   # other site
+    assert status(NS(id=3, role="project_scientist", site_name=None, full_name="x", username="x")) == 403
+    assert status(NS(id=4, role="nurse", site_name="PGIMER", full_name="x", username="x")) == 403
+    gpi = NS(id=5, role="superadmin", site_name=None, full_name="Global PI", username="g")
+    assert main.save_spurious_ae_decision(body, db=db, current_user=gpi)["decision"]["by"] == "Global PI"
+
+
+def test_missing_start_or_end_is_a_date_error():
+    assert "no start date" in sa.date_errors({"description": "IVH"}, LIM)
+    assert "no end date and not marked ongoing" in sa.date_errors({"description": "IVH"}, LIM)
+    nec = {"description": "NEC", "start_date": "2026-10-25"}
+    assert sa.date_errors(nec, LIM) == ["no end date and not marked ongoing"]
+    assert sa.date_errors({**nec, "ongoing": "Ongoing"}, LIM) == []
+    assert sa.date_errors({**nec, "end_date": "2026-10-27"}, LIM) == []
+    assert "an end date needs a start date" in sa.date_errors({"description": "x", "end_date": "2026-10-27"}, LIM)
+    [r] = sa.baby_results([{"description": "Neonatal Intraventricular Hemorrhage (IVH)"}], logs(), LIM, {"other"}, set())
+    assert r["flags"] == "Date error" and r["date_errors"] == "No start date; No end date and not marked ongoing"
+
+
+def test_only_trial_babies_are_checked():
+    import models
+    from trial_dates import trial_start
+    db = _decision_db()
+    ts = trial_start()
+    db.query(models.BirthResuscitation).update({"date_of_birth": date(2026, 8, 2)})   # dry run
+    db.add(models.Screening(screening_id="S2", site_name="PGIMER"))
+    db.add(models.BirthResuscitation(screening_id="S2", enrollment_id="01-A-002", date_of_birth=ts))
+    db.commit()
+    assert sa.trial_babies(db, [("PGIMER", "01-A-001"), ("PGIMER", "01-A-002")]) == [("PGIMER", "01-A-002")]
+    assert sa.trial_babies(db, []) == []

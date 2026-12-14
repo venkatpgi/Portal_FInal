@@ -90,6 +90,21 @@ NORMAL = {
     "temperature": (36.5, 37.5),
 }
 
+# Values outside these are typing errors, not AEs: left out of every check
+# here (the data check VALUE_OUT_OF_RANGE raises a query on them).
+PLAUSIBLE = {
+    "sodium": (90, 200),
+    "potassium": (1, 12),
+    "glucose": (0, 1000),
+    "temperature": (25, 45),
+}
+
+
+def plausible(measure: str, r) -> bool:
+    lo_hi = PLAUSIBLE.get(measure)
+    return r.value is None or lo_hi is None or lo_hi[0] <= r.value <= lo_hi[1]
+
+
 TERMS = {t.key: t for t in (
     Term("hyponatremia", "Hyponatremia (sodium below 135)", "sodium", "mEq/L",
          lambda v: v < 135, lambda v: v < 120, ("seizure",)),
@@ -120,9 +135,18 @@ SIGN_LABELS = {
 COLUMNS = ["Enrollment ID", "Site", "AE term", "Reported start", "Reported end", "Abnormal values (n)",
            "Abnormal values and dates", "First abnormal", "Last abnormal", "Next normal", "Context",
            "Days with a value", "Results awaited", "Start date check", "End date check",
-           "Isolated abnormal value (±12 h)", "Associated sign or treatment", "Extreme value", "Date errors",
-           "Possibly spurious", "Flags"]
-WIDTHS = [7, 4, 11, 6, 6, 4, 14, 6, 6, 8, 9, 5, 4, 10, 10, 12, 9, 6, 12, 5, 12]
+           "Isolated abnormal value (±12 h)", "Associated sign or treatment", "Extreme value", "Grade check",
+           "Date errors", "Possibly spurious", "Flags", "Status", "Site decision"]
+WIDTHS = [7, 4, 11, 6, 6, 4, 14, 6, 6, 8, 9, 5, 4, 10, 10, 12, 9, 6, 10, 12, 5, 12, 5, 12]
+
+# A site closes a flag with one of these (spurious_ae_decisions; PI 2026-12-14).
+DECISIONS = {
+    "real_ae": "Real AE, kept on the AE form",
+    "spurious": "Spurious, removed from the AE form",
+    "not_ae": "Not an AE",
+    "corrected": "AE form corrected",
+}
+CLEAN_FLAGS = {"Match", "No date error"}
 
 
 # ------------------------------------------------------------------ helpers
@@ -276,8 +300,11 @@ def date_errors(row: dict, lim: dict) -> list[str]:
     """The AE-list date rules (safety_dates.py), on every row."""
     import safety_dates as sd
     out = sd.problems(row, sd.AE_RULES, lim)
-    if sd.to_day(row.get("end_date")) and not sd.to_day(row.get("start_date")):
-        out.append("an end date needs a start date")
+    has_end, ongoing = sd.to_day(row.get("end_date")), str(row.get("ongoing") or "").strip()
+    if not sd.to_day(row.get("start_date")):
+        out.append("an end date needs a start date" if has_end else "no start date")
+    if not has_end and not ongoing:
+        out.append("no end date and not marked ongoing")
     if sd.to_day(row.get("end_date")) and str(row.get("ongoing") or "").strip():
         out.append("ticked ongoing but has an end date")
     if str(row.get("grade") or "").strip() == "5" and not lim.get("died"):
@@ -311,7 +338,7 @@ def term_rows(term: Term, rows: list[dict], logs: BabyLogs, lim: dict, dismissed
         yes = logs.yes_days.get("extravasation", {})
         readings = [Reading(d, 1.0 if v else 0.0) for d, v in sorted(yes.items())]
     else:
-        readings = sorted(logs.readings.get(term.measure, []), key=_key)
+        readings = sorted((r for r in logs.readings.get(term.measure, []) if plausible(term.measure, r)), key=_key)
     abn_all = [r for r in readings if r.value is not None and term.abnormal(r.value)]
     got, left = attach(rows, episodes(abn_all))
     out = []
@@ -397,10 +424,14 @@ def _result(term, row, abn, readings, logs, lim, dismissed) -> dict:
     extreme_txt = ", ".join(f"{_g(r.value)} ({when(r)})" for r in extreme)
     if extreme:
         flags.append("Extreme value")
+    grade_txt, grade_low = grade_check(term, row, abn, extreme)
+    if grade_low:
+        flags.append("Grade lower than the values")
     errs = date_errors(row, lim) if row else []
     if errs:
         flags.append("Date error")
     return {
+        "key": flag_key(term.key, row, first),
         "term": term.label,
         "reported_start": fmt(rs) if row else "Not reported",
         "reported_end": ("Ongoing" if ongoing else fmt(r_end)) if row else "Not reported",
@@ -409,12 +440,46 @@ def _result(term, row, abn, readings, logs, lim, dismissed) -> dict:
         "first": fmt(first), "last": fmt(last), "next": nxt, "context": context,
         "logged": logged, "awaited": awaited,
         "start_check": start_txt, "end_check": end_txt,
-        "isolated": iso_txt, "signs": sign_txt, "extreme": extreme_txt,
+        "isolated": iso_txt, "signs": sign_txt, "extreme": extreme_txt, "grade": grade_txt,
         "date_errors": "; ".join(e[0].upper() + e[1:] for e in errs),
         "spurious": "Yes" if spurious else "No",
         "flags": "; ".join(flags) or "Match",
         "anchor": rs or first,
+        "last_day": last,
     }
+
+
+def flag_key(term_key: str, row: Optional[dict], first: Optional[date]) -> str:
+    """Stable key of one result row, for the site's decision: the AE row's
+    row_id, else its start date and text; an unreported episode by its first
+    abnormal date."""
+    if row is None:
+        return f"{term_key}|unreported|{first.isoformat() if first else ''}"
+    rid = str(row.get("row_id") or "").strip()
+    if rid:
+        return f"{term_key}|row|{rid}"
+    rs = to_day(row.get("start_date"))
+    text = " ".join(str(row.get("description") or row.get("definition_no") or "").lower().split())
+    return f"{term_key}|start|{rs.isoformat() if rs else ''}|{text[:40]}"
+
+
+def grade_check(term: Term, row: Optional[dict], abn: list, extreme: list) -> tuple[str, bool]:
+    """(text, grade_too_low): the grade on the AE form against the values.
+    Grade 3+ needs a value past the term's extreme cut-off; a grade 3+ with no
+    such value is only noted (grade 3 can also come from treatment)."""
+    if row is None or not abn:
+        return "", False
+    if term.extreme is None:
+        return "No value cut-off for grade", False
+    g = str(row.get("grade") or "").strip()
+    if not g:
+        return "Grade blank on the AE form", False
+    if g in ("1", "2") and extreme:
+        return (f"Reported grade {g}; {len(extreme)} value{'s' if len(extreme) > 1 else ''} at grade 3 or above "
+                "in the logs", True)
+    if g in ("3", "4", "5") and not extreme:
+        return f"Reported grade {g}; no value at grade 3 level (fine if graded for treatment)", False
+    return f"Grade {g} agrees with the values", False
 
 
 def other_row(row: dict, lim: dict, label: str) -> dict:
@@ -425,9 +490,10 @@ def other_row(row: dict, lim: dict, label: str) -> dict:
     return {
         "term": label, "reported_start": fmt(rs),
         "reported_end": "Ongoing" if ongoing else fmt(to_day(row.get("end_date"))),
+        "key": flag_key(OTHER, row, None),
         "n": "", "values": "Not checked against the logs", "first": "", "last": "", "next": "", "context": "",
         "logged": "", "awaited": "", "start_check": "", "end_check": "", "isolated": "", "signs": "",
-        "extreme": "", "date_errors": "; ".join(e[0].upper() + e[1:] for e in errs), "spurious": "No",
+        "extreme": "", "grade": "", "date_errors": "; ".join(e[0].upper() + e[1:] for e in errs), "spurious": "No",
         "flags": "Date error" if errs else "No date error", "anchor": rs,
     }
 
@@ -467,8 +533,73 @@ def in_period(res: dict, date_from, date_to) -> bool:
 def table_row(eid, site, res) -> list:
     return [eid, site, res["term"], res["reported_start"], res["reported_end"], res["n"], res["values"],
             res["first"], res["last"], res["next"], res["context"], res["logged"], res["awaited"],
-            res["start_check"], res["end_check"], res["isolated"], res["signs"], res["extreme"],
-            res["date_errors"], res["spurious"], res["flags"]]
+            res["start_check"], res["end_check"], res["isolated"], res["signs"], res["extreme"], res.get("grade", ""),
+            res["date_errors"], res["spurious"], res["flags"], status_of(res), decision_text(res.get("decision"))]
+
+
+def is_flagged(res: dict) -> bool:
+    return any(f not in CLEAN_FLAGS for f in res["flags"].split("; "))
+
+
+def status_of(res: dict) -> str:
+    """Open / Closed for a flagged row, blank for a clean one."""
+    if not is_flagged(res):
+        return ""
+    return "Closed" if res.get("decision") else "Open"
+
+
+def decision_text(d) -> str:
+    """d: {decision, reason, by, at (date)} or None."""
+    if not d:
+        return ""
+    when = fmt(d.get("at")) if d.get("at") else ""
+    who = ", ".join(x for x in (d.get("by") or "", when) if x)
+    return f"{DECISIONS.get(d['decision'], d['decision'])}: {d.get('reason') or ''}" + (f" ({who})" if who else "")
+
+
+# The PDF (A4 landscape) cannot hold 21 columns: it gets this compact table;
+# the CSV and the page keep every check in its own column (user 2026-12-14).
+PDF_COLUMNS = ["Enrollment ID", "Site", "AE", "Reported", "Abnormal values in the logs", "Next normal",
+               "Start / end check", "Isolated value (±12 h)", "Sign or treatment", "Extreme / grade", "Flags",
+               "Site decision"]
+PDF_WIDTHS = [8.5, 6.5, 9.5, 8, 11.5, 7, 9.5, 10, 7.5, 7.5, 9.5, 10.5]
+
+
+def _short_term(label: str) -> str:
+    """'Hyperkalemia (potassium above 6.0)' -> 'Hyperkalemia'; the cut-offs are in the note."""
+    return label.split(" (")[0] if label in {t.label for t in TERMS.values()} else label
+
+
+def pdf_row(eid, site, res) -> list:
+    if res["reported_start"] == "Not reported":
+        reported = "Not reported"
+    else:
+        reported = " to ".join(x for x in (res["reported_start"], res["reported_end"]) if x) or "No dates"
+    values = res["values"]
+    if res["n"] not in ("", 0):
+        values = f"{res['n']}: {values}"
+    extra = [res["context"]] if res["context"] else []
+    if res["logged"]:
+        extra.append(f"days with a value {res['logged']}")
+    if res["awaited"] not in ("", "0", "Not applicable"):
+        extra.append(f"results awaited {res['awaited']}")
+    if extra:
+        values = f"{values} ({'; '.join(extra)})" if values else "; ".join(extra)
+    s, e = res["start_check"], res["end_check"]
+    if reported == "Not reported":
+        check = ""
+    elif s == e:
+        check = s
+    else:
+        check = "; ".join(x for x in (f"Start: {s}" if s else "", f"End: {e}" if e else "") if x)
+    flags = res["flags"]
+    if res["date_errors"]:
+        flags = f"{flags}: {res['date_errors']}" if flags == "Date error" else f"{flags}. {res['date_errors']}"
+    ext = "; ".join(x for x in (res["extreme"], res.get("grade", "")) if x)
+    st = status_of(res)
+    dec = (f"{st}: {decision_text(res.get('decision'))}" if res.get("decision") else st)
+    return [eid, site, _short_term(res["term"]), reported, values, res["next"], check, res["isolated"],
+            res["signs"], ext, flags, dec]
 
 
 def parse_terms(raw: Optional[str]) -> set:
@@ -490,8 +621,12 @@ def sections(lines: list[list], picked: set, site_label=lambda s: s) -> list[dic
     per_flag_babies = Counter(f for f, _ in babies)
     order = ["Possibly spurious: isolated abnormal value", "Unreported AE?", "No abnormal value in the logs",
              "Start & end date mismatch", "Start date mismatch", "End date mismatch", "Extreme value",
-             "Date error", "Marked not an AE", "Match", "No date error"]
+             "Grade lower than the values", "Date error", "Marked not an AE", "Match", "No date error"]
     summary = [[f, flag_count[f], per_flag_babies[f]] for f in order if flag_count[f]]
+    flagged = [x for x in lines if is_flagged(x[2])]
+    closed = [x for x in flagged if x[2].get("decision")]
+    summary += [["Flagged rows still open", len(flagged) - len(closed), len({x[0] for x in flagged if not x[2].get("decision")})],
+                ["Flagged rows closed by the site", len(closed), len({x[0] for x in closed})]]
     names = [o["label"] for o in TERM_OPTIONS if o["key"] in picked]
     return [{
         "title": "Summary by flag",
@@ -506,10 +641,20 @@ def sections(lines: list[list], picked: set, site_label=lambda s: s) -> list[dic
                 "within 12 h before and after it normal (at least one on each side). Possibly spurious = isolated "
                 "and no associated sign or treatment that day or the next. Extreme = AE scale grade 3 or above. "
                 "Start and end are compared with the first and last abnormal date in the logs. Days with a "
-                "value = days with a reading of the measure in the AE period. Dates DD/MM/YYYY.",
+                "value = days with a reading of the measure in the AE period. Grade check = the grade on the AE "
+                "form against the values (grade 3 or above needs a value past the extreme cut-off). Status: a "
+                "flagged row stays Open until the site records a decision on it (Reports > Spurious AE check). "
+                "Impossible values (temperature outside 25-45, sodium 90-200, potassium 1-12, glucose 0-1000) "
+                "are typing errors and left out; the value-range data check raises a query on them. "
+                "Dates DD/MM/YYYY.",
         "columns": COLUMNS,
         "widths": WIDTHS,
         "rows": [table_row(eid, site_label(site), res) for eid, site, res in lines],
+        # one entry per row, for the page: who may decide is checked by the server
+        "decide": [{"enrollment_id": eid, "key": res["key"], "flagged": is_flagged(res),
+                    "decision": res.get("decision")} for eid, _site, res in lines],
+        "pdf": {"columns": PDF_COLUMNS, "widths": PDF_WIDTHS,
+                "rows": [pdf_row(eid, site_label(site), res) for eid, site, res in lines]},
     }]
 
 
@@ -618,6 +763,19 @@ def baby_logs(db, eid: str) -> BabyLogs:
     return logs
 
 
+def trial_babies(db, babies):
+    """Only babies born from the trial start (14/10/2026): dry-run babies are
+    left out, as in the TSC report and the missed-AE data check."""
+    from models import BirthResuscitation
+    from trial_dates import trial_start
+    eids = [e for _, e in babies]
+    if not eids:
+        return []
+    ts = trial_start()
+    born = {e for e, dob in db.query(BirthResuscitation.enrollment_id, BirthResuscitation.date_of_birth)
+            .filter(BirthResuscitation.enrollment_id.in_(eids)) if (to_day(dob) or date.min) >= ts}
+    return [(s, e) for s, e in babies if e in born]
+
 def collect(db, babies: list[tuple[str, str]], picked: set, date_from=None, date_to=None) -> list[list]:
     """[[eid, site, result]] for these (site, eid) babies, in ID order."""
     import safety_dates
@@ -628,6 +786,7 @@ def collect(db, babies: list[tuple[str, str]], picked: set, date_from=None, date
         return []
     events = {a.enrollment_id: a.events for a in
               db.query(AdverseEvents).filter(AdverseEvents.enrollment_id.in_(eids))}
+    decided = decisions_for(db, eids)
     lines = []
     for site, eid in sorted(babies, key=lambda b: (b[1] or "")):
         rows = events.get(eid) or []
@@ -635,5 +794,44 @@ def collect(db, babies: list[tuple[str, str]], picked: set, date_from=None, date
         lim = safety_dates.limits(db, eid)
         for res in baby_results(rows, logs, lim, picked, set(dismissed_terms(db, eid))):
             if in_period(res, date_from, date_to):
+                res["decision"] = decided.get((eid, res["key"]))
                 lines.append([eid, site, res])
     return lines
+
+
+def decisions_for(db, eids: list[str]) -> dict:
+    """{(enrollment_id, key): {decision, reason, by, at}} of the latest decision."""
+    from models import SpuriousAEDecision
+    out = {}
+    if not eids:
+        return out
+    for d in (db.query(SpuriousAEDecision).filter(SpuriousAEDecision.enrollment_id.in_(eids))
+              .order_by(SpuriousAEDecision.id)):
+        if d.decision == "open":          # reopened
+            out.pop((d.enrollment_id, d.flag_key), None)
+            continue
+        out[(d.enrollment_id, d.flag_key)] = {"decision": d.decision, "reason": d.reason, "by": d.decided_by,
+                                               "at": to_day(d.decided_at)}
+    return out
+
+
+
+def missed_ae_findings(lines: list[list]) -> list[dict]:
+    """Data queries for possible missed AEs (data_checks MISSED_AE_IN_LOGS):
+    an episode of abnormal values with no AE reported, not a lone isolated
+    value (those are the possibly spurious ones), not marked Not an AE, and
+    no site decision on it; 2 or more values, a linked sign or treatment, or
+    an extreme value. lines: collect() output."""
+    out = []
+    for eid, site, res in lines:
+        if "Unreported AE?" not in res["flags"].split("; ") or res["spurious"] == "Yes" or res.get("decision"):
+            continue
+        # a lone value (often untimed, so not judged) is left to the report:
+        # a query needs 2 or more values, a linked sign or treatment, or an extreme value
+        linked = res["signs"] not in ("", "None recorded", "Not captured in the logs")
+        if not (isinstance(res["n"], int) and res["n"] >= 2) and not linked and not res["extreme"]:
+            continue
+        out.append({"enrollment_id": eid, "site": site, "key": res["key"], "term": res["term"], "n": res["n"],
+                    "values": res["values"], "first": res["first"], "last": res["last"],
+                    "last_day": res.get("last_day"), "isolated": res["isolated"], "signs": res["signs"]})
+    return out

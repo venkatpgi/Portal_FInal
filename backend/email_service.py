@@ -57,6 +57,45 @@ def send_email(to_addresses: list[str], subject: str, html_body: str) -> bool:
         return False
 
 
+def send_email_with_attachment(to_addresses: list[str], subject: str, html_body: str,
+                               filename: str, data: bytes, mime: str = "application/pdf") -> bool:
+    """One HTML email with one attached file (monthly TSC report), sent as SES
+    raw mail. Each address gets its own copy, so recipients do not see one
+    another. Never raises: logs and returns False if any send fails."""
+    recipients = [a for a in (to_addresses or []) if a]
+    sender = (os.environ.get("SES_SENDER_EMAIL") or "").strip()
+    if not recipients or not sender:
+        logger.warning("SES send skipped: %s", "no recipient addresses" if not recipients else
+                       "SES_SENDER_EMAIL is not set")
+        return False
+    from email.mime.application import MIMEApplication
+    from email.mime.multipart import MIMEMultipart
+    from email.mime.text import MIMEText
+    try:
+        import boto3
+        from botocore.config import Config
+        client = boto3.client("ses", region_name=os.environ.get("AWS_REGION", "ap-south-1"),
+                              config=Config(connect_timeout=5, read_timeout=30,
+                                            retries={"mode": "standard", "total_max_attempts": 3}))
+    except Exception:
+        logger.exception("SES client failed")
+        return False
+    ok = True
+    for to in recipients:
+        msg = MIMEMultipart("mixed")
+        msg["Subject"], msg["From"], msg["To"] = subject, sender, to
+        msg.attach(MIMEText(html_body, "html", "utf-8"))
+        part = MIMEApplication(data, _subtype=mime.split("/")[-1])
+        part.add_header("Content-Disposition", "attachment", filename=filename)
+        msg.attach(part)
+        try:
+            client.send_raw_email(Source=sender, Destinations=[to], RawMessage={"Data": msg.as_bytes()})
+        except Exception:
+            logger.exception("SES send_raw_email failed")
+            ok = False
+    return ok
+
+
 def _cell(value) -> str:
     if value is None or value == "":
         return "—"

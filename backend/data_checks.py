@@ -747,6 +747,40 @@ def check_death_not_carried(ctx):
             for p in all_problems(ctx["db"])]
 
 
+def check_missed_ae_in_logs(ctx):
+    """Abnormal values in the daily logs (sodium, potassium, glucose,
+    temperature, extravasation) with no AE on the AE form (spurious_ae.py,
+    PI 2026-12-14). Not raised for a single isolated value (the Spurious AE
+    check lists those as possibly spurious), a term marked Not an AE, or a
+    row the site has decided on. Raised 72 h after the last abnormal value,
+    so the site has time to enter the AE. Trial babies only."""
+    import spurious_ae
+    from models import BirthResuscitation, Screening
+    from trial_dates import trial_start
+    db = ctx["db"]
+    babies = [(site, eid) for eid, site in
+              db.query(BirthResuscitation.enrollment_id, Screening.site_name)
+              .join(Screening, Screening.screening_id == BirthResuscitation.screening_id)
+              .filter(BirthResuscitation.randomised.is_(True), Screening.is_deleted.isnot(True),
+                      BirthResuscitation.enrollment_id.isnot(None),
+                      BirthResuscitation.date_of_birth >= trial_start()).all()]
+    lines = spurious_ae.collect(db, babies, set(spurious_ae.TERMS))
+    out = []
+    for f in spurious_ae.missed_ae_findings(lines):
+        term = f["term"].split(" (")[0]
+        n = f["n"]
+        detail = (f"{f['enrollment_id']}: {term}: {n} abnormal value{'s' if n != 1 else ''} in the logs "
+                  f"({f['values']}), {f['first']}" + (f" to {f['last']}" if f["last"] != f["first"] else "")
+                  + ", and no matching AE on the AE form. Add the AE, or mark it Not an AE on the AE form, or "
+                  "record a decision in Reports > Spurious AE check.")
+        due = datetime.combine(f["last_day"], datetime.max.time()) if f["last_day"] else ctx["now"]
+        out.append(finding(f["site"], "enrollment", f"{f['enrollment_id']}/missed_ae/{f['key']}",
+                           f"Possible missed AE: {term}", detail,
+                           {"term": f["term"], "values": f["values"], "isolated": f["isolated"],
+                            "signs": f["signs"]}, due))
+    return out
+
+
 CHECKS = [
     Check("GA_ELIGIBLE_NO_FORM_A", "Gestation Log", "Eligible woman, still pregnant, with no Form A", check_ga_eligible_no_form_a),
     Check("GA_NOW_ELIGIBLE", "Gestation Log", "Logged before 25 weeks, now in the window, no Form A", check_ga_now_eligible),
@@ -791,6 +825,8 @@ CHECKS = [
     Check("DEATH_NOT_CARRIED", "Safety", "Death or discharge from the daily sheet not carried into Helper 4, Form H, I, K or the SAE report",
           check_death_not_carried),
     Check("LOG_AFTER_STAY_END", "Clinical consistency", "DMS or Helper entries after death or discharge", check_entries_after_stay_end),
+    Check("MISSED_AE_IN_LOGS", "Safety", "Abnormal values in the daily logs with no AE reported",
+          check_missed_ae_in_logs, raise_after=AMBER_AFTER),
     Check("FORM_C_INCOMPLETE", "Form timeliness", "Form C (maternal details) not complete", _incomplete("Form C", "maternal_details"), raise_after=AMBER_AFTER),
     Check("FORM_D_INCOMPLETE", "Form timeliness", "Form D (postnatal day 1) not complete", _incomplete("Form D", "postnatal_day1", 1), raise_after=AMBER_AFTER),
     Check("FORM_E_INCOMPLETE", "Form timeliness", "Form E (NICU admission) not complete", _incomplete("Form E", "nicu_admission"), raise_after=AMBER_AFTER),
