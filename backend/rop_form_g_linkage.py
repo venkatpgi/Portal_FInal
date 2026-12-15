@@ -278,7 +278,9 @@ def sync_rop_screening_from_metab_log(
 def enrich_rop_screening_payload(record: ROPScreening, db: Session | None = None) -> dict:
     from schemas import ROPScreeningOut
 
-    data = ROPScreeningOut.model_validate(record).model_dump()
+    from row_version import stamp
+
+    data = ROPScreeningOut.model_validate(stamp(record)).model_dump()
     alerts = compute_rop_review_alerts(record.screenings)
     data["rop_needs_review"] = len(alerts) > 0
     data["rop_review_alerts"] = alerts

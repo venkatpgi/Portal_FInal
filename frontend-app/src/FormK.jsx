@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import api from "./api/axios";
+import { NO_SAVED_FORM, rowVersionOf, withRowVersion, noteSavedVersion } from "./utils/rowVersion";
 import { isFormKComplete } from "./utils/formCompletion";
 import "./styles/global.css";
 import "./styles/FormComponents.css";
@@ -289,6 +290,8 @@ export default function FormK() {
     else unmarkFormCompleted("form_k");
   };
 
+  // Saved copy this page holds; sent with every save (utils/rowVersion.js).
+  const rowVersionRef = useRef(NO_SAVED_FORM);
   const [formData, setFormData] = useState(BLANK);
   const [isSaved, setIsSaved] = useState(false);
   const [saveMessage, setSaveMessage] = useState("");
@@ -342,6 +345,7 @@ export default function FormK() {
     // Load existing Form K (critical — was missing before = data loss on reload)
     api.get(`/form-k/${id}`)
       .then((res) => {
+        rowVersionRef.current = rowVersionOf(res.data);
         if (!res.data) return;
         const mapped = mapApiToForm(res.data);
         syncTick(mapped);
@@ -397,7 +401,8 @@ export default function FormK() {
       return false;
     }
     try {
-      const res = await api.post("/form-k", buildPayload(formData));
+      const res = await api.post("/form-k", buildPayload(formData), withRowVersion(rowVersionRef));
+      noteSavedVersion(rowVersionRef, res);
       const saved = mapApiToForm(res.data);
       setFormData(saved);
       syncTick(saved);
