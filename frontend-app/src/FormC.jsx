@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useParams, useLocation, useNavigate } from "react-router-dom";
 import api from "./api/axios";
+import { NO_SAVED_FORM, rowVersionOf, saveWithVersion } from "./utils/rowVersion";
 import "./styles/FormA.css";
 import "./styles/FormC1.css";
 import { useFormProgress } from "./context/FormProgressContext";
@@ -471,6 +472,8 @@ export default function FormC() {
   const disordersLoadedFromDb = useRef(false);
   const isFieldEditable = !isSaved || isEditing;
 
+  // Saved copy this page holds; sent with every save (utils/rowVersion.js).
+  const rowVersionRef = useRef(NO_SAVED_FORM);
   const [formData, setFormData] = useState({
     enrollment_id: "",
     mother_name: "", mother_age: "", maternal_uid: "",
@@ -572,6 +575,7 @@ export default function FormC() {
 
   /* ── useFormSession: auto-save, offline, beforeunload, modals ── */
   const session = useFormSession({
+    rowVersionRef,
     formKey:      "form_c",
     isLoaded:     isFormCLoaded,
     recordId:     formData.enrollment_id,
@@ -773,6 +777,7 @@ export default function FormC() {
         } catch (_) {}
         try {
           const resC = await api.get(`/maternal-details/${enrollmentId}`);
+          rowVersionRef.current = rowVersionOf(resC.data);
           if (resC.data) { formCData = resC.data; setIsFormCLoaded(true); }
         } catch (_) { setIsFormCLoaded(false); }
         setSiblingFormC(null);
@@ -1547,9 +1552,9 @@ export default function FormC() {
     }
     try {
       if (isFormCLoaded) {
-        await api.put(`/maternal-details/${formData.enrollment_id}`, buildPayload(true));
+        await saveWithVersion(rowVersionRef, (cfg) => api.put(`/maternal-details/${formData.enrollment_id}`, buildPayload(true), cfg));
       } else {
-        await api.post("/maternal-details/", buildPayload(true));
+        await saveWithVersion(rowVersionRef, (cfg) => api.post("/maternal-details/", buildPayload(true), cfg));
         setIsFormCLoaded(true);
       }
       setMessage("✅ Form C saved successfully");

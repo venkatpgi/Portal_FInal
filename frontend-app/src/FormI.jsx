@@ -2,6 +2,7 @@ import React, { useState, useEffect, useLayoutEffect, useRef, createContext, use
 import { createPortal } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
 import api from "./api/axios";
+import { NO_SAVED_FORM, rowVersionOf, withRowVersion, noteSavedVersion } from "./utils/rowVersion";
 import { withoutHiddenFormIAnswers } from "./utils/formIVisibleAnswers";
 import { isFormIComplete } from "./utils/formCompletion";
 import "./styles/global.css";
@@ -592,6 +593,8 @@ export default function FormI() {
     });
   };
 
+  // Saved copy this page holds; sent with every save (utils/rowVersion.js).
+  const rowVersionRef = useRef(NO_SAVED_FORM);
   const [formData, setFormData] = useState({
     enrollment_id: enrollmentId || "",
     baby_uid: "",
@@ -764,7 +767,11 @@ export default function FormI() {
         const res = await api.get(`/study-outcomes/${enrollmentId}`);
         const rows = res.data || [];
         if (rows.length) existing = rows[rows.length - 1];
-      } catch { /* no Form I record yet */ }
+        rowVersionRef.current = rowVersionOf(rows.length ? existing : null);
+      } catch {
+        /* Not loaded: rowVersionRef stays NO_SAVED_FORM, so a save cannot
+           overwrite a saved Form I this page never saw (server refuses). */
+      }
 
       setFormData((prev) => ({
         ...prev,
@@ -1689,7 +1696,7 @@ export default function FormI() {
   const saveFormI = async () => {
     if (!(await confirmBrainInjuryConflicts())) return;
     try {
-      await api.post("/study-outcomes/", buildPayload());
+      noteSavedVersion(rowVersionRef, await api.post("/study-outcomes/", buildPayload(), withRowVersion(rowVersionRef)));
       syncFormITick();
       setIsSaved(true);
       setSaveMessage("✅ Saved");
@@ -1706,7 +1713,7 @@ export default function FormI() {
     e.preventDefault();
     if (!(await confirmBrainInjuryConflicts())) return;
     try {
-      await api.post("/study-outcomes/", buildPayload());
+      noteSavedVersion(rowVersionRef, await api.post("/study-outcomes/", buildPayload(), withRowVersion(rowVersionRef)));
       syncFormITick();
       alert("✅ Form I submitted successfully");
       navigate(`/fio2-auc/${formData.enrollment_id}`);

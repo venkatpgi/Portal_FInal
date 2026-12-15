@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from "react"
 import { flushSync } from "react-dom";
 import { useLocation, useNavigate} from "react-router-dom";
 import api from "./api/axios";
+import { NO_SAVED_FORM, rowVersionOf, withRowVersion, noteSavedVersion } from "./utils/rowVersion";
 import { useFormProgress } from "./context/FormProgressContext";
 import "./styles/global.css";
 import "./styles/FormComponents.css";
@@ -478,6 +479,8 @@ useEffect(() => {
   fetchNecStageSuggestion();
   // eslint-disable-next-line react-hooks/exhaustive-deps
 }, [enrollmentId]);
+  // Saved copy this page holds; sent with every save (utils/rowVersion.js).
+  const rowVersionRef = useRef(NO_SAVED_FORM);
   const [formData, setFormData] = useState({
     // ================= IDENTIFICATION =================
     enrollment_id: "",
@@ -979,6 +982,7 @@ useEffect(() => {
         const existing = rows.length ? rows[rows.length - 1] : null;
         formHRecordExistedOnLoadRef.current = !!existing;
         formHSavedRowRef.current = existing || null;
+        rowVersionRef.current = rowVersionOf(existing);
         if (!existing) return;
 
         setFormData(prev => {
@@ -5741,14 +5745,15 @@ useEffect(() => {
       const payload = section ? sectionPayload(full, section) : full;
       let res;
       if (formData._record_id) {
-        res = await api.put(`/neonatal-morbidities/${enrollmentId}`, payload);
+        res = await api.put(`/neonatal-morbidities/${enrollmentId}`, payload, withRowVersion(rowVersionRef));
       } else {
-        res = await api.post("/neonatal-morbidities/", payload);
+        res = await api.post("/neonatal-morbidities/", payload, withRowVersion(rowVersionRef));
         if (res?.data?.id) {
           setFormData((prev) => ({ ...prev, _record_id: res.data.id }));
         }
       }
       if (res?.data) formHSavedRowRef.current = res.data;
+      noteSavedVersion(rowVersionRef, res);
       // Detected infection trigger windows (see fetchInfectionWindows)
       // must be reviewed/addressed before Form H counts as complete —
       // this never blocks saving, only the "done" tick.
@@ -5833,9 +5838,11 @@ useEffect(() => {
     try {
       const payload = buildPayload();
       if (formData._record_id) {
-        await api.put(`/neonatal-morbidities/${enrollmentId}`, payload);
+        noteSavedVersion(rowVersionRef,
+          await api.put(`/neonatal-morbidities/${enrollmentId}`, payload, withRowVersion(rowVersionRef)));
       } else {
-        const res = await api.post("/neonatal-morbidities/", payload);
+        const res = await api.post("/neonatal-morbidities/", payload, withRowVersion(rowVersionRef));
+        noteSavedVersion(rowVersionRef, res);
         if (res?.data?.id) {
           setFormData((prev) => ({ ...prev, _record_id: res.data.id }));
         }

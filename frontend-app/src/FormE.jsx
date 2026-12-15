@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import api from "./api/axios";
+import { NO_SAVED_FORM, rowVersionOf, saveWithVersion } from "./utils/rowVersion";
 import "./styles/FormC.css";
 import "./styles/FormC1.css";
 import { useFormProgress } from "./context/FormProgressContext";
@@ -544,6 +545,8 @@ export default function FormE() {
     completed_by: "", designation: "", completion_date: "",
   });
 
+  // Saved copy this page holds; sent with every save (utils/rowVersion.js).
+  const rowVersionRef = useRef(NO_SAVED_FORM);
   const [formData, setFormData] = useState(emptyFormE);
 
   /* ── Build payload for auto-save (draft-safe, no validation) ── */
@@ -589,6 +592,7 @@ export default function FormE() {
 
   /* ── useFormSession hook: auto-save, dirty tracking, beforeunload warning ── */
   const session = useFormSession({
+    rowVersionRef,
     formKey: "form_e",
     isLoaded: hasFormERecord,
     recordId: enrollmentId,
@@ -735,6 +739,7 @@ export default function FormE() {
      .then(res => {
        if (cancelled) return;
        const e = res.data;
+       rowVersionRef.current = rowVersionOf(e);
        if (!e) {
          setIsSaved(false);
          setHasFormERecord(false);
@@ -1090,9 +1095,9 @@ export default function FormE() {
     };
     try {
       if (hasFormERecord || isSaved) {
-        await api.put(`/nicu-admission/${formData.enrollment_id}`, payload);
+        await saveWithVersion(rowVersionRef, (cfg) => api.put(`/nicu-admission/${formData.enrollment_id}`, payload, cfg));
       } else {
-        await api.post("/nicu-admission/", payload);
+        await saveWithVersion(rowVersionRef, (cfg) => api.post("/nicu-admission/", payload, cfg));
       }
       markFormCompleted("form_e");
       setHasFormERecord(true);

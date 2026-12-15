@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import { useParams, useLocation, useNavigate } from "react-router-dom";
 import api from "./api/axios";
+import { NO_SAVED_FORM, rowVersionOf, withRowVersion, noteSavedVersion } from "./utils/rowVersion";
 import "./styles/FormG.css";
 import { usePatient } from "./context/PatientContext";
 import {
@@ -338,10 +339,13 @@ export default function FormG() {
   }, [enrollmentId, patientData, location.state]);
 
   /* ================= LOAD EXISTING ROP RECORD ================= */
+  // Saved copy this page holds; sent with every save (utils/rowVersion.js).
+  const rowVersionRef = useRef(NO_SAVED_FORM);
   useEffect(() => {
     if (!formData.enrollment_id) return;
     api.get(`/rop-screening/${formData.enrollment_id}`).then((res) => {
       const d = res.data || {};
+      rowVersionRef.current = rowVersionOf(res.data);
 
       const loadedScreenings = Array.from({ length: 12 }, (_, i) => {
         const src = (d.screenings || []).find((s) => Number(s.screening_no) === i + 1) || (d.screenings || [])[i];
@@ -577,7 +581,8 @@ export default function FormG() {
   const handleSubmit = async (e) => {
     if (e) e.preventDefault();
     try {
-      await api.post("/rop-screening/", buildPayload());
+      const res = await api.post("/rop-screening/", buildPayload(), withRowVersion(rowVersionRef));
+      noteSavedVersion(rowVersionRef, res);
       syncFormGTick();
       setItem18Nonce((n) => n + 1);
       setMessage("Form G saved successfully.");

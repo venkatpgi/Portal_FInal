@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import api from "./api/axios";
+import { NO_SAVED_FORM, rowVersionOf, withRowVersion } from "./utils/rowVersion";
 import "./styles/global.css";
 import "./styles/FormA.css";
 import "./styles/RespCVNeuro.css";
@@ -396,6 +397,8 @@ export default function BirthResuscitationForm() {
   // holds that the form now sends empty goes in cleared_fields, so the server
   // removes it: it otherwise skips empty values (audit 2026-12-07: a cleared
   // SpO2 or a stale transfusion method came back after reload).
+  // Saved copy this page holds; sent with every save (utils/rowVersion.js).
+  const rowVersionRef = useRef(NO_SAVED_FORM);
   const serverRecordRef = useRef(null);
   const isFormBLoadedRef = useRef(false);
   const autoSaveRef = useRef(null);
@@ -1374,12 +1377,12 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
       let res;
       try {
         res = hasBirthRecordRef.current
-          ? await api.put(`/birth-resuscitation/${existingId}`, body)
-          : await api.post("/birth-resuscitation/", body);
+          ? await api.put(`/birth-resuscitation/${existingId}`, body, withRowVersion(rowVersionRef))
+          : await api.post("/birth-resuscitation/", body, withRowVersion(rowVersionRef));
       } catch (e) {
         if (hasBirthRecordRef.current && e?.response?.status === 404) {
           hasBirthRecordRef.current = false;
-          res = await api.post("/birth-resuscitation/", body);
+          res = await api.post("/birth-resuscitation/", body, withRowVersion(rowVersionRef));
         } else {
           throw e;
         }
@@ -1390,6 +1393,8 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
       }
 
       serverRecordRef.current = res.data;
+
+      rowVersionRef.current = rowVersionOf(res.data);
       const eid = res.data.enrollment_id;
       const savedSid = res.data.screening_id;
       setStoredId("current_enrollment_id", eid);
@@ -1451,12 +1456,12 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
       let res;
       try {
         res = hasBirthRecordRef.current
-          ? await api.put(`/birth-resuscitation/${existingId}`, body)
-          : await api.post("/birth-resuscitation/", body);
+          ? await api.put(`/birth-resuscitation/${existingId}`, body, withRowVersion(rowVersionRef))
+          : await api.post("/birth-resuscitation/", body, withRowVersion(rowVersionRef));
       } catch (e) {
         if (hasBirthRecordRef.current && e?.response?.status === 404) {
           hasBirthRecordRef.current = false;
-          res = await api.post("/birth-resuscitation/", body);
+          res = await api.post("/birth-resuscitation/", body, withRowVersion(rowVersionRef));
         } else {
           throw e;
         }
@@ -1467,6 +1472,8 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
       }
 
       serverRecordRef.current = res.data;
+
+      rowVersionRef.current = rowVersionOf(res.data);
       const eid = res.data.enrollment_id;
       const savedSid = res.data.screening_id;
       setStoredId("current_enrollment_id", eid);
@@ -1541,12 +1548,12 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
       let res;
       if (hasBirthRecordRef.current) {
         try {
-          res = await api.put(`/birth-resuscitation/${eid}`, payload);
+          res = await api.put(`/birth-resuscitation/${eid}`, payload, withRowVersion(rowVersionRef));
         } catch (putErr) {
           /* Stale flag — row was never actually created under this id. */
           if (putErr?.response?.status === 404) {
             hasBirthRecordRef.current = false;
-            res = await api.post("/birth-resuscitation/", payload);
+            res = await api.post("/birth-resuscitation/", payload, withRowVersion(rowVersionRef));
             hasBirthRecordRef.current = true;
           } else {
             throw putErr;
@@ -1556,11 +1563,11 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
         /* No row yet — POST. create_birth_resuscitation upserts if the
            enrollment_id already exists, so this is safe to retry. */
         try {
-          res = await api.post("/birth-resuscitation/", payload);
+          res = await api.post("/birth-resuscitation/", payload, withRowVersion(rowVersionRef));
         } catch (postErr) {
           /* Race: another tab/save created the row — fall back to PUT */
           if (postErr?.response?.status === 409 || postErr?.response?.status === 400) {
-            res = await api.put(`/birth-resuscitation/${eid}`, payload);
+            res = await api.put(`/birth-resuscitation/${eid}`, payload, withRowVersion(rowVersionRef));
           } else {
             throw postErr;
           }
@@ -1573,6 +1580,8 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
       }
 
       serverRecordRef.current = res.data;
+
+      rowVersionRef.current = rowVersionOf(res.data);
       const newEid = res.data.enrollment_id || eid;
       const savedSid = res.data.screening_id;
       setStoredId("current_enrollment_id", newEid);
@@ -1663,6 +1672,7 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
     const eid = confirmedEnrollmentId;
     hasBirthRecordRef.current = false;
     serverRecordRef.current = null;
+    rowVersionRef.current = rowVersionOf(null);
     api.get(`/birth-resuscitation/${eid}`)
       .then(r=>{
         const d=r.data;
@@ -1787,6 +1797,7 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
         }
         hasBirthRecordRef.current = true;
         serverRecordRef.current = d;
+        rowVersionRef.current = rowVersionOf(d);
         isInitialRender.current = true;
         const explicitlySaved = !!d.explicitly_saved;
         setIsFormBLoaded(true);
@@ -1809,6 +1820,7 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
     setIsFormBLoaded(false);
     hasBirthRecordRef.current = false;
     serverRecordRef.current = null;
+    rowVersionRef.current = rowVersionOf(null);
     isInitialRender.current = true;
 
     // Sync session IDs immediately (before the async screening fetch).

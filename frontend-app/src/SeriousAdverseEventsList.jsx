@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import api from "./api/axios";
+import { NO_SAVED_FORM, rowVersionOf, withRowVersion, noteSavedVersion } from "./utils/rowVersion";
 import { isSaeListComplete } from "./utils/formCompletion";
 import "./styles/global.css";
 import "./styles/FormComponents.css";
@@ -242,6 +243,9 @@ export default function SeriousAdverseEventsList() {
   const [formData, setFormData] = useState(() => BLANK());
   const lim = useDateLimits(formData.enrollment_id);   // {dob, end, died, today}
   const baseRowsRef = useRef(null);   // rows as last loaded / saved (null = not loaded yet)
+  // Saved copy this page holds; with a failed load it stays NO_SAVED_FORM and the
+  // server refuses to replace a saved list this page never saw (utils/rowVersion.js).
+  const rowVersionRef = useRef(NO_SAVED_FORM);
   const [isSaved, setIsSaved] = useState(false);
   const [saveMessage, setSaveMessage] = useState("");
   const [assessors, setAssessors] = useState([]);
@@ -308,6 +312,7 @@ export default function SeriousAdverseEventsList() {
       .get(`/sae-list/${encodeURIComponent(id)}`)
       .then((res) => {
         setListLoaded(true);
+        rowVersionRef.current = rowVersionOf(res.data && res.data.enrollment_id ? res.data : null);
         if (!res.data || !res.data.enrollment_id) { baseRowsRef.current = []; return; }
         baseRowsRef.current = res.data.rows || [];
         const mapped = mapApiToForm(res.data);
@@ -369,7 +374,8 @@ export default function SeriousAdverseEventsList() {
       return false;
     }
     try {
-      const res = await api.post("/sae-list/", buildPayload(formData, baseRowsRef.current));
+      const res = await api.post("/sae-list/", buildPayload(formData, baseRowsRef.current), withRowVersion(rowVersionRef));
+      noteSavedVersion(rowVersionRef, res);
       baseRowsRef.current = res.data?.rows || [];
       const saved = mapApiToForm(res.data);
       setFormData(saved);
