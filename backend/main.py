@@ -10158,6 +10158,44 @@ def get_form_h_helper2_neuro_flags(
     }
 
 
+# Form F saves send the page's whole scan list, which replaces the saved one.
+# A page that never got the saved scans (load failed, still loading, opened
+# before a colleague or another tab saved) used to wipe them without a word
+# (01-B-001 / 01-B-006, 2026-12-15). These two fields come from the page and
+# are not columns: base_updated_at = updated_at of the record the page loaded,
+# allow_clear_scans = the user deleted the last scan on purpose.
+FORM_F_CLIENT_ONLY = {"base_updated_at", "allow_clear_scans"}
+
+
+def _naive(dt):
+    return dt.replace(tzinfo=None) if dt is not None and dt.tzinfo else dt
+
+
+def form_f_write_conflict(record, sent: dict, is_post: bool):
+    """Reason to refuse this Form F save with 409, or None."""
+    if record is None:
+        return None
+    saved = record.scan_entries or []
+    base = sent.get("base_updated_at")
+    if base and record.updated_at is not None:
+        try:
+            b = datetime.fromisoformat(str(base).replace("Z", "+00:00"))
+        except ValueError:
+            b = None
+        if b is not None and _naive(b) != _naive(record.updated_at):
+            return ("Form F was changed on another screen since this page was opened. "
+                    "Reload the page to see the latest scans, then make your change again.")
+    if is_post and not base and saved and sent.get("scan_entries") != saved:
+        # The page believed there was no Form F yet, so it never saw these scans.
+        return ("Form F already has saved scans that this page has not loaded. "
+                "Reload the page, then make your change again.")
+    if ("scan_entries" in sent and saved and not (sent.get("scan_entries") or [])
+            and not sent.get("allow_clear_scans")):
+        return (f"This save would remove all {len(saved)} saved scans. Reload Form F; "
+                "to remove scans, delete them one by one.")
+    return None
+
+
 #  -  POST  -  create or upsert  -
 @app.post("/form-h/")
 def create_form_h(
@@ -10173,14 +10211,18 @@ def create_form_h(
         .first()
     )
     if existing:
-        for key, value in data.model_dump(exclude_unset=True).items():
-            if hasattr(existing, key):
+        sent = data.model_dump(exclude_unset=True)
+        conflict = form_f_write_conflict(existing, sent, is_post=True)
+        if conflict:
+            raise HTTPException(status_code=409, detail=conflict)
+        for key, value in sent.items():
+            if hasattr(existing, key) and key not in FORM_F_CLIENT_ONLY:
                 setattr(existing, key, value)
         db.commit()
         db.refresh(existing)
         return existing
 
-    record = CranialUSGRecord(**data.model_dump())
+    record = CranialUSGRecord(**data.model_dump(exclude=FORM_F_CLIENT_ONLY))
     db.add(record)
     db.commit()
     db.refresh(record)
@@ -10222,8 +10264,12 @@ def update_form_h(
     if not record:
         raise HTTPException(status_code=404, detail="Form H not found  -  use POST to create")
 
-    for key, value in data.model_dump(exclude_unset=True).items():
-        if hasattr(record, key) and key != "enrollment_id":
+    sent = data.model_dump(exclude_unset=True)
+    conflict = form_f_write_conflict(record, sent, is_post=False)
+    if conflict:
+        raise HTTPException(status_code=409, detail=conflict)
+    for key, value in sent.items():
+        if hasattr(record, key) and key != "enrollment_id" and key not in FORM_F_CLIENT_ONLY:
             setattr(record, key, value)
 
     db.commit()

@@ -2980,6 +2980,9 @@ class CranialUSGCreate(BaseModel):
     completed_by:            Optional[str]        = None
     designation:             Optional[str]        = None
     completion_date:         Optional[str]        = None
+    # Sent by the page, not stored (see main.form_f_write_conflict).
+    base_updated_at:         Optional[str]        = None
+    allow_clear_scans:       Optional[bool]       = None
 
 
 class CranialUSGSubmit(CranialUSGCreate):
