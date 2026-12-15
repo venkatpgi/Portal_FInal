@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import api from "./api/axios";
+import { NO_SAVED_FORM, rowVersionOf, withRowVersion, noteSavedVersion } from "./utils/rowVersion";
 import { isAdverseEventsComplete } from "./utils/formCompletion";
 import "./styles/global.css";
 import "./styles/FormComponents.css";
@@ -336,6 +337,9 @@ export default function AdverseEventsForm() {
   // {dob, end, died, today}: limits for every date on this form
   const lim = useDateLimits(formData.enrollment_id);
   const baseEventsRef = useRef(null);   // rows as last loaded / saved (null = not loaded yet)
+  // Saved copy this page holds; with a failed load it stays NO_SAVED_FORM and the
+  // server refuses to replace a saved AE form this page never saw (utils/rowVersion.js).
+  const rowVersionRef = useRef(NO_SAVED_FORM);
   // SAE reports that are linked to one of these AEs (v1.1, PI 2026-09-30):
   // shown next to the event with an Apply for "Converted to SAE" = Yes.
   const [linkedSaes, setLinkedSaes] = useState([]);
@@ -616,6 +620,7 @@ export default function AdverseEventsForm() {
         // Backend returns null when no AE form has been saved yet
         // Never saved: the question starts at NO (PI 2026-12-04); a saved
         // form keeps its answer, even a blank one.
+        rowVersionRef.current = rowVersionOf(res.data && res.data.enrollment_id ? res.data : null);
         if (!res.data || !res.data.enrollment_id) {
           baseEventsRef.current = [];
           setFormData((p) => (p.has_adverse_event ? p : { ...p, has_adverse_event: "No" }));
@@ -674,7 +679,8 @@ export default function AdverseEventsForm() {
       return false;
     }
     try {
-      const res = await api.post("/adverse-events/", buildPayload(formData, baseEventsRef.current));
+      const res = await api.post("/adverse-events/", buildPayload(formData, baseEventsRef.current), withRowVersion(rowVersionRef));
+      noteSavedVersion(rowVersionRef, res);
       baseEventsRef.current = res.data?.events || [];
       const mapped = mapApiToForm(res.data);
       setFormData((p) => ({

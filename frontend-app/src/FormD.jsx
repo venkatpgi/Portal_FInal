@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useParams, useLocation, useNavigate } from "react-router-dom";
 import api from "./api/axios";
+import { NO_SAVED_FORM, rowVersionOf, saveWithVersion } from "./utils/rowVersion";
 import "./styles/FormA.css";
 import "./styles/FormC1.css";
 import "./styles/FormD.css";
@@ -461,6 +462,8 @@ export default function FormD() {
     date_of_birth: "",
   });
 
+  // Saved copy this page holds; sent with every save (utils/rowVersion.js).
+  const rowVersionRef = useRef(NO_SAVED_FORM);
   const [formData, setFormData] = useState(emptyFormD);
 
   const touch = (name) => setTouched(p => ({ ...p, [name]: true }));
@@ -665,6 +668,7 @@ export default function FormD() {
       // ── Form D: load saved postnatal-day1 record ──
       try {
         const dRes = await api.get(`/postnatal-day1/${enrollmentId}`);
+        rowVersionRef.current = rowVersionOf(dRes.data);
         if (cancelled) return;
         const d = dRes?.data || {};
 
@@ -857,9 +861,9 @@ export default function FormD() {
     try {
       const payload = buildAutoPayload();
       if (isRecordSaved) {
-        await api.put(`/postnatal-day1/${formData.enrollment_id}`, payload);
+        await saveWithVersion(rowVersionRef, (cfg) => api.put(`/postnatal-day1/${formData.enrollment_id}`, payload, cfg));
       } else {
-        await api.post("/postnatal-day1/", payload);
+        await saveWithVersion(rowVersionRef, (cfg) => api.post("/postnatal-day1/", payload, cfg));
         setIsRecordSaved(true);
       }
       setAutoSaveStatus("saved");
@@ -883,9 +887,9 @@ export default function FormD() {
     try {
       const payload = buildAutoPayload();
       if (isRecordSaved) {
-        await api.put(`/postnatal-day1/${formData.enrollment_id}`, payload);
+        await saveWithVersion(rowVersionRef, (cfg) => api.put(`/postnatal-day1/${formData.enrollment_id}`, payload, cfg));
       } else {
-        await api.post("/postnatal-day1/", payload);
+        await saveWithVersion(rowVersionRef, (cfg) => api.post("/postnatal-day1/", payload, cfg));
         setIsRecordSaved(true);
       }
       setLastSaved(new Date()); setIsDirty(false);
@@ -1059,9 +1063,9 @@ export default function FormD() {
     const payload = buildAutoPayload(true);
     try {
       if (isRecordSaved) {
-        await api.put(`/postnatal-day1/${formData.enrollment_id}`, payload);
+        await saveWithVersion(rowVersionRef, (cfg) => api.put(`/postnatal-day1/${formData.enrollment_id}`, payload, cfg));
       } else {
-        await api.post("/postnatal-day1/", payload);
+        await saveWithVersion(rowVersionRef, (cfg) => api.post("/postnatal-day1/", payload, cfg));
         setIsRecordSaved(true);
       }
       const originalGa = totalGestationDays(formData.original_gestation_weeks, formData.original_gestation_days);

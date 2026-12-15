@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useLayoutEffect,
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import api from "./api/axios";
+import { rowVersionOf, withRowVersion } from "./utils/rowVersion";
 import { isFormJComplete } from "./utils/formCompletion";
 import { formKNote, useDeathFacts } from "./utils/deathCarry";
 import "./styles/global.css";
@@ -690,7 +691,10 @@ export default function FormJ() {
     }
     try {
       const payload = buildPayload(enrollmentId, motherName, dob, formData);
-      const res = await api.post("/external-hospital-assessment/", payload);
+      // Version of this visit as loaded (none if this page has no saved copy of it):
+      // the server refuses the save if the saved visit is different (utils/rowVersion.js).
+      const res = await api.post("/external-hospital-assessment/", payload,
+        withRowVersion({ current: rowVersionOf(already) }));
       const mapped = mapApiToForm(res.data);
       setFormData(mapped);
       setSavedRows((prev) => {

@@ -921,6 +921,7 @@ class BirthResuscitationCreate(BaseModel):
 
 
 class BirthResuscitationOut(BirthResuscitationCreate):
+    row_version: Optional[str] = None   # row_version.py: sent back as X-Row-Version
     check_input_rules: ClassVar[bool] = False   # show saved data as it is
     id: int
     # Read-only: end of stay, discharge or death (stay_end.py), the helper pages' cut-off.
@@ -1108,6 +1109,7 @@ class MaternalDetailsCreate(BaseModel):
 
 
 class MaternalDetailsOut(MaternalDetailsCreate):
+    row_version: Optional[str] = None   # row_version.py: sent back as X-Row-Version
     id: int
     created_at: Optional[datetime]
 
@@ -1185,6 +1187,7 @@ class PostnatalDay1Create(BaseModel):
 
 
 class PostnatalDay1Out(PostnatalDay1Create):
+    row_version: Optional[str] = None   # row_version.py: sent back as X-Row-Version
     id: int
     created_at: datetime
 
@@ -1244,6 +1247,7 @@ class NICUAdmissionCreate(BaseModel):
     finalized: Optional[bool] = None
 
 class NICUAdmissionOut(NICUAdmissionCreate):
+    row_version: Optional[str] = None   # row_version.py: sent back as X-Row-Version
     id: int
 
     class Config:
@@ -1822,6 +1826,7 @@ class NeonatalMorbiditiesCreate(BaseModel):
 
 
 class NeonatalMorbiditiesOut(NeonatalMorbiditiesCreate):
+    row_version: Optional[str] = None   # row_version.py: sent back as X-Row-Version
     id: int
     created_at: datetime
 
@@ -2011,6 +2016,7 @@ class StudyOutcomesCreate(BaseModel):
 
 
 class StudyOutcomesOut(StudyOutcomesCreate):
+    row_version: Optional[str] = None   # row_version.py: sent back as X-Row-Version
     id: int
     created_at: datetime
 
@@ -2129,6 +2135,7 @@ class ROPReviewAlert(BaseModel):
 
 
 class ROPScreeningOut(ROPScreeningCreate):
+    row_version: Optional[str] = None   # row_version.py: sent back as X-Row-Version
     id: int
     created_at: datetime
     rop_needs_review: Optional[bool] = False
@@ -2323,6 +2330,7 @@ class ExternalHospitalAssessmentCreate(BaseModel):
 
 
 class ExternalHospitalAssessmentOut(ExternalHospitalAssessmentCreate):
+    row_version: Optional[str] = None   # row_version.py: sent back as X-Row-Version
     id: int
 
     class Config:
@@ -2524,6 +2532,7 @@ class AdverseEventsCreate(BaseModel):
 
 
 class AdverseEventsOut(AdverseEventsCreate):
+    row_version: Optional[str] = None   # row_version.py: sent back as X-Row-Version
     id: int
     created_at: Optional[datetime] = None
 
@@ -2574,6 +2583,7 @@ class SAEListCreate(BaseModel):
 
 
 class SAEListOut(SAEListCreate):
+    row_version: Optional[str] = None   # row_version.py: sent back as X-Row-Version
     id: int
     created_at: Optional[datetime] = None
 
@@ -3112,6 +3122,7 @@ class MRIBrainSubmit(MRIBrainCreate):
 
 
 class MRIBrainOut(MRIBrainCreate):
+    row_version: Optional[str] = None   # row_version.py: sent back as X-Row-Version
     id:           int
     submitted_at: Optional[str]      = None
     submitted_by: Optional[str]      = None
@@ -3168,6 +3179,7 @@ class BlenderSummarySubmit(BlenderSummaryCreate):
 
 
 class BlenderSummaryOut(BlenderSummaryCreate):
+    row_version: Optional[str] = None   # row_version.py: sent back as X-Row-Version
     id:           int
     submitted_at: Optional[str]      = None
     submitted_by: Optional[str]      = None

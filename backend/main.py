@@ -104,6 +104,7 @@ from models import (
 from schemas import ScreeningCreate, ScreeningClinicalOut, ScreeningOut, PregnancyFollowUpUpdate, BirthResuscitationCreate,MetabRenalVascEyeDayCreate, MetabRenalVascEyeDaySubmit, MinimalMonitoringDayCreate, MinimalMonitoringDayOut, BirthResuscitationOut, MaternalDetailsCreate, MaternalDetailsOut, PostnatalDay1Create, PostnatalDay1Out,NICUAdmissionCreate,NICUAdmissionOut,NeonatalMorbiditiesCreate,NeonatalMorbiditiesOut,StudyOutcomesCreate, CranialUSGCreate, CranialUSGSubmit, StudyOutcomesOut,CranialUltrasoundCreate, CranialUltrasoundOut,ROPScreeningCreate, ROPScreeningOut,CompositeOutcomeCreate, CompositeOutcomeOut, ExternalHospitalAssessmentCreate, ExternalHospitalAssessmentOut, FiO2AUCLogCreate, FiO2AUCLogOut, RespCVNeuroLogCreate,RespCVNeuroDayCreate, RespCVNeuroDaySubmit, DischargeUpdate, EndOfStayRecord, RespCVNeuroLogOut,InfectGIHemaLogCreate, InfectGIHemaLogOut,MetabRenalVascEyeLogCreate,MetabRenalVascEyeLogOut,SAEReportCreate, SAEReportOut, AdverseEventsCreate, AdverseEventsOut ,SAEListCreate, SAEListOut, AdverseEventRow, SAEListRow, UserCreate, UserUpdate, UserOut, UserRosterOut, SitePiContactOut, LoginRequest, LoginResponse, RefreshTokenRequest, TokenRefreshResponse, RespiratoryLogCreate, RespiratoryLogBulkCreate, InfectGIHemaDayCreate, InfectGIHemaDaySubmit,  SteroidDataCreate, FirebaseScreeningImportCreate, MRIBrainCreate, MRIBrainSubmit, MRIBrainOut, BlenderSummaryCreate, BlenderSummarySubmit, BlenderSummaryOut, HelperFormRecordOut, HelperFormRecordsPage, BirthLogEntryCreate, BirthLogEntryOut, GACheckEntryCreate, GACheckEntryOut, GACheckLinkRequest
 from pydantic import BaseModel
 from typing import Optional, List
+from row_version import base_row_version, refuse_stale_save, row_version, stamp, versioned
 from deps import (
     get_current_user, is_superadmin, is_global, is_oversight, require_superadmin, ensure_same_site,
     ALL_ROLES, ROLE_SUPERADMIN, ROLE_SITE_PI, ROLE_SITE_SCIENTIST,
@@ -262,6 +263,19 @@ def _backfill_row_ids() -> None:
         db.commit()
         if n:
             logger.info("Assigned row ids on %s AE / SAE list record(s)", n)
+
+
+
+def guard_form_save(db, model, enrollment_id, row_base, what, check_version=True, **match):
+    """409 if the page saving does not hold the saved copy of this form (row_version.py).
+    Runs before anything is written. Called directly (not as a route), row_base
+    is not a header string: no check, as before."""
+    if not isinstance(row_base, str):
+        return
+    rows = (db.query(model).filter(model.enrollment_id == enrollment_id).filter_by(**match)
+            .order_by(model.id.desc()).all())
+    refuse_stale_save(rows[0] if rows else None, row_base, what, others=rows[1:],
+                      check_version=check_version)
 
 
 @app.on_event("startup")
@@ -2019,10 +2033,12 @@ def clear_form_b_fields(entry, names) -> None:
 
 
 @app.post("/birth-resuscitation/", response_model=BirthResuscitationOut)
+@versioned
 def create_birth_resuscitation(
     data: BirthResuscitationCreate,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    row_base: Optional[str] = Depends(base_row_version),
 ):
     # FIX: this endpoint had NO response_model, unlike its own GET/PUT
     # siblings (both use response_model=BirthResuscitationOut). Without one,
@@ -2035,6 +2051,7 @@ def create_birth_resuscitation(
     _check_baby_number(data.baby_number, data.number_of_babies)
     enrollment_id = resolve_birth_enrollment_id(data)
     require_enrollment_access(enrollment_id, db, current_user)
+    guard_form_save(db, BirthResuscitation, enrollment_id, row_base, "Form B")
     require_valid_enrollment_id_format(enrollment_id)
     require_eligible_screening_for_form_b(db, data.screening_id)
     # Re-bind so payload / DB row use the resolved id (incl. NR- placeholders).
@@ -2187,6 +2204,7 @@ def get_birth_resuscitation(
         raise HTTPException(status_code=404, detail="Birth Resuscitation not found")
 
     record_dict = {col.name: getattr(entry, col.name) for col in entry.__table__.columns}
+    record_dict["row_version"] = row_version(entry)
     # original_gestation_* is always Form B GA (the stored BirthResuscitation values).
     # Form B UI must bind to original_* -- never to gestation_weeks/days after overlay.
     record_dict["original_gestation_weeks"] = entry.gestation_weeks
@@ -2251,13 +2269,16 @@ def get_birth_resuscitation(
     return record_dict
 
 @app.put("/birth-resuscitation/{enrollment_id}", response_model=BirthResuscitationOut)
+@versioned
 def update_birth_resuscitation(
     enrollment_id: str,
     updated_data: BirthResuscitationCreate,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    row_base: Optional[str] = Depends(base_row_version),
 ):
     require_enrollment_access(enrollment_id, db, current_user)
+    guard_form_save(db, BirthResuscitation, enrollment_id, row_base, "Form B")
     require_valid_enrollment_id_format(enrollment_id)
     entry = db.query(BirthResuscitation).filter(
         BirthResuscitation.enrollment_id == enrollment_id
@@ -2365,12 +2386,15 @@ def _refuse_form_c_without_ppv(db: Session, enrollment_id: str) -> None:
 
 
 @app.post("/maternal-details/", response_model=MaternalDetailsOut)
+@versioned
 def create_maternal_details(
     data: MaternalDetailsCreate,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    row_base: Optional[str] = Depends(base_row_version),
 ):
     require_enrollment_access(data.enrollment_id, db, current_user)
+    guard_form_save(db, MaternalDetails, data.enrollment_id, row_base, "Form C")
     _refuse_form_c_without_ppv(db, data.enrollment_id)
     payload = split_and_store_pii(
         db,
@@ -2411,13 +2435,16 @@ def create_maternal_details(
     return record
 
 @app.put("/maternal-details/{enrollment_id}", response_model=MaternalDetailsOut)
+@versioned
 def update_maternal_details(
     enrollment_id: str,
     data: MaternalDetailsCreate,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    row_base: Optional[str] = Depends(base_row_version),
 ):
     require_enrollment_access(enrollment_id, db, current_user)
+    guard_form_save(db, MaternalDetails, enrollment_id, row_base, "Form C")
     _refuse_form_c_without_ppv(db, enrollment_id)
     record = (
         db.query(MaternalDetails)
@@ -2459,6 +2486,7 @@ def get_maternal_details(
         return None
 
     record_dict = {col.name: getattr(record, col.name) for col in record.__table__.columns}
+    record_dict["row_version"] = row_version(record)
 
     # Rejoin all PII fields (address, email, and individual address components)
     PII_REJOIN_FIELDS = ("address", "email_address", "house", "city", "district", "state", "pincode", "landmark")
@@ -2494,12 +2522,15 @@ def get_maternal_details(
 # ============================================================================
 
 @app.post("/postnatal-day1/", response_model=PostnatalDay1Out)
+@versioned
 def create_postnatal_day1(
     data: PostnatalDay1Create,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    row_base: Optional[str] = Depends(base_row_version),
 ):
     require_enrollment_access(data.enrollment_id, db, current_user)
+    guard_form_save(db, PostnatalDay1, data.enrollment_id, row_base, "Form D")
     payload = split_and_store_pii(
         db,
         data.model_dump(exclude_unset=True),
@@ -2534,6 +2565,7 @@ def create_postnatal_day1(
     return record
 
 @app.get("/postnatal-day1/{enrollment_id}")
+@versioned
 def get_postnatal_day1(
     enrollment_id: str,
     db: Session = Depends(get_db),
@@ -2551,13 +2583,16 @@ def get_postnatal_day1(
 
 
 @app.put("/postnatal-day1/{enrollment_id}")
+@versioned
 def update_postnatal_day1(
     enrollment_id: str,
     data: PostnatalDay1Create,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    row_base: Optional[str] = Depends(base_row_version),
 ):
     require_enrollment_access(enrollment_id, db, current_user)
+    guard_form_save(db, PostnatalDay1, enrollment_id, row_base, "Form D")
     record = db.query(PostnatalDay1).filter(
         PostnatalDay1.enrollment_id == enrollment_id
     ).order_by(PostnatalDay1.id.desc()).first()
@@ -2684,12 +2719,15 @@ def _sync_day1_date(db: Session, enrollment_id: str, *, nicu_record=None, dob=No
 
 
 @app.post("/nicu-admission/", response_model=NICUAdmissionOut)
+@versioned
 def create_nicu_admission(
     data: NICUAdmissionCreate,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    row_base: Optional[str] = Depends(base_row_version),
 ):
     require_enrollment_access(data.enrollment_id, db, current_user)
+    guard_form_save(db, NICUAdmission, data.enrollment_id, row_base, "Form E")
     _validate_admission_after_birth(db, data.enrollment_id, data.admission_datetime)
     payload = split_and_store_pii(
         db,
@@ -2723,6 +2761,7 @@ def create_nicu_admission(
         return record
 
 @app.get("/nicu-admission/{enrollment_id}")
+@versioned
 def get_nicu_admission(
     enrollment_id: str,
     db: Session = Depends(get_db),
@@ -2740,13 +2779,16 @@ def get_nicu_admission(
 
 
 @app.put("/nicu-admission/{enrollment_id}")
+@versioned
 def update_nicu_admission(
     enrollment_id: str,
     data: NICUAdmissionCreate,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    row_base: Optional[str] = Depends(base_row_version),
 ):
     require_enrollment_access(enrollment_id, db, current_user)
+    guard_form_save(db, NICUAdmission, enrollment_id, row_base, "Form E")
     _validate_admission_after_birth(db, enrollment_id, data.admission_datetime)
     update_data = data.model_dump(exclude_unset=True)
     _guard_completion_flags_on_partial_update(update_data)
@@ -2917,12 +2959,15 @@ def apply_form_h_changes(db: Session, record, changes: dict) -> None:
 
 
 @app.post("/neonatal-morbidities/", response_model=NeonatalMorbiditiesOut)
+@versioned
 def create_neonatal_morbidities(
     data: NeonatalMorbiditiesCreate,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    row_base: Optional[str] = Depends(base_row_version),
 ):
     require_enrollment_access(data.enrollment_id, db, current_user)
+    guard_form_save(db, NeonatalMorbidities, data.enrollment_id, row_base, "Form H")
     # Upsert against the newest row for this enrollment so revisit+save never
     # writes an older duplicate while the UI loads the latest.
     existing = (
@@ -2945,13 +2990,16 @@ def create_neonatal_morbidities(
     return record
 
 @app.put("/neonatal-morbidities/{enrollment_id}", response_model=NeonatalMorbiditiesOut)
+@versioned
 def update_neonatal_morbidities(
     enrollment_id: str,
     data: NeonatalMorbiditiesCreate,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    row_base: Optional[str] = Depends(base_row_version),
 ):
     require_enrollment_access(enrollment_id, db, current_user)
+    guard_form_save(db, NeonatalMorbidities, enrollment_id, row_base, "Form H")
     record = (
         db.query(NeonatalMorbidities)
         .filter(NeonatalMorbidities.enrollment_id == enrollment_id)
@@ -2968,6 +3016,7 @@ def update_neonatal_morbidities(
     return record
 
 @app.get("/neonatal-morbidities/{enrollment_id}", response_model=list[NeonatalMorbiditiesOut])
+@versioned
 def get_neonatal_morbidities(
     enrollment_id: str,
     db: Session = Depends(get_db),
@@ -6616,12 +6665,15 @@ def _refuse_bad_study_outcome_dates(db: Session, enrollment_id, existing, change
 
 
 @app.post("/study-outcomes/", response_model=StudyOutcomesOut)
+@versioned
 def create_study_outcomes(
     data: StudyOutcomesCreate,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    row_base: Optional[str] = Depends(base_row_version),
 ):
     require_enrollment_access(data.enrollment_id, db, current_user)
+    guard_form_save(db, StudyOutcomes, data.enrollment_id, row_base, "Form I")
     # Upsert, same pattern as neonatal-morbidities: Form I is one
     # comprehensive record per enrollment filled incrementally across
     # sessions (36/40/44-week follow-ups), not a repeatable-events list,
@@ -6649,6 +6701,7 @@ def create_study_outcomes(
     return record
 
 @app.get("/study-outcomes/{enrollment_id}", response_model=list[StudyOutcomesOut])
+@versioned
 def get_study_outcomes(
     enrollment_id: str,
     db: Session = Depends(get_db),
@@ -6676,12 +6729,15 @@ def create_cranial_ultrasound(
     return record
 
 @app.post("/rop-screening/", response_model=ROPScreeningOut)
+@versioned
 def create_rop_screening(
     data: ROPScreeningCreate,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    row_base: Optional[str] = Depends(base_row_version),
 ):
     require_enrollment_access(data.enrollment_id, db, current_user)
+    guard_form_save(db, ROPScreening, data.enrollment_id, row_base, "Form G")
 
     existing = (
         db.query(ROPScreening)
@@ -6775,15 +6831,19 @@ def get_composite_outcome(
 # ============================================================================
 
 @app.post("/external-hospital-assessment/", response_model=ExternalHospitalAssessmentOut)
+@versioned
 def upsert_external_hospital_assessment(
     data: ExternalHospitalAssessmentCreate,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    row_base: Optional[str] = Depends(base_row_version),
 ):
     require_enrollment_access(data.enrollment_id, db, current_user)
     if data.assessment_weeks is None or int(data.assessment_weeks) < 1:
         raise HTTPException(status_code=400, detail="assessment_weeks must be a positive number")
     weeks = int(data.assessment_weeks)
+    guard_form_save(db, ExternalHospitalAssessment, data.enrollment_id, row_base,
+                    f"Form J ({weeks}-week visit)", assessment_weeks=weeks)
 
     existing = (
         db.query(ExternalHospitalAssessment)
@@ -6837,6 +6897,7 @@ def upsert_external_hospital_assessment(
     "/external-hospital-assessment/{enrollment_id}",
     response_model=list[ExternalHospitalAssessmentOut],
 )
+@versioned
 def get_external_hospital_assessments(
     enrollment_id: str,
     db: Session = Depends(get_db),
@@ -7597,13 +7658,16 @@ def _ae_label(r) -> str:
 
 
 @app.post("/adverse-events/", response_model=AdverseEventsOut)
+@versioned
 def create_adverse_events(
     data: AdverseEventsCreate,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    row_base: Optional[str] = Depends(base_row_version),
 ):
     """Upsert AE form by enrollment_id (one record per enrollment)."""
     require_enrollment_access(data.enrollment_id, db, current_user)
+    guard_form_save(db, AdverseEvents, data.enrollment_id, row_base, "The AE form", check_version=False)
 
     allowed = set(AdverseEvents.__table__.columns.keys()) - {
         "id", "created_at", "updated_at",
@@ -7668,13 +7732,16 @@ def get_adverse_events(
 
 
 @app.put("/adverse-events/{enrollment_id}", response_model=AdverseEventsOut)
+@versioned
 def update_adverse_events(
     enrollment_id: str,
     data: AdverseEventsCreate,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    row_base: Optional[str] = Depends(base_row_version),
 ):
     require_enrollment_access(enrollment_id, db, current_user)
+    guard_form_save(db, AdverseEvents, enrollment_id, row_base, "The AE form", check_version=False)
     record = (
         db.query(AdverseEvents)
         .filter(AdverseEvents.enrollment_id == enrollment_id)
@@ -7715,7 +7782,7 @@ def update_adverse_events(
 
 def _ae_out_with_pii(db: Session, record: AdverseEvents, current_user: User) -> dict:
     """Reattach mother_name / maternal_uid from PII store for UI reload."""
-    data = AdverseEventsOut.model_validate(record).model_dump()
+    data = AdverseEventsOut.model_validate(stamp(record)).model_dump()
     try:
         from pii_service import can_view_pii_for_site
         site = site_for_enrollment(db, record.enrollment_id)
@@ -7881,13 +7948,16 @@ def dismiss_ae_suggestion(
 
 
 @app.post("/sae-list/", response_model=SAEListOut)
+@versioned
 def create_sae_list(
     data: SAEListCreate,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    row_base: Optional[str] = Depends(base_row_version),
 ):
     """Upsert SAE listing by enrollment_id (one record per enrollment)."""
     require_enrollment_access(data.enrollment_id, db, current_user)
+    guard_form_save(db, SAEList, data.enrollment_id, row_base, "The SAE list", check_version=False)
 
     allowed = set(SAEList.__table__.columns.keys()) - {
         "id", "created_at", "updated_at",
@@ -7990,6 +8060,7 @@ def sae_list_summary(
 
 
 @app.get("/sae-list/{enrollment_id}", response_model=Optional[SAEListOut])
+@versioned
 def get_sae_list(
     enrollment_id: str,
     db: Session = Depends(get_db),
@@ -8008,13 +8079,16 @@ def get_sae_list(
 
 
 @app.put("/sae-list/{enrollment_id}", response_model=SAEListOut)
+@versioned
 def update_sae_list(
     enrollment_id: str,
     data: SAEListCreate,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    row_base: Optional[str] = Depends(base_row_version),
 ):
     require_enrollment_access(enrollment_id, db, current_user)
+    guard_form_save(db, SAEList, enrollment_id, row_base, "The SAE list", check_version=False)
     record = (
         db.query(SAEList)
         .filter(SAEList.enrollment_id == enrollment_id)
@@ -10695,12 +10769,15 @@ def submit_form_h(
 # ============================================================================
 
 @app.post("/form-k", response_model=MRIBrainOut)
+@versioned
 def create_form_k(
     data:         MRIBrainCreate,
     db:           Session = Depends(get_db),
     current_user: User    = Depends(get_current_user),
+    row_base: Optional[str] = Depends(base_row_version),
 ):
     require_enrollment_access(data.enrollment_id, db, current_user)
+    guard_form_save(db, MRIBrainAssessment, data.enrollment_id, row_base, "Form K")
 
     allowed = set(MRIBrainAssessment.__table__.columns.keys()) - {
         "id", "created_at", "updated_at", "submitted_at", "submitted_by",
@@ -10730,6 +10807,7 @@ def create_form_k(
 
 
 @app.get("/form-k/{enrollment_id}", response_model=MRIBrainOut)
+@versioned
 def get_form_k(
     enrollment_id: str,
     db:            Session = Depends(get_db),
@@ -10747,13 +10825,16 @@ def get_form_k(
 
 
 @app.put("/form-k/{enrollment_id}", response_model=MRIBrainOut)
+@versioned
 def update_form_k(
     enrollment_id: str,
     data:          MRIBrainCreate,
     db:            Session = Depends(get_db),
     current_user:  User    = Depends(get_current_user),
+    row_base: Optional[str] = Depends(base_row_version),
 ):
     require_enrollment_access(enrollment_id, db, current_user)
+    guard_form_save(db, MRIBrainAssessment, enrollment_id, row_base, "Form K")
     record = (
         db.query(MRIBrainAssessment)
         .filter(MRIBrainAssessment.enrollment_id == enrollment_id)
@@ -10812,13 +10893,16 @@ def _reject_frozen_form_m():
 
 
 @app.post("/form-l", response_model=BlenderSummaryOut)
+@versioned
 def create_form_l(
     data:         BlenderSummaryCreate,
     db:           Session = Depends(get_db),
     current_user: User    = Depends(get_current_user),
+    row_base: Optional[str] = Depends(base_row_version),
 ):
     _reject_frozen_form_m()
     require_enrollment_access(data.enrollment_id, db, current_user)
+    guard_form_save(db, BlenderStudySummary, data.enrollment_id, row_base, "Form L")
 
     allowed = set(BlenderStudySummary.__table__.columns.keys()) - {
         "id", "created_at", "updated_at", "submitted_at", "submitted_by",
@@ -10854,6 +10938,7 @@ def create_form_l(
 
 
 @app.get("/form-l/{enrollment_id}", response_model=BlenderSummaryOut)
+@versioned
 def get_form_l(
     enrollment_id: str,
     db:            Session = Depends(get_db),
@@ -10871,14 +10956,17 @@ def get_form_l(
 
 
 @app.put("/form-l/{enrollment_id}", response_model=BlenderSummaryOut)
+@versioned
 def update_form_l(
     enrollment_id: str,
     data:          BlenderSummaryCreate,
     db:            Session = Depends(get_db),
     current_user:  User    = Depends(get_current_user),
+    row_base: Optional[str] = Depends(base_row_version),
 ):
     _reject_frozen_form_m()
     require_enrollment_access(enrollment_id, db, current_user)
+    guard_form_save(db, BlenderStudySummary, enrollment_id, row_base, "Form L")
     record = (
         db.query(BlenderStudySummary)
         .filter(BlenderStudySummary.enrollment_id == enrollment_id)

@@ -26,6 +26,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import api from "../api/axios";
 import { relativeTime } from "../utils/datetime";
 import { useActiveFormSessionRegistry } from "../context/ActiveFormSessionContext";
+import { saveWithVersion } from "../utils/rowVersion";
 
 export default function useFormSession({
   formKey,
@@ -34,6 +35,7 @@ export default function useFormSession({
   buildPayload,      // () => object  — caller builds the draft-safe payload
   endpoint,          // e.g. "/maternal-details"
   enabled = true,    // set false to disable auto-save entirely
+  rowVersionRef,     // optional: saved copy the page holds (utils/rowVersion.js)
 }) {
   const [autoSaveStatus, setAutoSaveStatus] = useState("idle"); // idle|saving|saved|error
   const [lastSaved,      setLastSaved]      = useState(null);
@@ -93,9 +95,10 @@ export default function useFormSession({
     setAutoSaveStatus("saving");
     try {
       const payload = buildPayload();
-      const res = isLoaded && recordId
-        ? await api.put(`${endpoint}/${recordId}`, payload)
-        : await api.post(`${endpoint}/`, payload);
+      const send = (cfg) => (isLoaded && recordId
+        ? api.put(`${endpoint}/${recordId}`, payload, cfg)
+        : api.post(`${endpoint}/`, payload, cfg));
+      const res = rowVersionRef ? await saveWithVersion(rowVersionRef, send) : await send(undefined);
 
       // Persist IDs if backend returns them
       const sid = res.data?.screening_id;
@@ -115,7 +118,7 @@ export default function useFormSession({
       setTimeout(() => setAutoSaveStatus("idle"), 3000);
       throw err;
     }
-  }, [enabled, isLoaded, recordId, endpoint, buildPayload]); // eslint-disable-line
+  }, [enabled, isLoaded, recordId, endpoint, buildPayload, rowVersionRef]); // eslint-disable-line
 
   doSaveRef.current = doSave;
 
