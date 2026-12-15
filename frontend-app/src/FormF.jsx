@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import api from "./api/axios";
 import { useFormProgress } from "./context/FormProgressContext";
@@ -292,6 +292,19 @@ export default function FormF() {
   });
 
   const [scanEntries, setScanEntries] = useState([]);
+  // Every save sends the whole scan list, which replaces the saved one, so a
+  // page that has not loaded the saved scans must never save (01-B-001 /
+  // 01-B-006, 2026-12-15). "loading" | "ok" | "failed".
+  const [loadState, setLoadState] = useState("loading");
+  const [reloadKey, setReloadKey] = useState(0);
+  const [recordExists, setRecordExists] = useState(false);
+  // Scans added / changed / deleted that have not reached the server yet.
+  const [unsavedScans, setUnsavedScans] = useState(false);
+  const [scanSaveError, setScanSaveError] = useState("");
+  // updated_at of the record this page holds; the server refuses a save
+  // based on an older one (another tab or a colleague saved meanwhile).
+  const baseUpdatedAtRef = useRef(null);
+  const saveChainRef = useRef(Promise.resolve());
   const [showScanModal, setShowScanModal] = useState(false);
   const [editingScan, setEditingScan] = useState(null);
   const [scheduleKey, setScheduleKey] = useState(null);
@@ -346,13 +359,15 @@ export default function FormF() {
   // fields were saved before any scan was ever added). Editing an
   // *existing* scan, or any other already-saved field, still correctly
   // requires Edit — this only widens the gate for adding the first one.
-  const canRecordScan = !isSubmitted && (!isSaved || isEditing || scanEntries.length === 0);
+  const canRecordScan = loadState === "ok" && !isSubmitted && (!isSaved || isEditing || scanEntries.length === 0);
 
   /* ── Load ── */
   useEffect(() => {
     if (!enrollmentId) return;
     const load = async () => {
       setLoading(true);
+      setLoadState("loading");
+      setMessage("");
       let gaW = null, gaD = null, bw = null, dob = "";
       try {
         const res = await api.get(`/birth-resuscitation/${enrollmentId}`);
@@ -405,9 +420,18 @@ export default function FormF() {
           if (fh.schedule_key) setScheduleKey(fh.schedule_key);
           setIsSubmitted(fh.submission_status === STATUS.SUBMITTED);
           setIsSaved(true);
+          setRecordExists(true);
+          baseUpdatedAtRef.current = fh.updated_at || null;
         }
+        setUnsavedScans(false);
+        setLoadState("ok");
       } catch (err) {
-        if (err?.response?.status !== 404) setMessage("Failed to load form data.");
+        if (err?.response?.status === 404) {
+          setLoadState("ok");      // no Form F yet: a new one may be started
+        } else {
+          setLoadState("failed");
+          setMessage("Form F could not be loaded, so saved scans are not shown and saving is switched off. Use Retry.");
+        }
       }
       try {
         const flagsRes = await api.get(`/form-h/${enrollmentId}/helper2-neuro-flags`);
@@ -416,7 +440,7 @@ export default function FormF() {
       finally { setLoading(false); }
     };
     load();
-  }, [enrollmentId]);
+  }, [enrollmentId, reloadKey]);
 
   // Helper 2 flagged IVH and/or cPVL, but Form F has no scan entry at all
   // yet — blocks the sidebar "complete" tick (not saving/navigation) until
@@ -427,9 +451,11 @@ export default function FormF() {
 
   // Green tick = key items + sign-off (utils/formCompletion), not "a save
   // happened" — Back/Next/sidebar autosaves must not tick a blank form.
-  const syncFormFTick = () => {
+  const syncFormFTick = (scans = scanEntries) => {
+    const gate = scans.length === 0 &&
+      (helper2Flags?.ivh_flagged === "Yes" || helper2Flags?.cpvl_flagged === "Yes");
     const complete = isFormFComplete({
-      scans: scanEntries, complications, completion, gateBlocking: helper2GateBlocking,
+      scans, complications, completion, gateBlocking: gate,
     });
     if (complete) markFormCompleted("form_f");
     else unmarkFormCompleted("form_f");
@@ -522,20 +548,37 @@ export default function FormF() {
     setScanEntries(sorted);
     setShowScanModal(false);
     setEditingScan(null);
-    setIsSaved(false);
+    saveScansNow(sorted);
   };
 
   const handleDeleteScan = (_id) => {
     if (!isFieldEditable) return;
     if (!window.confirm("Delete this scan entry?")) return;
-    const filtered = scanEntries.filter(s => s._id !== _id);
-    setScanEntries(filtered.sort((a, b) => new Date(a.scanDate) - new Date(b.scanDate)).map((s, i) => ({ ...s, scanNumber: i + 1 })));
+    const filtered = scanEntries.filter(s => s._id !== _id)
+      .sort((a, b) => new Date(a.scanDate) - new Date(b.scanDate)).map((s, i) => ({ ...s, scanNumber: i + 1 }));
+    setScanEntries(filtered);
+    saveScansNow(filtered, { allowClear: filtered.length === 0 });
   };
 
+  // "Save Scan" / delete used to change only the page: the scans reached the
+  // server only if the page-level Save, Back, Form G or a sidebar link was
+  // used afterwards. Save them straight away.
+  function saveScansNow(scans, opts) {
+    setUnsavedScans(true);
+    setScanSaveError("");
+    persist(scans, opts).then(() => {
+      setMessage("Form F saved — scan list stored.");
+      setTimeout(() => setMessage(""), 3000);
+    }).catch((err) => {
+      // Scans stay on the page, marked unsaved; leaving the page warns.
+      setScanSaveError(err?.response?.data?.detail || err?.message || "Unknown error");
+    });
+  }
+
   /* ── Save / Submit ── */
-  const buildPayload = (now) => ({
+  const buildPayload = (now, scans = scanEntries, allowClear = false) => ({
     enrollment_id: enrollmentId,
-    scan_entries: scanEntries.map(({ dolCalc, pmaCalc, ...rest }) => rest),
+    scan_entries: scans.map(({ dolCalc, pmaCalc, ...rest }) => rest),
     phvd: complications.phvd,
     phvd_diagnosis_date: complications.phvdDate,
     vp_shunt: complications.vpShunt,
@@ -555,51 +598,83 @@ export default function FormF() {
     submission_status: STATUS.DRAFT,
     saved_at: now,
     saved_by: user?.name || user?.username || "Site Staff",
+    base_updated_at: baseUpdatedAtRef.current,
+    allow_clear_scans: allowClear,
   });
 
-  const handleSaveDraft = async () => {
-    if (!enrollmentId || isSubmitted) return;
-    const now = new Date().toISOString();
-    try {
-      const payload = buildPayload(now);
-      isSaved
-        ? await api.put(`/form-h/${enrollmentId}`, payload)
-        : await api.post("/form-h/", payload);
-      syncFormFTick();
-      try { window.dispatchEvent(new Event("portal:form-f-saved")); } catch (_) { /* ignore */ }
-      setIsSaved(true); setIsEditing(false);
-      setShowSaveSuccess(true);
-      setMessage("Form F saved successfully.");
-      setTimeout(() => setMessage(""), 3000);
-    } catch (err) {
-      const detail = err?.response?.data?.detail || err?.message || "Unknown error";
-      setMessage(`Error saving: ${detail}`);
-    }
+  /** One save to the server. Throws (after showing why) when it did not happen. */
+  const persist = (scans = scanEntries, { allowClear = false } = {}) => {
+    const run = async () => {
+      if (loadState !== "ok") {
+        const why = loadState === "loading"
+          ? "Form F is still loading — wait a moment, then save."
+          : "Form F could not be loaded, so it was not saved (saving now could erase the saved scans). Use Retry.";
+        setMessage(why);
+        throw new Error(why);
+      }
+      try {
+        const payload = buildPayload(new Date().toISOString(), scans, allowClear);
+        const res = recordExists
+          ? await api.put(`/form-h/${enrollmentId}`, payload)
+          : await api.post("/form-h/", payload);
+        baseUpdatedAtRef.current = res?.data?.updated_at || baseUpdatedAtRef.current;
+        setRecordExists(true);
+        setUnsavedScans(false);
+        setScanSaveError("");
+        syncFormFTick(scans);
+        try { window.dispatchEvent(new Event("portal:form-f-saved")); } catch (_) { /* ignore */ }
+        return res;
+      } catch (err) {
+        const detail = err?.response?.data?.detail || err?.message || "Unknown error";
+        setMessage(err?.response?.status === 409 ? `Not saved: ${detail}` : `Error saving: ${detail}`);
+        throw err;
+      }
+    };
+    // One save at a time, so each one carries the version the previous returned.
+    const p = saveChainRef.current.then(run, run);
+    saveChainRef.current = p.catch(() => {});
+    return p;
   };
 
+  const isDirty = () =>
+    loadState === "ok" && !isSubmitted && (!isSaved || isEditing || unsavedScans);
+
+  /** Throws when not saved, so Back / sidebar links stay on the page. */
+  const handleSaveDraft = async () => {
+    if (!enrollmentId || isSubmitted) return;
+    await persist();
+    setIsSaved(true); setIsEditing(false);
+    setShowSaveSuccess(true);
+    setMessage("Form F saved successfully.");
+    setTimeout(() => setMessage(""), 3000);
+  };
+
+  // Back / Form G save only when something changed, and stay if that failed.
   const handlePrevious = async () => {
-    if (!isSubmitted) {
-      try { await handleSaveDraft(); } catch (err) { console.error("Save before back failed:", err); }
+    if (isDirty()) {
+      try { await handleSaveDraft(); } catch (_) { return; }
     }
     navigate(`/metab-renal-vasc-eye-log/${enrollmentId}`);
   };
 
-  useRegisterActiveFormSession(() => !isSubmitted && (!isSaved || isEditing), handleSaveDraft);
+  useRegisterActiveFormSession(isDirty, handleSaveDraft);
+
+  const isDirtyRef = useRef(isDirty);
+  isDirtyRef.current = isDirty;
+  useEffect(() => {
+    const warn = (e) => {
+      if (!isDirtyRef.current()) return undefined;
+      e.preventDefault();
+      e.returnValue = "";
+      return "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
 
   const handleNext = async () => {
-    try {
-      if (!isSubmitted) {
-        const now = new Date().toISOString();
-        const payload = buildPayload(now);
-        isSaved
-          ? await api.put(`/form-h/${enrollmentId}`, payload)
-          : await api.post("/form-h/", payload);
-        syncFormFTick();
-        setIsSaved(true);
-      }
-    } catch (_) {
-      setMessage("Error saving before navigation.");
-      return;
+    if (isDirty()) {
+      try { await persist(); setIsSaved(true); } catch (_) { return; }
     }
     navigate(`/form-g/${enrollmentId}`);
   };
@@ -690,7 +765,21 @@ export default function FormF() {
               )}
             </div>
 
-            {enrichedScans.length === 0 ? (
+            {loadState === "failed" ? (
+              <div className="cu-empty" role="alert">
+                <AlertTriangle size={22} className="cu-empty-icon" />
+                <p>Saved scans could not be loaded. Nothing on this page can be saved until they are.</p>
+                <button type="button" className="cu-btn cu-btn--primary"
+                  onClick={() => setReloadKey(k => k + 1)}>
+                  Retry
+                </button>
+              </div>
+            ) : loadState === "loading" ? (
+              <div className="cu-empty">
+                <Activity size={22} className="cu-empty-icon" />
+                <p>Loading scans…</p>
+              </div>
+            ) : enrichedScans.length === 0 ? (
               <div className="cu-empty">
                 <Activity size={22} className="cu-empty-icon" />
                 <p>No cranial ultrasound scans recorded yet.</p>
@@ -756,6 +845,16 @@ export default function FormF() {
                     })}
                   </tbody>
                 </table>
+              </div>
+            )}
+
+            {unsavedScans && scanSaveError && (
+              <div className="cu-alert cu-alert--warn" role="alert">
+                <AlertTriangle size={14} />
+                <span>
+                  The scan list above is <strong>not saved</strong>: {scanSaveError} Press Save to try
+                  again{scanSaveError.includes("Reload") ? ", or reload the page (unsaved scans will need re-entering)" : ""}.
+                </span>
               </div>
             )}
 
@@ -994,7 +1093,7 @@ export default function FormF() {
           <NotesBox formKey={`form_f_${enrollmentId || "new"}`} disabled={!isFieldEditable} />
 
           {message && (
-            <div className={`cu-message${message.startsWith("Form F saved") ? " cu-message--success" : " cu-message--error"}`}>
+            <div className={`cu-message${(message.startsWith("Form F saved") || message.startsWith("Draft saved")) ? " cu-message--success" : " cu-message--error"}`}>
               {message}
             </div>
           )}
@@ -1026,7 +1125,7 @@ export default function FormF() {
 
         {!isSubmitted && (
           <button type="button" className="btn btn-save btn-outline-blue"
-            onClick={handleSaveDraft}>
+            onClick={() => handleSaveDraft().catch(() => {})}>
             <Save size={15} /> Save
           </button>
         )}
@@ -1034,7 +1133,7 @@ export default function FormF() {
         {!isSubmitted && (
           <button type="button" className="btn btn-draft"
             onClick={async () => {
-              await handleSaveDraft();
+              try { await handleSaveDraft(); } catch (_) { return; }
               setMessage("Draft saved — return any time to complete");
             }}>
             <Save size={15} /> Save for Later
@@ -1055,7 +1154,7 @@ export default function FormF() {
         </div>
 
         <button type="button" className="btn btn-primary"
-          onClick={handleNext} disabled={!isSaved}>
+          onClick={handleNext} disabled={!isSaved || loadState !== "ok"}>
           Form G <ArrowRight size={15} />
         </button>
 
