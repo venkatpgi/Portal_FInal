@@ -138,8 +138,11 @@ RULES: tuple[Rule, ...] = (
     R("h3_fio2", "Form J", "FiO2", "%", "fio2_auc_logs", "fio2_logs", None, None, 21, 100,
       kind="blocks", field="fio2"),
     # Form H
+    # Refuse floor 300 g, as birth weight: a baby who died or was transferred
+    # can weigh under 800 g (Aurangabad, 650 g death, 2026-12-17). 300-999 g
+    # still warns and raises VALUE_OUT_OF_RANGE.
     R("h_discharge_weight", "Form H", "Discharge weight", "g", "neonatal_morbidities", "discharge_weight",
-      1000, 4000, 800, 8000),
+      1000, 4000, 300, 8000),
     R("h_los", "Form H", "Length of stay", "days", "neonatal_morbidities", "total_los_days", None, 150, 0, 365),
     # Form K external hospital visit (audit 2026-12-07; same limits as Form J / Helper 2)
     R("k_fio2", "Form K", "FiO2", "%", "external_hospital_assessments", "fio2", None, None, 21, 100),
