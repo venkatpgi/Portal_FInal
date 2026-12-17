@@ -31,9 +31,10 @@ def test_any_difference_from_check_plus_days_is_flagged():
     assert ga_mismatch([entry()], "PGIMER", cr, date(2026, 12, 10), 38, 6) is not None
 
 
-def test_save_is_never_refused():
+def test_save_needs_a_reason_not_a_refusal_of_the_value():
+    # PI 2026-12-17: any gestation may be saved, with a reason (test_ga_mismatch_reason.py)
     import main
-    assert not hasattr(main, "_refuse_ga_mismatch")
+    assert not hasattr(main, "_refuse_ga_mismatch") and hasattr(main, "_require_ga_mismatch_reason")
 
 
 def test_not_checkable_is_not_a_mismatch():
@@ -77,7 +78,8 @@ def test_data_query():
            "pre_trial": lambda b: b.date_of_birth < date(2026, 10, 14)}
     out = check_birth_ga_mismatch(ctx)
     assert [f["record_key"] for f in out] == ["500"]
-    assert out[0]["facts"] == {"entry": 500, "ga_entry": 1252, "birth_ga": "38w 5d", "expected_ga": "39w 0d"}
+    assert out[0]["facts"] == {"entry": 500, "ga_entry": 1252, "birth_ga": "38w 5d", "expected_ga": "39w 0d",
+                               "reason": None}
     assert "202603680070" not in out[0]["detail"]
     births[0].date_of_birth = date(2026, 10, 1)   # pre-trial
     ga[0].check_date = date(2026, 9, 30)

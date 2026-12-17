@@ -1,7 +1,8 @@
-// Gestation at birth must match the Gestation Log check (PI 2026-12-12); the
-// same rule as backend/ga_birth_check.py: the gestation at the check plus the
-// days to the birth. Any difference, higher or lower, is flagged. Only a
-// warning: the save is never refused; the expected value is offered.
+// Gestation at birth must match the Gestation Log check (PI 2026-12-12/17);
+// the same rule as backend/ga_birth_check.py: the gestation at the check plus
+// one day per calendar day from the Gestation Log entry date to the birth.
+// Any difference, higher or lower, is flagged: the nurse must give a reason
+// to save (PI 2026-12-17) and a data query asks the scientist to check it.
 import { normalizeCr } from "./maternalUid";
 
 const MAX_PREGNANCY_DAYS = 44 * 7 + 6;

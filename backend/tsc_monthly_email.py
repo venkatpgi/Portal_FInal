@@ -99,6 +99,10 @@ def build(db, start: date, end: date) -> dict:
 
 
 def main_(argv=None) -> int:
+    import features
+    if not features.enabled("tsc_report"):
+        print("Monthly TSC report is switched off on this server (FEATURES_OFF); nothing sent.")
+        return 0
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--only")

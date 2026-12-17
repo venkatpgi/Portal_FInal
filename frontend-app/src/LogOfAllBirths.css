@@ -295,5 +295,7 @@
 .lob-ga-mismatch svg { flex: none; margin-top: 2px; }
 .lob-ga-mismatch-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-top: 6px; }
 .lob-ga-mismatch-hint { margin-top: 6px; font-size: 12px; color: #64748b; }
+.lob-ga-reason { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; font-size: 13px; font-weight: 600; color: #7c2d12; }
+.lob-ga-reason textarea { width: 100%; min-width: 280px; font: inherit; font-weight: 400; padding: 6px 8px; border: 1px solid #f59e0b; border-radius: 6px; resize: vertical; }
 
 /* Gestation worked out from the date of birth (PI 2026-12-11) */

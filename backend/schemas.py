@@ -3221,6 +3221,10 @@ class BirthLogEntryCreate(BaseModel):
     # PI 2026-12-10). Used on create only; an edit never moves the link.
     ga_check_id: Optional[int] = None
 
+    # Why the typed gestation at birth differs from the Gestation Log check plus
+    # the days since (PI 2026-12-17): required to save such a birth.
+    ga_mismatch_reason: Optional[str] = None
+
     # Request-only (not a column): the user checked a gestation at birth that
     # differs from the Gestation Log and keeps it (ga_birth_check.py).
     confirm_ga_mismatch: Optional[bool] = None  # ignored since 2026-12-10 (warning only); kept for older clients

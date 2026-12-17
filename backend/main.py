@@ -122,6 +122,7 @@ import dms_sheets
 from routers import shift_report as shift_report_router
 from routers import followup_bookings as followup_bookings_router
 from routers import dry_run_log as dry_run_log_router
+import features
 from routers import followup_list as followup_list_router
 from routers import inbox as inbox_router
 from routers import auth as auth_router
@@ -244,7 +245,7 @@ app.include_router(shift_report_router.router)
 app.include_router(followup_bookings_router.router)
 app.include_router(followup_list_router.router)
 app.include_router(inbox_router.router)
-app.include_router(dry_run_log_router.router)
+app.include_router(dry_run_log_router.router, dependencies=[Depends(features.require("dry_run_log"))])  # training only
 
 
 def _backfill_row_ids() -> None:
@@ -6106,7 +6107,7 @@ def _may_see_ready(key, user) -> bool:
 def _ready_report(key, site, date_from, date_to, db, current_user, terms=None):
     from routers.dashboard import followup_by_baby
     from routers.reports import _scope_sites
-    if key not in ready_reports.REPORT_KEYS:
+    if key not in ready_reports.REPORT_KEYS or not features.ready_report_enabled(key):
         raise HTTPException(status_code=404, detail="No such report")
     sites = _scope_sites(current_user, site)
     if not _may_see_ready(key, current_user):
@@ -6289,7 +6290,7 @@ def list_ready_reports(current_user: User = Depends(get_current_user)):
     from clinical_time import clinical_today
     out = []
     for r in ready_reports.REPORTS:
-        if _may_see_ready(r["key"], current_user):
+        if _may_see_ready(r["key"], current_user) and features.ready_report_enabled(r["key"]):
             # the TSC report's periods: complete ones, newest first
             out.append({**r, "periods": tsc_report.period_options(clinical_today())} if r.get("periods") else r)
     return out
@@ -6331,7 +6332,7 @@ class SpuriousAEDecisionIn(BaseModel):
     reason: Optional[str] = None
 
 
-@app.post("/spurious-ae/decisions")
+@app.post("/spurious-ae/decisions", dependencies=[Depends(features.require("spurious_ae"))])
 def save_spurious_ae_decision(body: SpuriousAEDecisionIn, db: Session = Depends(get_db),
                               current_user: User = Depends(get_current_user)):
     """A site closes (or reopens) one flagged row of the Spurious AE check
@@ -6372,7 +6373,7 @@ def save_spurious_ae_decision(body: SpuriousAEDecisionIn, db: Session = Depends(
                          "at": rec.decided_at.date().isoformat()}}
 
 
-@app.get("/reports/tsc/sent")
+@app.get("/reports/tsc/sent", dependencies=[Depends(features.require("tsc_report"))])
 def list_sent_tsc_reports(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     """Monthly TSC reports as emailed (models.TSCReportCopy), newest first."""
     from models import TSCReportCopy
@@ -6385,7 +6386,7 @@ def list_sent_tsc_reports(db: Session = Depends(get_db), current_user: User = De
              "sent_at": r.sent_at.isoformat() if r.sent_at else None, "recipients": r.recipients} for r in rows]
 
 
-@app.get("/reports/tsc/sent/{copy_id}/pdf")
+@app.get("/reports/tsc/sent/{copy_id}/pdf", dependencies=[Depends(features.require("tsc_report"))])
 def download_sent_tsc_report(copy_id: int, db: Session = Depends(get_db),
                              current_user: User = Depends(get_current_user)):
     """The PDF exactly as emailed; the download is audited like other reports."""
@@ -11103,6 +11104,42 @@ def _ga_entry_for_birth(db, ga_check_id, site_name, birth_order):
     return entry
 
 
+GA_REASON_FIELDS = ("gestation_weeks", "gestation_days", "date_of_birth", "mother_uid")
+
+
+def _require_ga_mismatch_reason(db, site_name, values: dict, ga_check_id, before: dict | None = None):
+    """Gestation at birth typed in the Log of All Births vs the Gestation Log check
+    plus one day per calendar day since (PI 2026-12-17). A difference either way
+    needs a reason to save (422 otherwise); the BIRTH_GA_MISMATCH data query is
+    raised anyway so the scientist can check the reason. A reason is cleared when
+    the gestation agrees. An edit that changes none of the fields the check uses
+    keeps an older entry's state (entries saved before reasons were asked)."""
+    from ga_birth_check import ga_mismatch, log_rows
+    m = ga_mismatch(log_rows(db, site_name), site_name, values.get("mother_uid"), values.get("date_of_birth"),
+                    values.get("gestation_weeks"), values.get("gestation_days"), ga_check_id)
+    reason = (values.get("ga_mismatch_reason") or "").strip()
+    if not m:
+        values["ga_mismatch_reason"] = None
+        return
+    values["ga_mismatch_reason"] = reason or None
+    if reason:
+        return
+    if before is not None and all(_ga_same(before.get(k), values.get(k)) for k in GA_REASON_FIELDS):
+        return
+    raise HTTPException(status_code=422, detail=(
+        f"{m['message']} Enter the reason in the box under the gestation to save; "
+        "the scientist will be asked to check it."))
+
+
+def _ga_same(a, b):
+    from datetime import date as _date
+    if isinstance(a, _date) and isinstance(b, str):
+        return a.isoformat() == b[:10]
+    if isinstance(b, _date) and isinstance(a, str):
+        return b.isoformat() == a[:10]
+    return (a if a not in ("",) else None) == (b if b not in ("",) else None)
+
+
 def _mark_cr_pending(record):
     record.cr_pending = not normalize_cr(record.mother_uid)
     if isinstance(record, BirthLogEntry):
@@ -11136,6 +11173,7 @@ def create_birth_log_entry(
                                        "or tick 'This is a genuinely separate record'")
     if data.ga_check_id is not None:
         _ga_entry_for_birth(db, data.ga_check_id, site_name, payload.get("birth_order"))
+    _require_ga_mismatch_reason(db, site_name, payload, data.ga_check_id)
     record = BirthLogEntry(**payload, site_name=site_name, entered_by=current_user.username,
                            ga_check_id=data.ga_check_id)
 
@@ -11181,6 +11219,12 @@ def update_birth_log_entry(
                          allow=bool(data.allow_duplicate_cr),
                          override_hint=", set the Birth order for a twin/triplet/quadruplet, "
                                        "or tick 'This is a genuinely separate record'")
+    if "ga_mismatch_reason" not in data.model_fields_set:   # older page / tablet: keep the saved reason
+        payload.pop("ga_mismatch_reason", None)
+    before = {k: getattr(record, k, None) for k in GA_REASON_FIELDS}
+    merged = {**{k: getattr(record, k, None) for k in GA_REASON_FIELDS + ("ga_mismatch_reason",)}, **payload}
+    _require_ga_mismatch_reason(db, record.site_name, merged, record.ga_check_id, before=before)
+    payload["ga_mismatch_reason"] = merged["ga_mismatch_reason"]
     for key, value in payload.items():
         setattr(record, key, value)
 
