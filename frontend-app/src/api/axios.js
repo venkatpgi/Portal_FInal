@@ -1,4 +1,5 @@
 import axios from "axios";
+import { isStaleFormRefusal, handleStaleFormRefusal } from "../utils/staleFormSave";
 
 const api = axios.create({
   baseURL: process.env.REACT_APP_API_URL || "http://127.0.0.1:8000",
@@ -81,6 +82,13 @@ api.interceptors.response.use(
       }
 
       clearAuthAndRedirect();
+    }
+
+    // A form save refused because this page does not hold the saved copy
+    // (backend/row_version.py): ask which answers to keep and send it again,
+    // so nothing typed is lost (utils/staleFormSave.js).
+    if (isStaleFormRefusal(error)) {
+      return handleStaleFormRefusal(error, (cfg) => api(cfg));
     }
 
     // FIX: this used to swallow a 404 from ANY method (GET/PUT/POST/DELETE)

@@ -104,7 +104,7 @@ from models import (
 from schemas import ScreeningCreate, ScreeningClinicalOut, ScreeningOut, PregnancyFollowUpUpdate, BirthResuscitationCreate,MetabRenalVascEyeDayCreate, MetabRenalVascEyeDaySubmit, MinimalMonitoringDayCreate, MinimalMonitoringDayOut, BirthResuscitationOut, MaternalDetailsCreate, MaternalDetailsOut, PostnatalDay1Create, PostnatalDay1Out,NICUAdmissionCreate,NICUAdmissionOut,NeonatalMorbiditiesCreate,NeonatalMorbiditiesOut,StudyOutcomesCreate, CranialUSGCreate, CranialUSGSubmit, StudyOutcomesOut,CranialUltrasoundCreate, CranialUltrasoundOut,ROPScreeningCreate, ROPScreeningOut,CompositeOutcomeCreate, CompositeOutcomeOut, ExternalHospitalAssessmentCreate, ExternalHospitalAssessmentOut, FiO2AUCLogCreate, FiO2AUCLogOut, RespCVNeuroLogCreate,RespCVNeuroDayCreate, RespCVNeuroDaySubmit, DischargeUpdate, EndOfStayRecord, RespCVNeuroLogOut,InfectGIHemaLogCreate, InfectGIHemaLogOut,MetabRenalVascEyeLogCreate,MetabRenalVascEyeLogOut,SAEReportCreate, SAEReportOut, AdverseEventsCreate, AdverseEventsOut ,SAEListCreate, SAEListOut, AdverseEventRow, SAEListRow, UserCreate, UserUpdate, UserOut, UserRosterOut, SitePiContactOut, LoginRequest, LoginResponse, RefreshTokenRequest, TokenRefreshResponse, RespiratoryLogCreate, RespiratoryLogBulkCreate, InfectGIHemaDayCreate, InfectGIHemaDaySubmit,  SteroidDataCreate, FirebaseScreeningImportCreate, MRIBrainCreate, MRIBrainSubmit, MRIBrainOut, BlenderSummaryCreate, BlenderSummarySubmit, BlenderSummaryOut, HelperFormRecordOut, HelperFormRecordsPage, BirthLogEntryCreate, BirthLogEntryOut, GACheckEntryCreate, GACheckEntryOut, GACheckLinkRequest
 from pydantic import BaseModel
 from typing import Optional, List
-from row_version import base_row_version, refuse_stale_save, row_version, stamp, versioned
+from row_version import StaleFormSave, base_row_version, merge_stale_save, prune_snapshots, row_version, stamp, versioned
 from deps import (
     get_current_user, is_superadmin, is_global, is_oversight, require_superadmin, ensure_same_site,
     ALL_ROLES, ROLE_SUPERADMIN, ROLE_SITE_PI, ROLE_SITE_SCIENTIST,
@@ -266,16 +266,40 @@ def _backfill_row_ids() -> None:
 
 
 
-def guard_form_save(db, model, enrollment_id, row_base, what, check_version=True, **match):
-    """409 if the page saving does not hold the saved copy of this form (row_version.py).
-    Runs before anything is written. Called directly (not as a route), row_base
-    is not a header string: no check, as before."""
+def guard_form_save(db, model, enrollment_id, row_base, what, check_version=True, *,
+                    data=None, user=None, none_is_skip=False, **match):
+    """Before anything is written: the page saving must hold the saved copy of
+    this form, else its save is merged field by field or refused with the
+    clashing fields (row_version.py). The saved row is locked until the save
+    commits, so two saves cannot both pass on the same copy. Called directly
+    (not as a route), row_base is not a header string: no check, as before."""
     if not isinstance(row_base, str):
         return
-    rows = (db.query(model).filter(model.enrollment_id == enrollment_id).filter_by(**match)
-            .order_by(model.id.desc()).all())
-    refuse_stale_save(rows[0] if rows else None, row_base, what, others=rows[1:],
-                      check_version=check_version)
+    if row_base == "unknown":
+        logger.warning("Save of %s for %s sent row version 'unknown': not checked", what, enrollment_id)
+        return
+    record = (db.query(model).filter(model.enrollment_id == enrollment_id).filter_by(**match)
+              .order_by(model.id.desc()).with_for_update().first())
+    if record is None:
+        return
+    if not check_version:
+        # Rows of these forms are merged by row id; only a page that never loaded them is refused.
+        if row_base == "none":
+            raise StaleFormSave(
+                f"{what} already has saved data that this page has not loaded (the page may not have "
+                "loaded properly, or someone else saved it first). Nothing was saved.", [], True)
+        return
+    if row_base != "none" and row_base == row_version(record):
+        return
+    merge_stale_save(db, record, row_base, data, what, user=user, none_is_skip=none_is_skip)
+
+
+@app.exception_handler(StaleFormSave)
+async def stale_form_save_handler(request: Request, exc: StaleFormSave):
+    return JSONResponse(status_code=409, content={
+        "detail": exc.detail, "code": "stale_form",
+        "no_saved_copy": exc.no_saved_copy, "conflicts": exc.conflicts,
+    })
 
 
 @app.on_event("startup")
@@ -304,6 +328,14 @@ def on_startup_migrations():
         _backfill_row_ids()
     except Exception as exc:
         logger.warning("Row id backfill skipped: %s", exc)
+
+    try:
+        with SessionLocal() as db:
+            n = prune_snapshots(db)
+        if n:
+            logger.info("Pruned %s old form version fingerprint(s)", n)
+    except Exception as exc:
+        logger.warning("Form version fingerprint prune skipped: %s", exc)
 
     try:
         from crypto import _get_fernet
@@ -2051,7 +2083,7 @@ def create_birth_resuscitation(
     _check_baby_number(data.baby_number, data.number_of_babies)
     enrollment_id = resolve_birth_enrollment_id(data)
     require_enrollment_access(enrollment_id, db, current_user)
-    guard_form_save(db, BirthResuscitation, enrollment_id, row_base, "Form B")
+    guard_form_save(db, BirthResuscitation, enrollment_id, row_base, "Form B", data=data, user=current_user, none_is_skip=True)
     require_valid_enrollment_id_format(enrollment_id)
     require_eligible_screening_for_form_b(db, data.screening_id)
     # Re-bind so payload / DB row use the resolved id (incl. NR- placeholders).
@@ -2278,7 +2310,7 @@ def update_birth_resuscitation(
     row_base: Optional[str] = Depends(base_row_version),
 ):
     require_enrollment_access(enrollment_id, db, current_user)
-    guard_form_save(db, BirthResuscitation, enrollment_id, row_base, "Form B")
+    guard_form_save(db, BirthResuscitation, enrollment_id, row_base, "Form B", data=updated_data, user=current_user, none_is_skip=True)
     require_valid_enrollment_id_format(enrollment_id)
     entry = db.query(BirthResuscitation).filter(
         BirthResuscitation.enrollment_id == enrollment_id
@@ -2394,7 +2426,7 @@ def create_maternal_details(
     row_base: Optional[str] = Depends(base_row_version),
 ):
     require_enrollment_access(data.enrollment_id, db, current_user)
-    guard_form_save(db, MaternalDetails, data.enrollment_id, row_base, "Form C")
+    guard_form_save(db, MaternalDetails, data.enrollment_id, row_base, "Form C", data=data, user=current_user)
     _refuse_form_c_without_ppv(db, data.enrollment_id)
     payload = split_and_store_pii(
         db,
@@ -2444,7 +2476,7 @@ def update_maternal_details(
     row_base: Optional[str] = Depends(base_row_version),
 ):
     require_enrollment_access(enrollment_id, db, current_user)
-    guard_form_save(db, MaternalDetails, enrollment_id, row_base, "Form C")
+    guard_form_save(db, MaternalDetails, enrollment_id, row_base, "Form C", data=data, user=current_user)
     _refuse_form_c_without_ppv(db, enrollment_id)
     record = (
         db.query(MaternalDetails)
@@ -2530,7 +2562,7 @@ def create_postnatal_day1(
     row_base: Optional[str] = Depends(base_row_version),
 ):
     require_enrollment_access(data.enrollment_id, db, current_user)
-    guard_form_save(db, PostnatalDay1, data.enrollment_id, row_base, "Form D")
+    guard_form_save(db, PostnatalDay1, data.enrollment_id, row_base, "Form D", data=data, user=current_user)
     payload = split_and_store_pii(
         db,
         data.model_dump(exclude_unset=True),
@@ -2592,7 +2624,7 @@ def update_postnatal_day1(
     row_base: Optional[str] = Depends(base_row_version),
 ):
     require_enrollment_access(enrollment_id, db, current_user)
-    guard_form_save(db, PostnatalDay1, enrollment_id, row_base, "Form D")
+    guard_form_save(db, PostnatalDay1, enrollment_id, row_base, "Form D", data=data, user=current_user)
     record = db.query(PostnatalDay1).filter(
         PostnatalDay1.enrollment_id == enrollment_id
     ).order_by(PostnatalDay1.id.desc()).first()
@@ -2727,7 +2759,7 @@ def create_nicu_admission(
     row_base: Optional[str] = Depends(base_row_version),
 ):
     require_enrollment_access(data.enrollment_id, db, current_user)
-    guard_form_save(db, NICUAdmission, data.enrollment_id, row_base, "Form E")
+    guard_form_save(db, NICUAdmission, data.enrollment_id, row_base, "Form E", data=data, user=current_user)
     _validate_admission_after_birth(db, data.enrollment_id, data.admission_datetime)
     payload = split_and_store_pii(
         db,
@@ -2788,7 +2820,7 @@ def update_nicu_admission(
     row_base: Optional[str] = Depends(base_row_version),
 ):
     require_enrollment_access(enrollment_id, db, current_user)
-    guard_form_save(db, NICUAdmission, enrollment_id, row_base, "Form E")
+    guard_form_save(db, NICUAdmission, enrollment_id, row_base, "Form E", data=data, user=current_user)
     _validate_admission_after_birth(db, enrollment_id, data.admission_datetime)
     update_data = data.model_dump(exclude_unset=True)
     _guard_completion_flags_on_partial_update(update_data)
@@ -2967,7 +2999,7 @@ def create_neonatal_morbidities(
     row_base: Optional[str] = Depends(base_row_version),
 ):
     require_enrollment_access(data.enrollment_id, db, current_user)
-    guard_form_save(db, NeonatalMorbidities, data.enrollment_id, row_base, "Form H")
+    guard_form_save(db, NeonatalMorbidities, data.enrollment_id, row_base, "Form H", data=data, user=current_user)
     # Upsert against the newest row for this enrollment so revisit+save never
     # writes an older duplicate while the UI loads the latest.
     existing = (
@@ -2999,7 +3031,7 @@ def update_neonatal_morbidities(
     row_base: Optional[str] = Depends(base_row_version),
 ):
     require_enrollment_access(enrollment_id, db, current_user)
-    guard_form_save(db, NeonatalMorbidities, enrollment_id, row_base, "Form H")
+    guard_form_save(db, NeonatalMorbidities, enrollment_id, row_base, "Form H", data=data, user=current_user)
     record = (
         db.query(NeonatalMorbidities)
         .filter(NeonatalMorbidities.enrollment_id == enrollment_id)
@@ -6673,7 +6705,7 @@ def create_study_outcomes(
     row_base: Optional[str] = Depends(base_row_version),
 ):
     require_enrollment_access(data.enrollment_id, db, current_user)
-    guard_form_save(db, StudyOutcomes, data.enrollment_id, row_base, "Form I")
+    guard_form_save(db, StudyOutcomes, data.enrollment_id, row_base, "Form I", data=data, user=current_user)
     # Upsert, same pattern as neonatal-morbidities: Form I is one
     # comprehensive record per enrollment filled incrementally across
     # sessions (36/40/44-week follow-ups), not a repeatable-events list,
@@ -6737,7 +6769,7 @@ def create_rop_screening(
     row_base: Optional[str] = Depends(base_row_version),
 ):
     require_enrollment_access(data.enrollment_id, db, current_user)
-    guard_form_save(db, ROPScreening, data.enrollment_id, row_base, "Form G")
+    guard_form_save(db, ROPScreening, data.enrollment_id, row_base, "Form G", data=data, user=current_user)
 
     existing = (
         db.query(ROPScreening)
@@ -6843,7 +6875,7 @@ def upsert_external_hospital_assessment(
         raise HTTPException(status_code=400, detail="assessment_weeks must be a positive number")
     weeks = int(data.assessment_weeks)
     guard_form_save(db, ExternalHospitalAssessment, data.enrollment_id, row_base,
-                    f"Form J ({weeks}-week visit)", assessment_weeks=weeks)
+                    f"Form J ({weeks}-week visit)", assessment_weeks=weeks, data=data, user=current_user)
 
     existing = (
         db.query(ExternalHospitalAssessment)
@@ -7667,7 +7699,7 @@ def create_adverse_events(
 ):
     """Upsert AE form by enrollment_id (one record per enrollment)."""
     require_enrollment_access(data.enrollment_id, db, current_user)
-    guard_form_save(db, AdverseEvents, data.enrollment_id, row_base, "The AE form", check_version=False)
+    guard_form_save(db, AdverseEvents, data.enrollment_id, row_base, "The AE form", check_version=False, data=data, user=current_user)
 
     allowed = set(AdverseEvents.__table__.columns.keys()) - {
         "id", "created_at", "updated_at",
@@ -7741,7 +7773,7 @@ def update_adverse_events(
     row_base: Optional[str] = Depends(base_row_version),
 ):
     require_enrollment_access(enrollment_id, db, current_user)
-    guard_form_save(db, AdverseEvents, enrollment_id, row_base, "The AE form", check_version=False)
+    guard_form_save(db, AdverseEvents, enrollment_id, row_base, "The AE form", check_version=False, data=data, user=current_user)
     record = (
         db.query(AdverseEvents)
         .filter(AdverseEvents.enrollment_id == enrollment_id)
@@ -7957,7 +7989,7 @@ def create_sae_list(
 ):
     """Upsert SAE listing by enrollment_id (one record per enrollment)."""
     require_enrollment_access(data.enrollment_id, db, current_user)
-    guard_form_save(db, SAEList, data.enrollment_id, row_base, "The SAE list", check_version=False)
+    guard_form_save(db, SAEList, data.enrollment_id, row_base, "The SAE list", check_version=False, data=data, user=current_user)
 
     allowed = set(SAEList.__table__.columns.keys()) - {
         "id", "created_at", "updated_at",
@@ -8088,7 +8120,7 @@ def update_sae_list(
     row_base: Optional[str] = Depends(base_row_version),
 ):
     require_enrollment_access(enrollment_id, db, current_user)
-    guard_form_save(db, SAEList, enrollment_id, row_base, "The SAE list", check_version=False)
+    guard_form_save(db, SAEList, enrollment_id, row_base, "The SAE list", check_version=False, data=data, user=current_user)
     record = (
         db.query(SAEList)
         .filter(SAEList.enrollment_id == enrollment_id)
@@ -10777,7 +10809,7 @@ def create_form_k(
     row_base: Optional[str] = Depends(base_row_version),
 ):
     require_enrollment_access(data.enrollment_id, db, current_user)
-    guard_form_save(db, MRIBrainAssessment, data.enrollment_id, row_base, "Form K")
+    guard_form_save(db, MRIBrainAssessment, data.enrollment_id, row_base, "Form K", data=data, user=current_user)
 
     allowed = set(MRIBrainAssessment.__table__.columns.keys()) - {
         "id", "created_at", "updated_at", "submitted_at", "submitted_by",
@@ -10834,7 +10866,7 @@ def update_form_k(
     row_base: Optional[str] = Depends(base_row_version),
 ):
     require_enrollment_access(enrollment_id, db, current_user)
-    guard_form_save(db, MRIBrainAssessment, enrollment_id, row_base, "Form K")
+    guard_form_save(db, MRIBrainAssessment, enrollment_id, row_base, "Form K", data=data, user=current_user)
     record = (
         db.query(MRIBrainAssessment)
         .filter(MRIBrainAssessment.enrollment_id == enrollment_id)
@@ -10902,7 +10934,7 @@ def create_form_l(
 ):
     _reject_frozen_form_m()
     require_enrollment_access(data.enrollment_id, db, current_user)
-    guard_form_save(db, BlenderStudySummary, data.enrollment_id, row_base, "Form L")
+    guard_form_save(db, BlenderStudySummary, data.enrollment_id, row_base, "Form L", data=data, user=current_user)
 
     allowed = set(BlenderStudySummary.__table__.columns.keys()) - {
         "id", "created_at", "updated_at", "submitted_at", "submitted_by",
@@ -10966,7 +10998,7 @@ def update_form_l(
 ):
     _reject_frozen_form_m()
     require_enrollment_access(enrollment_id, db, current_user)
-    guard_form_save(db, BlenderStudySummary, enrollment_id, row_base, "Form L")
+    guard_form_save(db, BlenderStudySummary, enrollment_id, row_base, "Form L", data=data, user=current_user)
     record = (
         db.query(BlenderStudySummary)
         .filter(BlenderStudySummary.enrollment_id == enrollment_id)
