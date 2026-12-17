@@ -312,7 +312,8 @@ stopwatch (table `dry_run_log`, `routers/dry_run_log.py`, page `DryRunLog.jsx`).
   gestation at the Gestation Log entry + one day per calendar day from the entry date to the date of birth. When
   the typed gestation differs (either way) the form shows the check message and a reason box; the save is refused
   (422) until a reason is given (`birth_log_all_births.ga_mismatch_reason`), and the BIRTH_GA_MISMATCH data query
-  is raised anyway, quoting the reason, so the scientist can check it is genuine. A reason is cleared when the
+  is raised anyway, quoting the reason, so the scientist can check it is genuine. Prospective (PI 2026-12-17):
+  births saved before the rule get no new query (only those whose query was already open keep it). A reason is cleared when the
   gestation agrees. An edit that changes none of gestation, date of birth or CR number saves without a reason
   (entries saved before 2026-12-17); an edit from a client that does not send the reason keeps the saved one.
   `confirm_ga_mismatch` is accepted and ignored (older clients). Tablet: must send `ga_mismatch_reason`.
