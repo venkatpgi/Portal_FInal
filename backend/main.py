@@ -9,7 +9,7 @@ from datetime import datetime, date, time, timedelta, timezone
 from birth_time_rules import birth_time_error
 from discharge_rules import discharge_error
 from study_outcome_rules import DEATHS, OTHER_DATES, study_outcome_errors
-from fio2_auc_rules import fio2_log_errors, fio2_totals
+from fio2_auc_rules import fio2_log_errors, fio2_totals, oxygen_exposure
 from external_visit_rules import DATES as VISIT_DATES, visit_errors, visit_week_error
 import random, string
 import json
@@ -2987,8 +2987,44 @@ def apply_form_h_changes(db: Session, record, changes: dict) -> None:
         if err:
             raise HTTPException(status_code=422, detail=err)
     for key, value in changes.items():
-        if hasattr(record, key) and key != "enrollment_id":
+        if hasattr(record, key) and key != "enrollment_id" and key != "oxygen_exposure":
             setattr(record, key, value)
+    # Q49 Integrated Oxygen Exposure comes from the Form J sheets, never from
+    # the page (2026-12-17). A record whose baby has no FiO2 hours logged keeps
+    # what it had (an old hand-typed value stays readable).
+    value = form_h_oxygen_exposure(db, record.enrollment_id or changes.get("enrollment_id"))
+    if value is not None:
+        record.oxygen_exposure = value
+
+
+def form_h_oxygen_exposure(db: Session, enrollment_id):
+    fio2 = (db.query(FiO2AUC).filter(FiO2AUC.enrollment_id == enrollment_id)
+            .order_by(FiO2AUC.created_at.desc()).first()) if enrollment_id else None
+    return oxygen_exposure(fio2.fio2_logs) if fio2 else None
+
+
+@app.get("/neonatal-morbidities/oxygen-exposure/{enrollment_id}")
+def get_form_h_oxygen_exposure(
+    enrollment_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Q49 as the server works it out, for the read-only Form H field."""
+    require_enrollment_access(enrollment_id, db, current_user)
+    fio2 = (db.query(FiO2AUC).filter(FiO2AUC.enrollment_id == enrollment_id)
+            .order_by(FiO2AUC.created_at.desc()).first())
+    logs = fio2.fio2_logs if fio2 else []
+    days = sorted({int(n) for l in (logs or []) if isinstance(l, dict)
+                   for n in [_fio2_day_num(l)] if n is not None
+                   and oxygen_exposure([l]) is not None})
+    return {"oxygen_exposure": oxygen_exposure(logs), "days": days}
+
+
+def _fio2_day_num(log):
+    try:
+        return int(float(str(log.get("day"))))
+    except (TypeError, ValueError):
+        return None
 
 
 @app.post("/neonatal-morbidities/", response_model=NeonatalMorbiditiesOut)
@@ -5046,10 +5082,9 @@ def get_resp_prefill(
       is a meaningfully different and higher-stakes kind of derivation
       than everything else in this endpoint and deserves its own
       dedicated design pass rather than being folded in here.
-    - oxygen_exposure ("Integrated Oxygen Exposure"): this appears to
-      correspond to FiO2 AUC data captured in a completely different
-      helper form (fio2_auc_logs / Helper 3), outside the 3 day-log
-      tables this whole auto-fill project has used — not pulled in here.
+    - oxygen_exposure ("Integrated Oxygen Exposure"): filled from Form J
+      by /neonatal-morbidities/oxygen-exposure and on every Form H save
+      (fio2_auc_rules.oxygen_exposure), not here.
     - pneumothorax_side: no laterality in the day log.
     - rx_sildenafil/rx_ino/rx_miliri/rx_vaso/rx_other(_text): no
       specific PPHN treatment drug tracked in the day log.

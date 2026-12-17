@@ -55,6 +55,25 @@ def fio2_totals(logs) -> dict:
     }
 
 
+def oxygen_exposure(logs):
+    """Form H Q49 "Integrated Oxygen Exposure" (2026-12-17, unit chosen by the
+    user): area under the FiO2 curve in % x hours, i.e. sum(FiO2 % x hours)
+    over every row of every day on the Oxygen Related Outcomes sheets (Form J,
+    08:00 to 08:00, no day cap). 40 % for 7 days = 6720. Same rows as
+    fio2_totals (total_auc x 100), one decimal. None when no hours are
+    logged, so a record without sheets keeps what it had. Same formula as
+    frontend-app/src/utils/oxygenExposure.js."""
+    hours = pct_hours = 0.0
+    for log in logs or []:
+        for r in _rows(log):
+            f, d = _num(r.get("fio2")), _num(r.get("dur"))
+            if d is None or d <= 0:
+                continue
+            hours += d
+            pct_hours += (f or 0) * d
+    return round(pct_hours, 1) if hours > 0 else None
+
+
 def _key(log) -> tuple:
     return (str(log.get("day")), str(log.get("block") or ""))
 
