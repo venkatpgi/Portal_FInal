@@ -451,6 +451,24 @@ FOLLOWUP_QUERY = text(f"""
 """)
 
 
+# SAE outcomes that end the SAE. "Resolved with Sequelae" has ended too.
+SAE_CLOSED_OUTCOMES = ("recovered", "resolved", "resolved with sequelae", "fatal")
+
+
+def sae_is_open(outcome, ongoing) -> bool:
+    """Dashboard "Open SAEs": the SAE has no final outcome yet.
+
+    A Fatal SAE is closed even though it is stored as ongoing: since the PI's
+    rule of 2026-12-04 an SAE that led to the death is "ongoing at death"
+    (Form Y), which made every death SAE count as open (Aurangabad,
+    2026-12-17). Resolving / Not Resolved / blank stay open.
+    """
+    out = (outcome or "").strip().lower()
+    if out == "fatal":
+        return False
+    return bool(ongoing) or out not in SAE_CLOSED_OUTCOMES
+
+
 def _as_date(value):
     """Normalise a DB date value that may come back as a date, datetime, or
     ISO string depending on driver/dialect."""
@@ -2417,7 +2435,6 @@ def get_ops_summary(
         if site_set:
             if not site or site not in site_set:
                 continue
-        resolved = (r["outcome"] or "").lower() in ("recovered", "resolved", "fatal")
         sae_rows.append({
             "id": f"SAE-{r['id']}",
             "enrollment_id": r["enrollment_id"],
@@ -2427,7 +2444,7 @@ def get_ops_summary(
             "outcome": r["outcome"] or "—",
             "report_type": r["report_type"] or "—",
             "ongoing": bool(r["ongoing"]),
-            "open": bool(r["ongoing"]) or not resolved,
+            "open": sae_is_open(r["outcome"], r["ongoing"]),
         })
     open_saes = sum(1 for s in sae_rows if s["open"])
 
