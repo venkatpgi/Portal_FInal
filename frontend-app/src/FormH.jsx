@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from "react"
 import { flushSync } from "react-dom";
 import { useLocation, useNavigate} from "react-router-dom";
 import api from "./api/axios";
+import { compareDischargeWeight } from "./utils/dischargeWeightCheck";
 import { NO_SAVED_FORM, rowVersionOf, withRowVersion, noteSavedVersion } from "./utils/rowVersion";
 import { useFormProgress } from "./context/FormProgressContext";
 import "./styles/global.css";
@@ -5661,6 +5662,21 @@ const num = (v) => {
 const H12_AUTO = ["total_los", "nicu_days", "o2_days", "vent_days", "cpap_days",
   "pn_days_summary", "age_full_feeds_summary", "discharge_weight"];
 const [courseFill, setCourseFill] = useState(null);
+// Last DMS weight on or before the discharge / death date (PI 2026-12-17)
+const [dmsAtDischarge, setDmsAtDischarge] = useState(null);
+useEffect(() => {
+  const dd = String(formData.discharge_date || "").slice(0, 10);
+  if (!enrollmentId || !/^\d{4}-\d{2}-\d{2}$/.test(dd)) { setDmsAtDischarge(null); return undefined; }
+  let alive = true;
+  api.get(`/minimal-monitoring/${enrollmentId}/latest-weight-kg/${dd}`)
+    .then((r) => { if (alive) setDmsAtDischarge({ kg: r.data?.weight_kg ?? null, date: r.data?.date ?? null }); })
+    .catch(() => { if (alive) setDmsAtDischarge(null); });
+  return () => { alive = false; };
+}, [enrollmentId, formData.discharge_date]);
+const dischargeWeightMsg = dmsAtDischarge
+  ? compareDischargeWeight(formData.outcome, formData.discharge_weight, formData.discharge_date,
+      dmsAtDischarge.kg, dmsAtDischarge.date)
+  : null;
 const [courseAuto, setCourseAuto] = useState({});   // name -> { value, note }
 const fetchCoursePrefill = async () => {
   if (!enrollmentId) return;
@@ -11775,11 +11791,17 @@ const peripheralStatus= getPeripheralStatus();
         <input
           type="number"
           name="discharge_weight"
+          data-range={formData.outcome === "Died" ? "h_discharge_weight_died" : "h_discharge_weight"}
           value={formData.discharge_weight || ""}
           onChange={handleChange}
           onBlur={handleBlur}
         />
         {courseHint("discharge_weight")}
+        {dischargeWeightMsg && (
+          <div className={dischargeWeightMsg.level === "flag" ? "fh-dw-flag" : "fh-dw-note"} role="status">
+            {dischargeWeightMsg.message}
+          </div>
+        )}
         {errors.discharge_weight && (
           <div className="error-text">{errors.discharge_weight}</div>
         )}

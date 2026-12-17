@@ -43,7 +43,15 @@ The server check (`range_rules.install()`, a SQLAlchemy `before_flush` listener)
 | Helper 4 | pH (added 2026-11-28) | | 6.8–7.6 | 6.5–7.9 |
 | Form J | Hourly FiO₂, typed or copied from the DMS (added 2026-11-28) | % | — | 21–100 |
 | Helper 4 | Urine output | ml/kg/hr | 0.5–6 | above 15 (`value_ranges.py`, chapter 03) |
-| H | Discharge weight | g | 1000–4000 | 300–8000 (floor as birth weight: deaths and transfers can weigh under 800 g; #156, 2026-12-17) |
+| H | Discharge weight | g | 1000–4000 (not for a baby who died) | 300–8000 (floor as birth weight: deaths and transfers can weigh under 800 g; #156, 2026-12-17) |
+
+**Discharge weight vs the last DMS weight** (PI 2026-12-17, `discharge_weight_check.py` = `utils/dischargeWeightCheck.js`):
+the last DMS weight on or before the discharge date (for a death, the date of death) is compared with the Form H weight.
+Baby did not die (discharged, back referred, transferred, LAMA): more than 5% either way shows a message under the box and
+raises a DISCHARGE_WEIGHT_VS_DMS data query; the save is never refused. Baby died: any weight from 300 g is accepted (also
+below birth weight) with no "low" warning or VALUE_OUT_OF_RANGE query; only more than 20% from the DMS weight is queried (a
+typing slip). A DMS weight more than 3 days before the date is not compared (a preterm can gain about 2% a day); the form
+says so for a live baby, no query. Below 300 g is still refused and, for older saves, queried (e.g. 0 g).
 | H | Length of stay | days | up to 150 | 0–365 |
 
 ## Data queries (`data_checks.py`)

@@ -508,6 +508,10 @@ def check_value_out_of_range(ctx):
             kg = ctx["weight_kg"].get(eid) if rule.kind == "per_kg" else None
             bad = [(d, t, v, rr.level(rule, v)) for d, t, v in rr.values_of(rule, r.get(rule.attr), kg)]
             bad = [b for b in bad if b[3]]
+            if rule.key == "h_discharge_weight" and (r.get("outcome") or "").strip() == "Died":
+                # PI 2026-12-17: a baby who died may weigh under 1000 g; only
+                # below 300 g is queried here (DISCHARGE_WEIGHT_VS_DMS does the rest)
+                bad = [b for b in bad if b[3] == "impossible"]
             if not bad:
                 continue
             by_day = defaultdict(list)
@@ -524,6 +528,30 @@ def check_value_out_of_range(ctx):
                     f"{eid} {rule.form}{where}: {rule.label} {vals}. Expected {rr.expected(rule)}{unit}. Check the "
                     "chart: correct the value, or confirm it is right.",
                     {"values": [[t, v] for t, v, _l in items]}, ctx["now"]))
+    return out
+
+
+def check_discharge_weight_vs_dms(ctx):
+    """Form H discharge weight vs the last DMS weight (discharge_weight_check.py,
+    PI 2026-12-17): more than 5% (died: 20%) from a DMS weight at most 3 days old."""
+    from discharge_weight_check import compare
+    out = []
+    for r in ctx["ranged_rows"].get("neonatal_morbidities", []):
+        w, dd = r.get("discharge_weight"), r.get("discharge_date")
+        if w is None or not dd:
+            continue
+        cut = str(dd)[:10]
+        last = None
+        for d, t, kg in ctx["dms_weights"].get(r["enrollment_id"], []):
+            if d <= cut and (last is None or (d, t) > (last[0], last[1])):
+                last = (d, t, kg)
+        m = compare(r.get("outcome"), w, dd, last[2] if last else None, last[0] if last else None)
+        if not m or m["level"] != "flag":
+            continue
+        out.append(finding(r["site_name"], "enrollment", r["enrollment_id"],
+                           "Form H discharge weight differs from the last DMS weight",
+                           f"{r['enrollment_id']} Form H ({r.get('outcome') or 'outcome blank'}): {m['message'].replace(' a data query will ask the site to confirm.', ' correct whichever is wrong, or confirm it is right.')}",
+                           {"weight": float(w), "dms_g": m["dms_g"], "dms_date": m["dms_date"]}, ctx["now"]))
     return out
 
 
@@ -836,6 +864,8 @@ CHECKS = [
     Check("DEATH_NOT_CARRIED", "Safety", "Death or discharge from the daily sheet not carried into Helper 4, Form H, I, K or the SAE report",
           check_death_not_carried),
     Check("LOG_AFTER_STAY_END", "Clinical consistency", "DMS or Helper entries after death or discharge", check_entries_after_stay_end),
+    Check("DISCHARGE_WEIGHT_VS_DMS", "Clinical consistency",
+          "Form H discharge weight more than 5% (death: 20%) from the last DMS weight", check_discharge_weight_vs_dms),
     Check("MISSED_AE_IN_LOGS", "Safety", "Abnormal values in the daily logs with no AE reported",
           check_missed_ae_in_logs, raise_after=AMBER_AFTER),
     Check("FORM_C_INCOMPLETE", "Form timeliness", "Form C (maternal details) not complete", _incomplete("Form C", "maternal_details"), raise_after=AMBER_AFTER),
@@ -916,7 +946,7 @@ def _ranged_rows(db) -> dict:
     """Rows of every table with range rules, with enrollment id, site and
     (helpers) day; live babies only."""
     import range_rules as rr
-    extra = {"neonatal_morbidities": ["vent_days", "cpap_days", "oxygen_days", "pn_days"],
+    extra = {"neonatal_morbidities": ["vent_days", "cpap_days", "oxygen_days", "pn_days", "outcome", "discharge_date"],
              "minimal_monitoring_day_logs": ["record_date"]}
     out = {}
     for table, rules in rr.BY_TABLE.items():
