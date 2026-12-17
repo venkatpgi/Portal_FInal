@@ -26,8 +26,8 @@ def ae(term, start, end=None, **kw):
     return {"description": term, "start_date": start, "end_date": end, **kw}
 
 
-def one(term_key, rows, lg, dismissed=False):
-    return sa.term_rows(sa.TERMS[term_key], rows, lg, LIM, dismissed)
+def one(term_key, rows, lg, lim=None, dismissed=False):
+    return sa.term_rows(sa.TERMS[term_key], rows, lg, lim or LIM, dismissed)
 
 
 # ---- the PI's template rows ---------------------------------------------------
@@ -50,7 +50,7 @@ def test_template_hyperkalemia_end_mismatch_and_extreme():
     assert r["extreme"] == "8.9 (25/10 10:00)"
     assert r["flags"] == "End date mismatch; Extreme value"
     assert r["next"] == "5.1 on 26/10/2026"
-    assert r["logged"] == "2/2" and r["awaited"] == "0"
+    assert r["logged"] == "2 of 2" and r["awaited"] == "0"
 
 
 def test_template_start_and_end_mismatch_attaches_evidence_days_away():
@@ -73,8 +73,9 @@ def test_template_extravasation_days_and_peripheral_iv():
     lg.yes_days["piv"] = {date(2026, 10, d): True for d in range(25, 32)}
     [r] = one("extravasation_injury", [ae("Extravasation injury", "2026-10-28", "2026-10-28")], lg)
     assert r["values"] == "25/10, 27/10"
-    assert r["flags"].startswith("Start & end date mismatch")
-    assert r["context"] == "Peripheral IV: 25/10/2026 to 31/10/2026"
+    assert r["flags"].startswith("Start date mismatch")   # ends 28/10, the first No after the last Yes
+    assert r["end_check"].startswith("Match: between")
+    assert r["context"].startswith("Peripheral IV: 25/10/2026 to 31/10/2026; Still in hospital")
     assert r["next"] == "No on 28/10/2026"
 
 
@@ -95,7 +96,7 @@ def test_neighbour_more_than_12_h_away_does_not_count():
     lg = logs(potassium=k_series(((10, 31), "19:59", 4.8), ((11, 1), "08:00", 7.2), ((11, 1), "19:00", 5.0)))
     [r] = one("hyperkalemia", [ae("Hyperkalemia", "2026-11-01", "2026-11-01")], lg)
     assert r["isolated"] == "Cannot judge: no value within 12 h before"
-    assert r["spurious"] == "No"
+    assert r["spurious"] == "Cannot judge: see isolated value"
 
 
 def test_neighbour_exactly_12_h_away_counts():
@@ -120,7 +121,8 @@ def test_two_abnormal_values_are_not_isolated():
 def test_untimed_value_cannot_be_judged():
     lg = logs(glucose=[rd((11, 1), 35)])
     [r] = one("hypoglycemia", [ae("Hypoglycemia", "2026-11-01", "2026-11-01")], lg)
-    assert r["isolated"] == "Cannot judge: time not recorded" and r["spurious"] == "No"
+    assert r["isolated"] == "Cannot judge: time not recorded"
+    assert r["spurious"] == "Cannot judge: see isolated value"
 
 
 def test_associated_sign_same_or_next_day_stops_spurious():
@@ -129,7 +131,7 @@ def test_associated_sign_same_or_next_day_stops_spurious():
     [r] = one("hypoglycemia", [ae("Hypoglycemia", "2026-11-01", "2026-11-01")], lg)
     assert r["isolated"].startswith("Yes")
     assert r["signs"] == "Hypoglycaemia treated (Helper 4) on 02/11/2026"
-    assert r["spurious"] == "No" and "Possibly spurious" not in r["flags"]
+    assert r["spurious"] == "No: sign or treatment recorded" and "Possibly spurious" not in r["flags"]
     lg.signs["hypo_rx"] = {date(2026, 11, 3)}   # two days later: not associated
     [r] = one("hypoglycemia", [ae("Hypoglycemia", "2026-11-01", "2026-11-01")], lg)
     assert r["spurious"] == "Yes"
@@ -204,7 +206,7 @@ def test_episodes_split_and_two_reported_aes():
 # ---- baby-wise list, picking terms, CSV ---------------------------------------
 def test_baby_results_picks_terms_and_other_rows():
     lg = logs(potassium=[rd((11, 1), 6.5, "08:00")])
-    rows = [ae("Hyperkalemia", "2026-11-01", "2026-11-01"), ae("Patent ductus arteriosus", "2026-11-03", "2026-11-02"),
+    rows = [ae("Hyperkalemia", "2026-11-01", "2026-11-01"), ae("Late sepsis, query", "2026-11-03", "2026-11-02"),
             {"description": "", "definition_no": ""}]
     got = sa.baby_results(rows, lg, LIM, {"hyperkalemia"}, set())
     assert [g["term"] for g in got] == ["Hyperkalemia (potassium above 6.0)"]
@@ -214,9 +216,11 @@ def test_baby_results_picks_terms_and_other_rows():
 
 
 def test_parse_terms():
-    assert sa.parse_terms(None) == set(sa.TERMS) | {"other"}
-    assert sa.parse_terms("hyperkalemia, other,nonsense") == {"hyperkalemia", "other"}
-    assert sa.parse_terms("nonsense") == set(sa.TERMS) | {"other"}
+    every = set(sa.TERMS) | set(sa.SCAN_TERMS) | {"other"}
+    assert len(every) == 42                                   # the 41 terms of the AE scale + free text
+    assert sa.parse_terms(None) == every
+    assert sa.parse_terms("hyperkalemia, ivh, other,nonsense") == {"hyperkalemia", "ivh", "other"}
+    assert sa.parse_terms("nonsense") == every
 
 
 def test_csv_is_one_plain_table_for_filters():
@@ -464,7 +468,7 @@ def test_missing_start_or_end_is_a_date_error():
     assert sa.date_errors({**nec, "ongoing": "Ongoing"}, LIM) == []
     assert sa.date_errors({**nec, "end_date": "2026-10-27"}, LIM) == []
     assert "an end date needs a start date" in sa.date_errors({"description": "x", "end_date": "2026-10-27"}, LIM)
-    [r] = sa.baby_results([{"description": "Neonatal Intraventricular Hemorrhage (IVH)"}], logs(), LIM, {"other"}, set())
+    [r] = sa.baby_results([{"description": "Odd rash"}], logs(), LIM, {"other"}, set())
     assert r["flags"] == "Date error" and r["date_errors"] == "No start date; No end date and not marked ongoing"
 
 
@@ -479,3 +483,144 @@ def test_only_trial_babies_are_checked():
     db.commit()
     assert sa.trial_babies(db, [("PGIMER", "01-A-001"), ("PGIMER", "01-A-002")]) == [("PGIMER", "01-A-002")]
     assert sa.trial_babies(db, []) == []
+
+
+# ---- every other AE: against the AE scan (PI 2026-12-16) ----------------------
+def cand(term, start, end=None, grade="", evidence="Form H records it."):
+    return {"definition_no": term, "description": term, "start_date": start, "end_date": end, "grade": grade,
+            "evidence": evidence}
+
+
+def test_every_ae_term_can_be_picked():
+    groups = {o["group"] for o in sa.TERM_OPTIONS}
+    assert groups == {"values", "scan", "other"} and len(sa.TERM_OPTIONS) == 42
+    assert {"ivh", "nec", "sepsis_culture_positive", "rds"} <= set(sa.SCAN_TERMS)
+    assert not set(sa.SCAN_TERMS) & set(sa.TERMS)
+
+
+def test_scan_match_and_dates():
+    [r] = sa.scan_rows("nec", "Necrotizing Enterocolitis (NEC)",
+                       [ae("NEC", "2026-11-02", "2026-11-09", grade="2")],
+                       [cand("nec", "2026-11-02", "2026-11-09", grade="2", evidence="Form H: NEC stage 2.")], LIM)
+    assert r["flags"] == "Match" and r["start_check"] == "Match" and r["end_check"] == "Match"
+    assert r["values"] == "02/11/2026 to 09/11/2026, grade 2: Form H: NEC stage 2."
+    assert r["grade"] == "Grade 2 agrees with the forms or logs" and r["isolated"] == sa.SCAN_NOT_APPLICABLE
+    [r] = sa.scan_rows("nec", "NEC", [ae("NEC", "2026-11-04", "2026-11-12", grade="1")],
+                       [cand("nec", "2026-11-02", "2026-11-09", grade="3")], LIM)
+    assert r["flags"] == "Start & end date mismatch; Grade lower than the values"
+    assert r["start_check"] == "Differs: reported 04/11/2026, forms or logs 02/11/2026"
+    assert r["grade"] == "Reported grade 1; the forms or logs give grade 3"
+
+
+def test_scan_unreported_and_not_found():
+    got = sa.scan_rows("ivh", "IVH", [ae("IVH", "2026-10-25", "2026-10-30")], [cand("ivh", "2026-11-20")], LIM)
+    assert [g["flags"] for g in got] == ["Not found in the forms or logs", "Unreported AE?"]
+    assert got[0]["values"] == "Not found in the forms or logs"
+    assert got[1]["reported_start"] == "Not reported" and got[1]["key"] == "ivh|unreported|2026-11-20"
+    [r] = sa.scan_rows("ivh", "IVH", [], [cand("ivh", "2026-11-20")], LIM, dismissed=True)
+    assert r["flags"] == "Marked not an AE"
+
+
+def test_scan_same_event_within_three_days_and_ongoing():
+    [r] = sa.scan_rows("rds", "RDS", [ae("RDS", "2026-10-21", None, ongoing="Ongoing")],
+                       [cand("rds", "2026-10-20", "2026-10-25")], LIM)
+    assert r["start_check"].startswith("Differs") and r["end_check"] == "Reported ongoing; forms or logs end 25/10/2026"
+    assert r["flags"] == "Start date mismatch"
+
+
+def test_baby_results_routes_scan_terms():
+    rows = [ae("Neonatal Intraventricular Hemorrhage (IVH)", "2026-11-02", "2026-11-05"), ae("Odd rash", "2026-11-01")]
+    got = sa.baby_results(rows, logs(), LIM, {"ivh", "other"}, set(), [cand("ivh", "2026-11-02", "2026-11-05")])
+    assert [(g["term"], g["flags"]) for g in got] == [
+        ("Neonatal Intraventricular Hemorrhage (IVH)", "Match"), ("Other: Odd rash", "Date error")]
+
+
+# ---- NR- placeholder IDs (PI 2026-12-16) -----------------------------------------
+def test_nr_placeholder_ids_are_left_out_even_if_marked_randomised():
+    import models
+    from trial_dates import trial_start
+    db = _decision_db()
+    db.query(models.BirthResuscitation).update({"date_of_birth": trial_start()})
+    db.add(models.Screening(screening_id="05-0049", site_name="GMCH-A"))
+    db.add(models.BirthResuscitation(screening_id="05-0049", enrollment_id="NR-05-0049", randomised=True,
+                                     date_of_birth=trial_start()))
+    db.commit()
+    assert sa.trial_babies(db, [("PGIMER", "01-A-001"), ("GMCH-A", "NR-05-0049")]) == [("PGIMER", "01-A-001")]
+
+
+def test_data_check_asks_to_fix_a_randomised_nr_form_b():
+    import data_checks as dc
+    rows = [{"id": 1, "enrollment_id": "NR-05-0049", "screening_id": "05-0049", "randomised": True, "site_name": "GMCH-A"},
+            {"id": 2, "enrollment_id": "NR-05-0050", "screening_id": "05-0050", "randomised": False, "site_name": "GMCH-A"},
+            {"id": 3, "enrollment_id": "05-A-003", "screening_id": "05-0003", "randomised": True, "site_name": "GMCH-A"}]
+    [f] = dc.check_formb_nr_randomised({"formb": rows, "now": datetime(2026, 12, 16)})
+    assert f["record_key"] == "NR-05-0049" and f["title"] == "Not-randomised ID marked randomised"
+    assert dc.CHECKS_BY_ID["FORMB_NR_RANDOMISED"].area == "Identity"
+
+
+# ---- readings before / after and why no normal follows (PI 2026-12-17) --------
+def test_readings_before_and_after_the_abnormal_value():
+    lg = logs(potassium=[rd((11, 14), 4.9, "01:00"), rd((11, 14), 5.1, "07:00"), rd((11, 14), 7.16, "13:55"),
+                         rd((11, 14), 5.34, "20:00"), rd((11, 15), None, "08:00")])
+    [r] = one("hyperkalemia", [ae("Hyperkalemia", "2026-11-14", "2026-11-14")], lg)
+    assert r["before"] == "4.9 (14/11 01:00); 5.1 (14/11 07:00)"
+    assert r["after"] == "5.34 (14/11 20:00); awaited (15/11 08:00)"
+    assert r["next"] == "5.34 on 14/11/2026"
+    assert r["context"] == "Still in hospital (no discharge on Form H); logs up to 15/11/2026"
+
+
+def test_none_after_says_why():
+    abn = [rd((12, 15), 6.5, "19:16")]
+    row = [ae("Hyperkalemia", "2026-12-15", "2026-12-15")]
+    # the baby died
+    [r] = one("hyperkalemia", row, logs(potassium=abn), {**LIM, "end": date(2026, 12, 15), "died": True})
+    assert r["next"] == "None after: no later potassium logged; baby died on 15/12/2026"
+    assert r["after"] == "No later potassium logged" and r["context"] == "Died on 15/12/2026"
+    # discharged
+    [r] = one("hyperkalemia", row, logs(potassium=abn), {**LIM, "end": date(2026, 12, 16), "outcome": "Discharged"})
+    assert r["next"] == "None after: no later potassium logged; baby left the hospital on 16/12/2026"
+    assert r["context"] == "Left the hospital on 16/12/2026 (Discharged)"
+    # still in, other logs go on: the value was not rechecked
+    lg = logs(potassium=abn, glucose=[rd((12, 17), 80, "08:00")])
+    [r] = one("hyperkalemia", row, lg)
+    assert r["next"] == "None after: no later potassium logged, though the logs run to 17/12/2026"
+    # the logs stop with the abnormal value
+    [r] = one("hyperkalemia", row, logs(potassium=abn))
+    assert r["next"] == "None after: no later potassium logged; the logs stop on 15/12/2026"
+    # later values still abnormal (a separate episode)
+    lg = logs(potassium=abn + [rd((12, 20), 6.4, "08:00")])
+    r = one("hyperkalemia", row, lg)[0]
+    assert r["next"] == "None after: later potassium values still outside normal (last 6.4 on 20/12/2026)"
+    assert r["after"] == "6.4 (20/12 08:00, abnormal)"
+
+
+# ---- end date: last abnormal up to the next normal (user 2026-12-17) ---------------
+def test_end_date_between_last_abnormal_and_next_normal_matches():
+    lg = logs(potassium=[rd((11, 6), 7.48, "08:00"), rd((11, 8), 5.0, "08:00")])
+    for end, txt, flagged in (
+            ("2026-11-06", "Match", False),
+            ("2026-11-07", "Match: between the last abnormal (06/11/2026) and the next normal (08/11/2026)", False),
+            ("2026-11-08", "Match: between the last abnormal (06/11/2026) and the next normal (08/11/2026)", False),
+            ("2026-11-09", "Differs: reported 09/11/2026, logs normal from 08/11/2026", True),
+            ("2026-11-05", "Differs: reported 05/11/2026, logs 06/11/2026", True)):
+        [r] = one("hyperkalemia", [ae("Hyperkalemia", "2026-11-06", end)], lg)
+        assert r["end_check"] == txt, end
+        assert ("End date mismatch" in r["flags"]) is flagged, end
+
+
+def test_end_date_after_the_only_reading_cannot_be_confirmed():
+    lg = logs(potassium=[rd((11, 6), 7.48, "08:00")])
+    [r] = one("hyperkalemia", [ae("Hyperkalemia", "2026-11-06", "2026-11-07")], lg)
+    assert r["end_check"] == "Cannot confirm: no normal reading after 06/11/2026"
+    assert "mismatch" not in r["flags"]
+
+
+def test_possibly_spurious_never_contradicts_the_isolated_column():
+    # user 2026-12-17: "Cannot judge" next to "No" read as a conflict
+    two = logs(potassium=[rd((11, 1), 7.0, "08:00"), rd((11, 1), 7.1, "10:00")])
+    [r] = one("hyperkalemia", [ae("Hyperkalemia", "2026-11-01", "2026-11-01")], two)
+    assert r["isolated"].startswith("No:") and r["spurious"] == "No: not an isolated value"
+    lone = logs(potassium=[rd((11, 6), 7.48, "08:00")])
+    lone.signs["dialysis"].add(date(2026, 11, 6))
+    [r] = one("hyperkalemia", [ae("Hyperkalemia", "2026-11-06", "2026-11-07")], lone)
+    assert r["isolated"].startswith("Cannot judge") and r["spurious"] == "No: sign or treatment recorded"

@@ -24,7 +24,16 @@ const dmy = iso => {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : "";
 };
 
+// Short names for the choice buttons; the full text is saved and shown in the report.
+const SHORT = {
+  real_ae: ["Real AE", "keep it on the AE form"],
+  spurious: ["Spurious", "remove it from the AE form"],
+  not_ae: ["Not an AE", ""],
+  corrected: ["AE form corrected", ""],
+};
+
 export default function SpuriousDecision({ item, decision, canDecide, onSaved }) {
+  const [editing, setEditing] = useState(false);
   const [choice, setChoice] = useState("");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -32,16 +41,22 @@ export default function SpuriousDecision({ item, decision, canDecide, onSaved })
 
   if (!item?.flagged) return null;
 
+  const cancel = () => {
+    setEditing(false);
+    setChoice("");
+    setReason("");
+    setError("");
+  };
+
   const save = async value => {
     setBusy(true);
     setError("");
     try {
       const res = await api.post("/spurious-ae/decisions", {
-        enrollment_id: item.enrollment_id, key: item.key, decision: value, reason: value === "open" ? "" : reason,
+        enrollment_id: item.enrollment_id, key: item.key, decision: value, reason: value === "open" ? "" : reason.trim(),
       });
       onSaved(item, res.data?.decision || null);
-      setChoice("");
-      setReason("");
+      cancel();
     } catch (err) {
       setError(apiError(err, "Could not save the decision."));
     } finally {
@@ -51,31 +66,56 @@ export default function SpuriousDecision({ item, decision, canDecide, onSaved })
 
   if (decision) {
     const at = typeof decision.at === "string" ? dmy(decision.at) : "";
+    const who = [decision.by, at].filter(Boolean).join(", ");
     return (
       <div className="sd-done">
-        <span className="sd-badge">Closed</span> {DECISIONS[decision.decision] || decision.decision}
-        {decision.reason ? `: ${decision.reason}` : ""}
-        <span className="rb-muted">{[decision.by, at].filter(Boolean).length ? ` (${[decision.by, at].filter(Boolean).join(", ")})` : ""}</span>
-        {canDecide && (
-          <button type="button" className="rb-link sd-reopen" disabled={busy} onClick={() => save("open")}>Reopen</button>
-        )}
+        <div className="sd-done-head">
+          <span className="sd-badge">Closed</span>
+          {canDecide && (
+            <button type="button" className="sd-reopen" disabled={busy} onClick={() => save("open")}>Reopen</button>
+          )}
+        </div>
+        <div className="sd-done-what">
+          <strong>{DECISIONS[decision.decision] || decision.decision}</strong>
+          {decision.reason ? `: ${decision.reason}` : ""}
+        </div>
+        {who && <div className="sd-who">{who}</div>}
         {error && <div className="rb-error" role="alert">{error}</div>}
       </div>
     );
   }
   if (!canDecide) return <span className="sd-badge sd-badge--open">Open</span>;
+  if (!editing) {
+    return (
+      <div className="sd-idle">
+        <span className="sd-badge sd-badge--open">Open</span>
+        <button type="button" className="sd-start" onClick={() => setEditing(true)}>Record decision</button>
+      </div>
+    );
+  }
   const ok = choice && reason.trim().length >= 3;
+  const name = `sd-${item.enrollment_id}-${item.key}`;
   return (
     <div className="sd-form">
-      <select aria-label="Decision" value={choice} onChange={e => setChoice(e.target.value)} disabled={busy}>
-        <option value="">Decision…</option>
-        {Object.entries(DECISIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-      </select>
-      <input type="text" aria-label="Reason" placeholder="Reason" value={reason} maxLength={300}
-        onChange={e => setReason(e.target.value)} disabled={busy} />
-      <button type="button" className="rb-btn" disabled={!ok || busy} onClick={() => save(choice)}>
-        {busy ? "Saving…" : "Save"}
-      </button>
+      <div className="sd-choices" role="radiogroup" aria-label="Decision">
+        {Object.keys(DECISIONS).map(k => (
+          <label key={k} className={`sd-choice${choice === k ? " sd-choice--on" : ""}`}>
+            <input type="radio" name={name} value={k} checked={choice === k} disabled={busy}
+              onChange={() => setChoice(k)} aria-label={DECISIONS[k]} />
+            <span className="sd-choice-main">{SHORT[k][0]}</span>
+            {SHORT[k][1] && <span className="sd-choice-sub">{SHORT[k][1]}</span>}
+          </label>
+        ))}
+      </div>
+      <textarea aria-label="Reason" placeholder="Reason (required)"
+        value={reason} maxLength={300} rows={2} onChange={e => setReason(e.target.value)} disabled={busy} />
+      <div className="sd-actions">
+        <button type="button" className="rb-btn rb-btn--primary sd-save" disabled={!ok || busy} onClick={() => save(choice)}>
+          {busy ? "Saving…" : "Save"}
+        </button>
+        <button type="button" className="sd-cancel" disabled={busy} onClick={cancel}>Cancel</button>
+        {!ok && <span className="sd-hint">{choice ? "Add a reason" : "Pick a decision"}</span>}
+      </div>
       {error && <div className="rb-error" role="alert">{error}</div>}
     </div>
   );

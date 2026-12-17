@@ -270,6 +270,21 @@ def check_formb_bad_enrollment_id(ctx):
             if not (r["enrollment_id"] and (ENROLLMENT_RE.match(r["enrollment_id"]) or r["enrollment_id"].upper().startswith("NR-")))]
 
 
+def check_formb_nr_randomised(ctx):
+    """A Form B saved as randomised that still holds the not-randomised
+    placeholder ID (NR-{screening}). Reports that take randomised babies
+    (Spurious AE check, TSC report) would count it; a randomised baby needs
+    its own enrollment ID."""
+    return [finding(r["site_name"], "enrollment", r["enrollment_id"],
+                    "Not-randomised ID marked randomised",
+                    f"Form B for {r['enrollment_id']} (screening {r['screening_id']}) is saved as randomised, but "
+                    "the ID is the placeholder given to babies who are not randomised (NR-). If the baby was "
+                    "randomised, enter its enrollment ID on Form B; if not, set Randomised to No.",
+                    {"birth_row": r["id"], "eid": r["enrollment_id"]}, ctx["now"])
+            for r in ctx["formb"]
+            if r["randomised"] is True and str(r["enrollment_id"] or "").strip().upper().startswith("NR-")]
+
+
 def check_formb_split_baby(ctx):
     by_sid = defaultdict(list)
     for r in ctx["formb"]:
@@ -803,6 +818,7 @@ def check_missed_ae_in_logs(ctx):
               .filter(BirthResuscitation.randomised.is_(True), Screening.is_deleted.isnot(True),
                       BirthResuscitation.enrollment_id.isnot(None),
                       BirthResuscitation.date_of_birth >= trial_start()).all()]
+    babies = [(site, eid) for site, eid in babies if ENROLLMENT_RE.match(eid.strip())]   # not NR-...
     lines = spurious_ae.collect(db, babies, set(spurious_ae.TERMS))
     out = []
     for f in spurious_ae.missed_ae_findings(lines):
@@ -832,6 +848,7 @@ CHECKS = [
           check_birth_ga_mismatch),
     Check("BIRTH_POSSIBLE_MATCH", "Log of All Births", "Birth may belong to a Form A with a different CR", check_birth_possible_match, second_signoff=True),
     Check("FORMB_BAD_ENROLLMENT_ID", "Identity", "Form B enrollment ID incomplete or malformed", check_formb_bad_enrollment_id, second_signoff=True),
+    Check("FORMB_NR_RANDOMISED", "Identity", "Form B marked randomised but has a not-randomised (NR-) ID", check_formb_nr_randomised, second_signoff=True),
     Check("FORMB_SPLIT_BABY", "Identity", "One Form A with two Form B for the same baby", check_formb_split_baby, second_signoff=True),
     Check("FORMB_NO_FORM_A", "Identity", "Form B pointing to a Form A that does not exist", check_formb_no_form_a, second_signoff=True),
     Check("FORMA_DUPLICATE_ID", "Identity", "Same CR or hospital number on two Form A", check_formA_duplicate_identifier, second_signoff=True),

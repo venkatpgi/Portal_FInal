@@ -7,7 +7,8 @@ import { Download, Eye, FileText } from "lucide-react";
 import api from "../api/axios";
 import { SITE_ORDER } from "../utils/siteNames";
 import { formatSiteName } from "./dashboard/siteLabels";
-import { termsParam, toggleTerm } from "../utils/readyReportTerms";
+import { termsParam } from "../utils/readyReportTerms";
+import AeTermPicker from "./AeTermPicker";
 import SpuriousDecision, { DECISIONS, decisionKey } from "./SpuriousDecision";
 
 // "2026-11-30..." -> "30/11/2026"
@@ -213,15 +214,11 @@ export default function ReadyReports({ global, userSite }) {
     };
   };
 
-  const pick = (key, termKey) => {
-    setPicked(p => ({ ...p, [key]: toggleTerm(p[key], termKey) }));
+  const setTerms = (r, next) => {
+    setPicked(p => ({ ...p, [r.key]: next }));
     setShown(null);
   };
 
-  const pickAll = (r, on) => {
-    setPicked(p => ({ ...p, [r.key]: new Set(on ? r.options.map(o => o.key) : []) }));
-    setShown(null);
-  };
 
   const preview = async key => {
     setBusy(`${key}:view`);
@@ -329,22 +326,10 @@ export default function ReadyReports({ global, userSite }) {
               </div>
             )}
             {r.options && (
-              <fieldset className="rr-terms">
-                <legend>AEs to check</legend>
-                <label className="rr-term rr-term--all">
-                  <input type="checkbox"
-                    checked={picked[r.key]?.size === r.options.length}
-                    onChange={e => pickAll(r, e.target.checked)} />
-                  All
-                </label>
-                {r.options.map(o => (
-                  <label key={o.key} className="rr-term">
-                    <input type="checkbox" checked={!!picked[r.key]?.has(o.key)} onChange={() => pick(r.key, o.key)} />
-                    {o.label}
-                  </label>
-                ))}
+              <>
+                <AeTermPicker options={r.options} picked={picked[r.key]} onChange={next => setTerms(r, next)} />
                 {termsFor(r) === null && <span className="rb-error" role="alert">Tick at least one AE.</span>}
-              </fieldset>
+              </>
             )}
             <div className="rr-card-actions">
               <button type="button" className="rb-btn" onClick={() => preview(r.key)} disabled={!!busy || termsFor(r) === null}>

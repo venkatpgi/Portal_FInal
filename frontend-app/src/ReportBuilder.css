@@ -258,8 +258,17 @@
 .rr-card { display: flex; flex-direction: column; gap: 6px; padding: 12px; border: 1px solid #dbe4f0; border-radius: 12px; background: #fff; }
 .rr-card--on { border-color: #1d4ed8; box-shadow: 0 0 0 1px #1d4ed8; }
 .rr-card strong { display: inline-flex; gap: 6px; align-items: center; color: #00132c; }
-.rr-terms { display: flex; flex-direction: column; gap: 2px; margin: 4px 0; padding: 6px 8px; border: 1px solid #dbe4f0; border-radius: 8px; }
-.rr-terms legend { padding: 0 4px; font-size: 12px; font-weight: 600; color: #00132c; }
+.rr-terms { display: flex; flex-direction: column; gap: 4px; margin: 4px 0; padding: 0; border: 1px solid #dbe4f0; border-radius: 8px; background: #fff; }
+.rr-card:has(.rr-terms--open) { grid-column: 1 / -1; }
+.rr-terms-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; border: 0; background: #f8fafc; border-radius: 8px; font-size: 12px; color: #00132c; cursor: pointer; text-align: left; }
+.rr-terms-head:hover { background: #eef2f7; }
+.rr-terms-chips { padding: 0 10px 6px; font-size: 11px; color: #475569; }
+.rr-terms-body { display: flex; flex-direction: column; gap: 6px; padding: 4px 10px 10px; }
+.rr-terms-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.rr-terms-find { flex: 1 1 160px; min-width: 0; padding: 5px 8px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 12px; }
+.rr-terms-list { max-height: 360px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; }
+.rr-terms-group { margin: 0; padding: 4px 0 0; border: 0; border-top: 1px solid #e2e8f0; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 3px 12px; }
+.rr-terms-group legend { display: flex; gap: 8px; align-items: baseline; padding: 0 4px 0 0; font-size: 11px; font-weight: 600; color: #00132c; text-transform: none; }
 .rr-term { display: flex; gap: 6px; align-items: center; font-size: 12px; color: #334155; }
 .rr-term--all { font-weight: 600; }
 .rr-term input[type="checkbox"] { appearance: auto; -webkit-appearance: checkbox; display: inline-block; width: 14px; height: 14px; min-width: 14px; margin: 0; padding: 0; flex: 0 0 auto; accent-color: #1d4ed8; }
@@ -295,13 +304,39 @@
 
 /* Spurious AE check: the site's decision on each flagged row */
 .sd-filter { margin: 4px 0 6px; }
-.sd-cell { min-width: 220px; }
-.sd-form { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-.sd-form select, .sd-form input { font-size: 12px; padding: 2px 4px; max-width: 200px; }
-.sd-form input { flex: 1 1 120px; }
-.sd-done { font-size: 12px; }
-.sd-badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 0 6px; border-radius: 8px;
+.rr-root .rb-table td.sd-cell { min-width: 250px; max-width: 290px; }
+.sd-badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px;
   background: #dcfce7; color: #166534; }
 .sd-badge--open { background: #fef3c7; color: #92400e; }
-.sd-reopen { margin-left: 6px; background: none; border: 0; color: #1d4ed8; cursor: pointer; text-decoration: underline;
+.sd-idle { display: flex; align-items: center; gap: 8px; }
+.sd-start { border: 1px solid #00132c; background: #fff; color: #00132c; border-radius: 8px; padding: 3px 10px;
+  font-size: 12px; font-weight: 600; cursor: pointer; }
+.sd-start:hover { background: #00132c; color: #fff; }
+.sd-form { display: grid; gap: 6px; padding: 8px; border: 1px solid #cbd5e1; border-radius: 10px; background: #f8fafc; }
+.sd-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.sd-choice { display: flex; flex-direction: column; gap: 1px; padding: 5px 7px; border: 1px solid #cbd5e1;
+  border-radius: 8px; background: #fff; cursor: pointer; font-size: 12px; line-height: 1.25; position: relative; }
+.sd-choice input { position: absolute; opacity: 0; pointer-events: none; }
+.sd-choice:hover { border-color: #64748b; }
+.sd-choice:focus-within { outline: 2px solid #3b82f6; outline-offset: 1px; }
+.sd-choice--on { border-color: #00132c; background: #00132c; color: #fff; }
+.sd-choice-main { font-weight: 600; }
+/* a global "label { color: ... !important }" wins over .sd-choice--on, so colour the text itself */
+.sd-choice .sd-choice-main, .sd-choice .sd-choice-sub { color: #1e293b; }
+.sd-choice--on .sd-choice-main, .sd-choice--on .sd-choice-sub { color: #fff; }
+.sd-choice-sub { font-size: 10.5px; opacity: 0.8; }
+.sd-form textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 12px; padding: 5px 7px;
+  border: 1px solid #cbd5e1; border-radius: 8px; resize: vertical; }
+.sd-actions { display: flex; align-items: center; gap: 8px; }
+.sd-save { padding: 4px 14px; font-size: 12px; }
+.sd-cancel { background: none; border: 0; padding: 0; color: #475569; cursor: pointer; font-size: 12px; text-decoration: underline; }
+.sd-hint { font-size: 11px; color: #64748b; }
+.sd-done { font-size: 12px; display: grid; gap: 3px; }
+.sd-done-head { display: flex; align-items: center; gap: 8px; }
+.sd-who { font-size: 11px; color: #64748b; }
+.sd-reopen { background: none; border: 0; color: #1d4ed8; cursor: pointer; text-decoration: underline;
   font-size: 12px; padding: 0; }
+
+/* Ready-report previews: long text (Spurious AE check) wraps instead of being
+   cut off by the global "td { max-width: 120px; overflow: hidden }" rule. */
+.rr-root .rb-table td { max-width: 280px; min-width: 110px; white-space: normal; overflow: visible; }

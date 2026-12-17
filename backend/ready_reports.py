@@ -78,7 +78,8 @@ REPORTS = [
     {"key": "spurious_ae", "title": "Spurious AE check",
      "description": "Baby by baby, each AE against the daily logs: a single abnormal value with normal values "
                     "12 h either side and no associated sign, start / end dates that differ from the logs, "
-                    "extreme values and AEs in the logs but not reported. Trial babies only (born from the trial start). Dates = AE start date. Pick the AEs "
+                    "extreme values and AEs in the logs but not reported. Every other AE on the scale is checked "
+                    "against the AE scan of the forms and logs. Trial babies only (born from the trial start). Dates = AE start date. Pick the AEs "
                     "to check; the CSV is one row per AE for filtering.",
      "options": SPURIOUS_AE_TERMS},
 ]
