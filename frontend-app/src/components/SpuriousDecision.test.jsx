@@ -31,7 +31,7 @@ function Harness({ canDecide = true }) {
 test("open-only filter and a closed row with its decision", () => {
   render(<Harness />);
   expect(screen.getByText("Open flags only (1)")).toBeTruthy();
-  expect(screen.getByText(/probe off \(Dr A, 14\/12\/2026\)|\(Dr A, 14\/12\/2026\)/)).toBeTruthy();
+  expect(screen.getByText("Dr A, 14/12/2026")).toBeTruthy();
   fireEvent.click(screen.getByRole("checkbox"));
   expect(screen.queryByText("01-A-002")).toBeNull();
   expect(screen.queryByText("01-A-003")).toBeNull();
@@ -41,23 +41,39 @@ test("open-only filter and a closed row with its decision", () => {
 test("saving a decision closes the row; reopening opens it", async () => {
   api.post.mockResolvedValueOnce({ data: { decision: { decision: "real_ae", reason: "added to AE form", by: "Dr PI", at: "2026-12-14" } } });
   render(<Harness />);
+  expect(screen.queryByRole("button", { name: "Save" })).toBeNull();   // folded until asked for
+  fireEvent.click(screen.getByRole("button", { name: "Record decision" }));
   const save = screen.getByRole("button", { name: "Save" });
   expect(save.disabled).toBe(true);                                // needs a decision and a reason
-  fireEvent.change(screen.getByLabelText("Decision"), { target: { value: "real_ae" } });
+  expect(screen.getByText("Pick a decision")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Real AE, kept on the AE form"));
+  expect(screen.getByText("Add a reason")).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "added to AE form" } });
   fireEvent.click(save);
   await waitFor(() => expect(screen.getByText("Open flags only (0)")).toBeTruthy());
   expect(api.post).toHaveBeenCalledWith("/spurious-ae/decisions",
     { enrollment_id: "01-A-001", key: "k1", decision: "real_ae", reason: "added to AE form" });
-  expect(screen.getAllByText("Real AE, kept on the AE form: added to AE form")).toHaveLength(2);   // cell + control
+  expect(screen.getByText("Real AE, kept on the AE form: added to AE form")).toBeTruthy();   // the Site decision cell
+  expect(screen.getByText("Dr PI, 14/12/2026")).toBeTruthy();                                 // the control
   api.post.mockResolvedValueOnce({ data: { decision: null } });
   fireEvent.click(screen.getAllByRole("button", { name: "Reopen" })[0]);
   await waitFor(() => expect(screen.getByText("Open flags only (1)")).toBeTruthy());
+});
+
+test("cancel folds the form away without saving", () => {
+  api.post.mockClear();
+  render(<Harness />);
+  fireEvent.click(screen.getByRole("button", { name: "Record decision" }));
+  fireEvent.click(screen.getByLabelText("Not an AE"));
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+  expect(api.post).not.toHaveBeenCalled();
 });
 
 test("view-only roles see the status but no controls", () => {
   render(<Harness canDecide={false} />);
   expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Reopen" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Record decision" })).toBeNull();
   expect(screen.getAllByText("Open").length).toBeGreaterThan(0);
 });
