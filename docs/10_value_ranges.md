@@ -43,7 +43,7 @@ The server check (`range_rules.install()`, a SQLAlchemy `before_flush` listener)
 | Helper 4 | pH (added 2026-11-28) | | 6.8–7.6 | 6.5–7.9 |
 | Form J | Hourly FiO₂, typed or copied from the DMS (added 2026-11-28) | % | — | 21–100 |
 | Helper 4 | Urine output | ml/kg/hr | 0.5–6 | above 15 (`value_ranges.py`, chapter 03) |
-| H | Discharge weight | g | 1000–4000 | 800–8000 |
+| H | Discharge weight | g | 1000–4000 | 300–8000 (floor as birth weight: deaths and transfers can weigh under 800 g; #156, 2026-12-17) |
 | H | Length of stay | days | up to 150 | 0–365 |
 
 ## Data queries (`data_checks.py`)
