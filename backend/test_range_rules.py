@@ -17,6 +17,7 @@ def test_pi_decisions_are_in_the_table():
     assert RULE["tpiece_peep"].refuse_lo == 3 and RULE["dms_glucose"].refuse_hi == 600
     assert RULE["e_temp_axillary"].refuse_lo == 25 and RULE["dms_temp"].refuse_lo == 24
     assert RULE["h5_calcium"].confirm_lo == 0.6 and RULE["h_discharge_weight"].confirm_lo == 1000
+    assert RULE["h_discharge_weight"].refuse_lo == 300  # 650 g death must save
     # dropped
     assert not any("sib" in r.key or r.column == "sib_peep_cmh2o" for r in rr.RULES)
     assert len({r.key for r in rr.RULES}) == len(rr.RULES)

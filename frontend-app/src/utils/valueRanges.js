@@ -59,7 +59,8 @@ export const RANGE_RULES = [
   R("h5_ph", "pH", "", 6.8, 7.6, 6.5, 7.9),
   R("h3_fio2", "FiO₂", "%", null, null, 21, 100),
   // Form H
-  R("h_discharge_weight", "Discharge weight", "g", 1000, 4000, 800, 8000, ["discharge_weight"]),
+  // Floor 300 g as birth weight: deaths and transfers can weigh under 800 g.
+  R("h_discharge_weight", "Discharge weight", "g", 1000, 4000, 300, 8000, ["discharge_weight"]),
   // Form K (external hospital visit)
   R("k_fio2", "FiO₂", "%", null, null, 21, 100),
   R("k_flow", "Flow rate", "L/min", null, 20, 0, 30),
