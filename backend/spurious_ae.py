@@ -123,8 +123,26 @@ TERMS = {t.key: t for t in (
     Term("extravasation_injury", "Extravasation injury (marked Yes)", "extravasation", "",
          lambda v: v >= 1, None, ()),
 )}
-TERM_OPTIONS = [{"key": k, "label": t.label} for k, t in TERMS.items()] + \
-               [{"key": OTHER, "label": "Other reported AEs (date checks only)"}]
+
+
+def _scan_terms() -> dict[str, str]:
+    """Every other term of the INC AE scale, checked against the portal's AE
+    scan (ae_candidates.py: Helpers 2/4/5, Forms D, F, H and I), in scale order."""
+    from ae_reference import AE_DEFINITIONS
+    from ae_terms import SCALE
+    keys = sorted((k for k in AE_DEFINITIONS if k not in TERMS), key=lambda k: (SCALE.get(k, (999,))[0], k))
+    return {k: AE_DEFINITIONS[k]["name"] for k in keys}
+
+
+SCAN_TERMS = _scan_terms()
+TERM_OPTIONS = ([{"key": k, "label": t.label, "group": "values"} for k, t in TERMS.items()]
+                + [{"key": k, "label": n, "group": "scan"} for k, n in SCAN_TERMS.items()]
+                + [{"key": OTHER, "label": "AEs not on the AE scale (free text): date checks only", "group": "other"}])
+TERM_GROUPS = {
+    "values": "Checked value by value against the daily logs",
+    "scan": "Checked against the AE scan of the forms and logs",
+    "other": "Other",
+}
 SIGN_LABELS = {
     "seizure": "clinical seizure (Helper 2)",
     "hypo_rx": "hypoglycaemia treated (Helper 4)",
@@ -133,11 +151,12 @@ SIGN_LABELS = {
 }
 
 COLUMNS = ["Enrollment ID", "Site", "AE term", "Reported start", "Reported end", "Abnormal values (n)",
-           "Abnormal values and dates", "First abnormal", "Last abnormal", "Next normal", "Context",
+           "Abnormal values or findings, with dates", "Readings before", "Readings after", "First abnormal",
+           "Last abnormal", "Next normal", "Context",
            "Days with a value", "Results awaited", "Start date check", "End date check",
            "Isolated abnormal value (±12 h)", "Associated sign or treatment", "Extreme value", "Grade check",
            "Date errors", "Possibly spurious", "Flags", "Status", "Site decision"]
-WIDTHS = [7, 4, 11, 6, 6, 4, 14, 6, 6, 8, 9, 5, 4, 10, 10, 12, 9, 6, 10, 12, 5, 12, 5, 12]
+WIDTHS = [7, 4, 11, 6, 6, 4, 14, 12, 12, 6, 6, 10, 12, 5, 4, 10, 10, 12, 9, 6, 10, 12, 5, 12, 5, 12]
 
 # A site closes a flag with one of these (spurious_ae_decisions; PI 2026-12-14).
 DECISIONS = {
@@ -275,6 +294,20 @@ def isolated(term: Term, abn: list[Reading], all_readings: list[Reading],
             f"({_g(lo)}–{_g(hi)})"), True
 
 
+def spurious_text(iso_txt: str, iso: bool, signs: list, has_abn: bool) -> str:
+    """Possibly spurious, in step with the isolated-value column (user
+    2026-12-17: "No" next to "Cannot judge" read as a contradiction)."""
+    if not has_abn:
+        return ""
+    if signs:
+        return "No: sign or treatment recorded"
+    if iso:
+        return "Yes"
+    if iso_txt.startswith("Cannot judge"):
+        return "Cannot judge: see isolated value"
+    return "No: not an isolated value"
+
+
 def signs_near(term: Term, abn: list[Reading], sign_days: dict[str, set]) -> list[str]:
     """Associated signs or treatment on the day of an abnormal value or the next."""
     found = []
@@ -294,6 +327,19 @@ def date_check(reported: Optional[date], expected: Optional[date], what: str) ->
     if reported == expected:
         return "Match", False
     return f"Differs: reported {fmt(reported)}, logs {fmt(expected)}", True
+
+
+def end_check(reported: Optional[date], last: Optional[date], next_normal: Optional[date]) -> tuple[str, bool]:
+    """The reported end against the logs (user 2026-12-17): it matches anywhere
+    from the last abnormal value to the next normal reading; with no normal
+    reading after, a later end cannot be confirmed, but is not flagged."""
+    if last is None or reported is None or reported <= last:
+        return date_check(reported, last, "End")
+    if next_normal is None:
+        return f"Cannot confirm: no normal reading after {fmt(last)}", False
+    if reported <= next_normal:
+        return f"Match: between the last abnormal ({fmt(last)}) and the next normal ({fmt(next_normal)})", False
+    return f"Differs: reported {fmt(reported)}, logs normal from {fmt(next_normal)}", True
 
 
 def date_errors(row: dict, lim: dict) -> list[str]:
@@ -330,6 +376,64 @@ def _ranges(days: list[date]) -> str:
     if run:
         out.append(run)
     return ", ".join(fmt(r[0]) if len(r) == 1 else f"{fmt(r[0])} to {fmt(r[-1])}" for r in out)
+
+
+NEIGHBOURS = 3   # readings shown on each side of the abnormal ones (PI 2026-12-17)
+MEASURE_NAMES = {"sodium": "sodium", "potassium": "potassium", "glucose": "glucose",
+                 "temperature": "temperature", "extravasation": "extravasation entry"}
+
+
+def _measure_name(term: Term) -> str:
+    return MEASURE_NAMES.get(term.measure, "reading")
+
+
+def _reading_text(term: Term, r: Reading) -> str:
+    """'5.34 (14/11 13:55)', 'awaited (14/11)', 'No (15/11)'; abnormal values marked."""
+    when = f"{r.at:%d/%m %H:%M}" if r.at else _short(r.day)
+    if term.measure == "extravasation":
+        return f"{'Yes' if r.value else 'No'} ({when})"
+    if r.value is None:
+        return f"awaited ({when})"
+    mark = "" if is_normal(term.measure, r.value) else ", abnormal"
+    return f"{_g(r.value)} ({when}{mark})"
+
+
+def last_log_day(logs: BabyLogs) -> Optional[date]:
+    days = [r.day for rs in logs.readings.values() for r in rs]
+    days += [d for ys in logs.yes_days.values() for d in ys]
+    return max(days, default=None)
+
+
+def stay_text(logs: BabyLogs, lim: dict) -> str:
+    """Where the baby's stay stands, so 'no normal after' can be read."""
+    end = lim.get("end")
+    if end and lim.get("died"):
+        return f"Died on {fmt(end)}"
+    if end:
+        how = str(lim.get("outcome") or "").strip()
+        return f"Left the hospital on {fmt(end)}" + (f" ({how})" if how else "")
+    last = last_log_day(logs)
+    return "Still in hospital (no discharge on Form H)" + (f"; logs up to {fmt(last)}" if last else "")
+
+
+def no_normal_reason(term: Term, abn: list[Reading], readings: list[Reading], logs: BabyLogs, lim: dict) -> str:
+    """Why no normal value follows the abnormal one(s)."""
+    later = [r for r in readings if _key(r) > _key(abn[-1])]
+    name = _measure_name(term)
+    if later:
+        valued = [r for r in later if r.value is not None]
+        if not valued:
+            return f"later {name} results awaited"
+        return f"later {name} values still outside normal (last {_g(valued[-1].value)} on {fmt(valued[-1].day)})"
+    end = lim.get("end")
+    if end and lim.get("died"):
+        return f"no later {name} logged; baby died on {fmt(end)}"
+    if end:
+        return f"no later {name} logged; baby left the hospital on {fmt(end)}"
+    last = last_log_day(logs)
+    if last and last > abn[-1].day:
+        return f"no later {name} logged, though the logs run to {fmt(last)}"
+    return f"no later {name} logged; the logs stop on {fmt(abn[-1].day)}"
 
 
 def term_rows(term: Term, rows: list[dict], logs: BabyLogs, lim: dict, dismissed: bool = False) -> list[dict]:
@@ -372,20 +476,32 @@ def _result(term, row, abn, readings, logs, lim, dismissed) -> dict:
         after = [r for r in readings if _key(r) > k and r.value is not None and not term.abnormal(r.value)
                  and (yes_no or is_normal(term.measure, r.value))]
     if yes_no:
-        nxt = f"No on {fmt(after[0].day)}" if after else ("None after" if abn else "")
+        nxt = f"No on {fmt(after[0].day)}" if after else ""
     else:
-        nxt = f"{_g(after[0].value)} on {fmt(after[0].day)}" if after else ("None after" if abn else "")
+        nxt = f"{_g(after[0].value)} on {fmt(after[0].day)}" if after else ""
+    if abn and not after:
+        nxt = "None after: " + no_normal_reason(term, abn, readings, logs, lim)
 
-    context = ""
+    before_txt = after_txt = ""
+    if abn:
+        before_txt = "; ".join(_reading_text(term, r) for r in
+                               [r for r in readings if _key(r) < _key(abn[0])][-NEIGHBOURS:])
+        after_txt = "; ".join(_reading_text(term, r) for r in
+                              [r for r in readings if _key(r) > _key(abn[-1])][:NEIGHBOURS])
+        before_txt = before_txt or f"No earlier {_measure_name(term)} logged"
+        after_txt = after_txt or f"No later {_measure_name(term)} logged"
+
+    context = stay_text(logs, lim) if abn else ""
     if yes_no:
         piv = [d for d, v in logs.yes_days.get("piv", {}).items() if v]
-        context = f"Peripheral IV: {_ranges(piv)}" if piv else "No peripheral IV recorded"
+        piv_txt = f"Peripheral IV: {_ranges(piv)}" if piv else "No peripheral IV recorded"
+        context = "; ".join(x for x in (piv_txt, context) if x)
 
     logged = ""
     awaited = "Not applicable" if term.measure not in ("sodium", "potassium") else ""
     if lo_day and hi_day:
         days_with = {r.day for r in readings if r.value is not None and lo_day <= r.day <= hi_day}
-        logged = f"{len(days_with)}/{(hi_day - lo_day).days + 1}"
+        logged = f"{len(days_with)} of {(hi_day - lo_day).days + 1}"   # not "1/2": Excel turns it into 01-Feb
         if not awaited:
             awaited = str(sum(1 for r in readings if r.awaited and lo_day <= r.day <= hi_day))
 
@@ -401,7 +517,7 @@ def _result(term, row, abn, readings, logs, lim, dismissed) -> dict:
         if ongoing:
             end_txt, bad_e = (f"Ongoing, but normal from {fmt(after[0].day)}", True) if after else ("Ongoing", False)
         else:
-            end_txt, bad_e = date_check(r_end, last, "End")
+            end_txt, bad_e = end_check(r_end, last, after[0].day if after else None)
         if bad_s and bad_e:
             flags.append("Start & end date mismatch")
         elif bad_s:
@@ -418,6 +534,7 @@ def _result(term, row, abn, readings, logs, lim, dismissed) -> dict:
     else:
         sign_txt = "; ".join(signs) or "None recorded"
     spurious = iso and not signs
+    spurious_txt = spurious_text(iso_txt, iso, signs, bool(abn))
     if spurious:
         flags.append("Possibly spurious: isolated abnormal value")
     extreme = [r for r in abn if term.extreme and r.value is not None and term.extreme(r.value)]
@@ -436,13 +553,13 @@ def _result(term, row, abn, readings, logs, lim, dismissed) -> dict:
         "reported_start": fmt(rs) if row else "Not reported",
         "reported_end": ("Ongoing" if ongoing else fmt(r_end)) if row else "Not reported",
         "n": len(abn),
-        "values": values,
+        "values": values, "before": before_txt, "after": after_txt,
         "first": fmt(first), "last": fmt(last), "next": nxt, "context": context,
         "logged": logged, "awaited": awaited,
         "start_check": start_txt, "end_check": end_txt,
         "isolated": iso_txt, "signs": sign_txt, "extreme": extreme_txt, "grade": grade_txt,
         "date_errors": "; ".join(e[0].upper() + e[1:] for e in errs),
-        "spurious": "Yes" if spurious else "No",
+        "spurious": spurious_txt,
         "flags": "; ".join(flags) or "Match",
         "anchor": rs or first,
         "last_day": last,
@@ -493,12 +610,126 @@ def other_row(row: dict, lim: dict, label: str) -> dict:
         "key": flag_key(OTHER, row, None),
         "n": "", "values": "Not checked against the logs", "first": "", "last": "", "next": "", "context": "",
         "logged": "", "awaited": "", "start_check": "", "end_check": "", "isolated": "", "signs": "",
-        "extreme": "", "grade": "", "date_errors": "; ".join(e[0].upper() + e[1:] for e in errs), "spurious": "No",
+        "extreme": "", "grade": "", "date_errors": "; ".join(e[0].upper() + e[1:] for e in errs), "spurious": "",
         "flags": "Date error" if errs else "No date error", "anchor": rs,
     }
 
 
-def baby_results(rows: list[dict], logs: BabyLogs, lim: dict, terms: set, dismissed: set) -> list[dict]:
+SCAN_NOT_APPLICABLE = "Not applicable: not a single lab value"
+
+
+def _cand_span(c: dict) -> tuple[Optional[date], Optional[date]]:
+    st = to_day(c.get("start_date"))
+    return st, to_day(c.get("end_date"))
+
+
+def _cand_text(cs: list[dict]) -> str:
+    out = []
+    for c in cs:
+        st, en = _cand_span(c)
+        when = " to ".join(fmt(d) for d in (st, en) if d) or "no date"
+        g = str(c.get("grade") or "").strip()
+        out.append(f"{when}{f', grade {g}' if g else ''}: {' '.join(str(c.get('evidence') or '').split())}")
+    return " | ".join(out)
+
+
+def _scan_grade(row: dict, cs: list[dict]) -> tuple[str, bool]:
+    graded = [int(g) for g in (str(c.get("grade") or "").strip() for c in cs) if g.isdigit()]
+    if not graded:
+        return "No grade from the forms or logs", False
+    top = max(graded)
+    g = str(row.get("grade") or "").strip()
+    if not g:
+        return "Grade blank on the AE form", False
+    if g.isdigit() and int(g) < top:
+        return f"Reported grade {g}; the forms or logs give grade {top}", True
+    if g.isdigit() and int(g) > top:
+        return f"Reported grade {g}; the forms or logs give grade {top} (higher grade may come from treatment)", False
+    return f"Grade {g} agrees with the forms or logs", False
+
+
+def scan_rows(key: str, label: str, rows: list[dict], cands: list[dict], lim: dict,
+              dismissed: bool = False) -> list[dict]:
+    """Terms with no single lab value (IVH, NEC, sepsis ...): each reported AE
+    against the AE scan's episodes of the same term (same event if the start
+    dates are within ae_terms.SAME_EVENT_DAYS), and each scan episode no
+    reported AE takes."""
+    from ae_terms import SAME_EVENT_DAYS
+    got: dict[int, list] = {i: [] for i in range(len(rows))}
+    left = []
+    for c in sorted(cands, key=lambda c: _cand_span(c)[0] or date.max):
+        cs, _ = _cand_span(c)
+        hit = None
+        for i, r in enumerate(rows):
+            rs, re_ = _span(r)
+            if cs is None or rs is None or ((rs - cs).days <= SAME_EVENT_DAYS and (cs - re_).days <= SAME_EVENT_DAYS):
+                hit = i
+                break
+        (got[hit] if hit is not None else left).append(c)
+
+    def base(row, cs):
+        first = min((d for d in (_cand_span(c)[0] for c in cs) if d), default=None)
+        last = max((d for c in cs for d in _cand_span(c) if d), default=None)
+        return {"term": label, "n": len(cs) if cs else 0, "values": _cand_text(cs) if cs else "",
+                "first": fmt(first), "last": fmt(last), "next": "", "context": "", "logged": "", "awaited": "",
+                "isolated": SCAN_NOT_APPLICABLE, "signs": "", "extreme": "", "spurious": "Not applicable",
+                "key": flag_key(key, row, first), "last_day": last or first}, first
+
+    out = []
+    for i, row in enumerate(rows):
+        cs = got[i]
+        res, first = base(row, cs)
+        rs, _ = _span(row)
+        ongoing = bool(str(row.get("ongoing") or "").strip())
+        re_ = to_day(row.get("end_date"))
+        errs = date_errors(row, lim)
+        flags = []
+        if not cs:
+            res["values"] = "Not found in the forms or logs"
+            start_check = end_check = "Nothing in the forms or logs to compare"
+            grade, low = "", False
+            flags.append("Not found in the forms or logs")
+        else:
+            start_check = ("Not reported" if rs is None else "Match" if first is None or rs == first
+                           else f"Differs: reported {fmt(rs)}, forms or logs {fmt(first)}")
+            ends = [e for e in (_cand_span(c)[1] for c in cs) if e]
+            last_end = max(ends) if ends else None
+            if last_end is None:
+                end_check = "No end date in the forms or logs"
+            elif ongoing:
+                end_check = f"Reported ongoing; forms or logs end {fmt(last_end)}"
+            elif re_ is None:
+                end_check = "Not reported"
+            else:
+                end_check = "Match" if re_ == last_end else f"Differs: reported {fmt(re_)}, forms or logs {fmt(last_end)}"
+            sm, em = start_check.startswith("Differs"), end_check.startswith("Differs")
+            if sm and em:
+                flags.append("Start & end date mismatch")
+            elif sm:
+                flags.append("Start date mismatch")
+            elif em:
+                flags.append("End date mismatch")
+            grade, low = _scan_grade(row, cs)
+            if low:
+                flags.append("Grade lower than the values")
+        if errs:
+            flags.append("Date error")
+        res.update({"reported_start": fmt(rs), "reported_end": "Ongoing" if ongoing else fmt(re_),
+                    "start_check": start_check, "end_check": end_check, "grade": grade,
+                    "date_errors": "; ".join(e[0].upper() + e[1:] for e in errs),
+                    "flags": "; ".join(flags) or "Match", "anchor": rs or first})
+        out.append(res)
+    for c in left:
+        res, first = base(None, [c])
+        res.update({"reported_start": "Not reported", "reported_end": "Not reported", "start_check": "Not reported",
+                    "end_check": "Not reported", "grade": "", "date_errors": "",
+                    "flags": "Marked not an AE" if dismissed else "Unreported AE?", "anchor": first})
+        out.append(res)
+    return out
+
+
+def baby_results(rows: list[dict], logs: BabyLogs, lim: dict, terms: set, dismissed: set,
+                 cands: Optional[list[dict]] = None) -> list[dict]:
     """All result rows for one baby: reported AEs (in AE-list order within a
     term), then unreported episodes. rows = the AE list's rows."""
     from ae_terms import term_of
@@ -509,7 +740,7 @@ def baby_results(rows: list[dict], logs: BabyLogs, lim: dict, terms: set, dismis
         if not isinstance(r, dict) or not (r.get("description") or r.get("definition_no")):
             continue
         t = term_of(r)
-        if t in TERMS:
+        if t in TERMS or t in SCAN_TERMS:
             by_term.setdefault(t, []).append(r)
         else:
             others.append(r)
@@ -517,6 +748,12 @@ def baby_results(rows: list[dict], logs: BabyLogs, lim: dict, terms: set, dismis
     for key, term in TERMS.items():
         if key in terms:
             out += term_rows(term, by_term.get(key, []), logs, lim, key in dismissed)
+    by_cand: dict[str, list] = {}
+    for c in cands or []:
+        by_cand.setdefault(term_of(c), []).append(c)
+    for key, label in SCAN_TERMS.items():
+        if key in terms:
+            out += scan_rows(key, label, by_term.get(key, []), by_cand.get(key, []), lim, key in dismissed)
     if OTHER in terms:
         for r in others:
             out.append(other_row(r, lim, label_of(r)[1]))
@@ -532,7 +769,7 @@ def in_period(res: dict, date_from, date_to) -> bool:
 
 def table_row(eid, site, res) -> list:
     return [eid, site, res["term"], res["reported_start"], res["reported_end"], res["n"], res["values"],
-            res["first"], res["last"], res["next"], res["context"], res["logged"], res["awaited"],
+            res.get("before", ""), res.get("after", ""), res["first"], res["last"], res["next"], res["context"], res["logged"], res["awaited"],
             res["start_check"], res["end_check"], res["isolated"], res["signs"], res["extreme"], res.get("grade", ""),
             res["date_errors"], res["spurious"], res["flags"], status_of(res), decision_text(res.get("decision"))]
 
@@ -559,15 +796,18 @@ def decision_text(d) -> str:
 
 # The PDF (A4 landscape) cannot hold 21 columns: it gets this compact table;
 # the CSV and the page keep every check in its own column (user 2026-12-14).
-PDF_COLUMNS = ["Enrollment ID", "Site", "AE", "Reported", "Abnormal values in the logs", "Next normal",
+PDF_COLUMNS = ["Enrollment ID", "Site", "AE", "Reported", "Abnormal values or findings", "Readings before and after",
                "Start / end check", "Isolated value (±12 h)", "Sign or treatment", "Extreme / grade", "Flags",
                "Site decision"]
-PDF_WIDTHS = [8.5, 6.5, 9.5, 8, 11.5, 7, 9.5, 10, 7.5, 7.5, 9.5, 10.5]
+PDF_WIDTHS = [8.5, 6.5, 11.2, 7.8, 10.6, 6.9, 9.4, 10, 7.5, 7.5, 9.5, 10.4]
 
 
 def _short_term(label: str) -> str:
     """'Hyperkalemia (potassium above 6.0)' -> 'Hyperkalemia'; the cut-offs are in the note."""
-    return label.split(" (")[0] if label in {t.label for t in TERMS.values()} else label
+    if label in {t.label for t in TERMS.values()}:
+        return label.split(" (")[0]
+    # lets "Hydrocephalus/Ventriculomegaly" and "Ventilator-associated" wrap in the PDF
+    return " / ".join(x.strip() for x in label.split("/")).replace("-", "- ")
 
 
 def pdf_row(eid, site, res) -> list:
@@ -598,14 +838,17 @@ def pdf_row(eid, site, res) -> list:
     ext = "; ".join(x for x in (res["extreme"], res.get("grade", "")) if x)
     st = status_of(res)
     dec = (f"{st}: {decision_text(res.get('decision'))}" if res.get("decision") else st)
-    return [eid, site, _short_term(res["term"]), reported, values, res["next"], check, res["isolated"],
+    around = "; ".join(x for x in (f"Before: {res['before']}" if res.get("before") else "",
+                                   f"After: {res['after']}" if res.get("after") else "",
+                                   f"Next normal: {res['next']}" if res["next"] else "") if x)
+    return [eid, site, _short_term(res["term"]), reported, values, around, check, res["isolated"],
             res["signs"], ext, flags, dec]
 
 
 def parse_terms(raw: Optional[str]) -> set:
     """'hyperkalemia,other' -> {...}; blank or unknown only = every term."""
     picked = {t.strip() for t in str(raw or "").split(",") if t.strip()}
-    known = set(TERMS) | {OTHER}
+    known = set(TERMS) | set(SCAN_TERMS) | {OTHER}
     picked &= known
     return picked or known
 
@@ -619,7 +862,7 @@ def sections(lines: list[list], picked: set, site_label=lambda s: s) -> list[dic
             flag_count[f] += 1
             babies[(f, eid)] = 1
     per_flag_babies = Counter(f for f, _ in babies)
-    order = ["Possibly spurious: isolated abnormal value", "Unreported AE?", "No abnormal value in the logs",
+    order = ["Possibly spurious: isolated abnormal value", "Unreported AE?", "No abnormal value in the logs", "Not found in the forms or logs",
              "Start & end date mismatch", "Start date mismatch", "End date mismatch", "Extreme value",
              "Grade lower than the values", "Date error", "Marked not an AE", "Match", "No date error"]
     summary = [[f, flag_count[f], per_flag_babies[f]] for f in order if flag_count[f]]
@@ -630,7 +873,9 @@ def sections(lines: list[list], picked: set, site_label=lambda s: s) -> list[dic
     names = [o["label"] for o in TERM_OPTIONS if o["key"] in picked]
     return [{
         "title": "Summary by flag",
-        "note": "A row can carry more than one flag. AEs checked: " + "; ".join(names) + ".",
+        "note": "A row can carry more than one flag. AEs checked: "
+                + ("all AEs on the AE scale, and free-text AEs" if len(names) == len(TERM_OPTIONS)
+                   else "; ".join(names)) + ".",
         "columns": ["Flag", "AE rows", "Babies"],
         "rows": summary,
         "csv": False,
@@ -639,11 +884,19 @@ def sections(lines: list[list], picked: set, site_label=lambda s: s) -> list[dic
         "note": "One row per AE per baby; no merged cells, so the CSV can be filtered on any column. "
                 "Isolated abnormal value = the AE's only abnormal value, with every value of the same measure "
                 "within 12 h before and after it normal (at least one on each side). Possibly spurious = isolated "
-                "and no associated sign or treatment that day or the next. Extreme = AE scale grade 3 or above. "
-                "Start and end are compared with the first and last abnormal date in the logs. Days with a "
+                "and no associated sign or treatment that day or the next; Cannot judge when the isolated check "
+                "cannot judge and no sign or treatment is recorded. Extreme = AE scale grade 3 or above. "
+                "Start is compared with the first abnormal date in the logs; the end matches anywhere from the last "
+                "abnormal date to the day of the next normal reading (with no normal reading after, a later end "
+                "is Cannot confirm, not flagged). Days with a "
                 "value = days with a reading of the measure in the AE period. Grade check = the grade on the AE "
                 "form against the values (grade 3 or above needs a value past the extreme cut-off). Status: a "
                 "flagged row stays Open until the site records a decision on it (Reports > Spurious AE check). "
+                "AEs that are not a single lab value (IVH, NEC, sepsis, RDS and the rest of the AE scale) are "
+                "checked against the portal's AE scan of the forms and logs (Helpers 2, 4 and 5, Forms D, F, H "
+                "and I; the AE form's Scan button): the same AE starting within 3 days is the same event; its "
+                "start, end and grade are compared, and an episode in the scan with no AE reported is flagged "
+                "Unreported AE?. Isolated and Possibly spurious do not apply to them. "
                 "Impossible values (temperature outside 25-45, sodium 90-200, potassium 1-12, glucose 0-1000) "
                 "are typing errors and left out; the value-range data check raises a query on them. "
                 "Dates DD/MM/YYYY.",
@@ -764,10 +1017,16 @@ def baby_logs(db, eid: str) -> BabyLogs:
 
 
 def trial_babies(db, babies):
-    """Only babies born from the trial start (14/10/2026): dry-run babies are
-    left out, as in the TSC report and the missed-AE data check."""
+    """Only randomised trial babies: born from the trial start (14/10/2026),
+    so dry-run babies are left out, and with a real enrollment ID (00-X-000).
+    A Form B saved as randomised that still holds its not-randomised
+    placeholder ID (NR-...) is left out too; the data check
+    FORMB_NR_RANDOMISED asks the site to correct it."""
+    import re
     from models import BirthResuscitation
     from trial_dates import trial_start
+    real = re.compile(r"^\d{2}-[A-D]-\d{3}$", re.IGNORECASE)
+    babies = [(s, e) for s, e in babies if e and real.match(e.strip())]
     eids = [e for _, e in babies]
     if not eids:
         return []
@@ -787,12 +1046,21 @@ def collect(db, babies: list[tuple[str, str]], picked: set, date_from=None, date
     events = {a.enrollment_id: a.events for a in
               db.query(AdverseEvents).filter(AdverseEvents.enrollment_id.in_(eids))}
     decided = decisions_for(db, eids)
+    from models import NeonatalMorbidities
+    outcomes = {e: o for e, o in db.query(NeonatalMorbidities.enrollment_id, NeonatalMorbidities.outcome)
+                .filter(NeonatalMorbidities.enrollment_id.in_(eids)).order_by(NeonatalMorbidities.id)}
     lines = []
     for site, eid in sorted(babies, key=lambda b: (b[1] or "")):
         rows = events.get(eid) or []
         logs = baby_logs(db, eid)
         lim = safety_dates.limits(db, eid)
-        for res in baby_results(rows, logs, lim, picked, set(dismissed_terms(db, eid))):
+        lim["outcome"] = outcomes.get(eid)
+        cands = None
+        if picked & set(SCAN_TERMS):
+            from ae_candidates import collect_ae_candidates
+            scan = collect_ae_candidates(db, eid)
+            cands = scan.get("candidates", []) + scan.get("dismissed", [])
+        for res in baby_results(rows, logs, lim, picked, set(dismissed_terms(db, eid)), cands):
             if in_period(res, date_from, date_to):
                 res["decision"] = decided.get((eid, res["key"]))
                 lines.append([eid, site, res])
