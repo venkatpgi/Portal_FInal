@@ -2758,3 +2758,17 @@ class SpuriousAEDecision(Base):
     reason = Column(Text, nullable=True)
     decided_by = Column(String, nullable=True)
     decided_at = Column(DateTime(timezone=True), nullable=False)
+
+
+class FormRowSnapshot(Base):
+    """Fingerprint of each form version handed to a page (row_version.py,
+    2026-12-17): one short hash per field, never the values, so a save from
+    an older copy can be merged field by field instead of refused whole.
+    Pruned after 90 days at startup. create_all makes the table."""
+    __tablename__ = "form_row_snapshots"
+
+    version = Column(String(20), primary_key=True)
+    table_name = Column(String, nullable=False)
+    row_id = Column(String, nullable=True)
+    digests = Column(JSON, nullable=False)
+    created_at = Column(DateTime, nullable=False, index=True)
