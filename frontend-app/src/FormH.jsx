@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { oxygenExposureDisplay } from "./utils/oxygenExposure";
 import { flushSync } from "react-dom";
 import { useLocation, useNavigate} from "react-router-dom";
 import api from "./api/axios";
@@ -418,6 +419,8 @@ const [ropConsistency, setRopConsistency] = useState({ discrepancies: [], unrevi
 // from /neonatal-morbidities/resp-prefill. BPD (H2.1) is deliberately
 // not covered — see the backend endpoint docstring.
 const [respPrefill, setRespPrefill] = useState(null);
+// Q49 Integrated Oxygen Exposure from Form J (server works it out; 2026-12-17).
+const [o2Exposure, setO2Exposure] = useState(null);
 const [respAutoFilled, setRespAutoFilled] = useState({});
 const [respStale, setRespStale] = useState({});
 
@@ -1123,6 +1126,7 @@ useEffect(() => {
       fetchInfectionWindows();
       fetchRopConsistency();
       fetchRespPrefill();
+      fetchOxygenExposure();
       fetchSurvivalCheck();
       // Form F seeds IVH / cPVL only before Form H is first saved, also on
       // a re-check after a daily-log save (PI 2026-12-03: no silent fills).
@@ -1891,7 +1895,7 @@ const validateRespSupport = (name, value, updatedForm = formData) => {
       if (value !== "") {
         const num = Number(value);
         if (isNaN(num)) error = "Must be number";
-        else if (num < 0 || num > 10000) error = "0–10000";
+        else if (num < 0) error = "Cannot be negative";
       }
       break;
 
@@ -3482,6 +3486,18 @@ const RESP_STALE_CHECK_FIELDS = [
 
 // force: see the comment on fetchVascularAccessPrefill above — overwrites
 // already-answered fields instead of only blank ones.
+const fetchOxygenExposure = async () => {
+  if (!enrollmentId) return;
+  try {
+    const res = await api.get(`/neonatal-morbidities/oxygen-exposure/${enrollmentId}`);
+    setO2Exposure(res.data || null);
+    const v = res.data && res.data.oxygen_exposure;
+    if (v !== null && v !== undefined) setFormDataNow((prev) => ({ ...prev, oxygen_exposure: v }));
+  } catch (err) {
+    console.log("Error fetching oxygen exposure", err);
+  }
+};
+
 const fetchRespPrefill = async ({ force = false } = {}) => {
   if (!enrollmentId) return;
   try {
@@ -7968,30 +7984,24 @@ const peripheralStatus= getPeripheralStatus();
 
   {/* 49. Integrated oxygen exposure */}
   <div className="form-group">
-    <label><span className="field-num">49.</span> Integrated Oxygen Exposure</label>
-    <input
-      type="number"
-      name="oxygen_exposure"
-      value={formData.oxygen_exposure || ""}
-      placeholder="0–10000"
-      min="0"
-      max="10000"
-      step="1"
-      onChange={(e) => {
-        const value = e.target.value;
-        if (value === "") { setFormData({ ...formData, oxygen_exposure: "" }); return; }
-        if (!/^\d+$/.test(value)) return;
-        const num = Number(value);
-        if (num < 0 || num > 10000) return;
-        setFormData({ ...formData, oxygen_exposure: value });
-      }}
-      onBlur={(e) => {
-        let num = Number(e.target.value);
-        if (num > 10000) num = 10000;
-        if (num < 0) num = 0;
-        setFormData({ ...formData, oxygen_exposure: num });
-      }}
-    />
+    <label><span className="field-num">49.</span> Integrated Oxygen Exposure <span className="field-hint-auto-inline">FiO₂ % × hours</span></label>
+    {(() => {
+      const q49 = oxygenExposureDisplay(o2Exposure, formData.oxygen_exposure);
+      return (
+        <>
+          <input
+            type="text"
+            name="oxygen_exposure"
+            value={q49.value}
+            placeholder="Auto-filled"
+            readOnly
+            aria-readonly="true"
+            data-testid="q49-oxygen-exposure"
+          />
+          <p className="field-hint">{q49.note}</p>
+        </>
+      );
+    })()}
   </div>
 
   {/* 50. Postnatal steroids */}
