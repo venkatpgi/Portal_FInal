@@ -78,13 +78,13 @@ function h12DischargeComplete(fd) {
     const w = h12Num(fd.discharge_weight);
     const hc = h12Num(fd.discharge_hc);
     if (w === null || hc === null) return false;
-    return w >= 800 && w <= 8000 && hc >= 20 && hc <= 60;
+    return w >= 300 && w <= 8000 && hc >= 20 && hc <= 60;  // 300 g floor as the server (#156)
   }
   if (!h12HasValue(fd.discharge_date)) return false;
   const w = h12Num(fd.discharge_weight);
   const hc = h12Num(fd.discharge_hc);
   if (w === null || hc === null) return false;
-  return w >= 800 && w <= 8000 && hc >= 20 && hc <= 60;
+  return w >= 300 && w <= 8000 && hc >= 20 && hc <= 60;  // 300 g floor as the server (#156)
 }
 
 function h12OutcomeComplete(fd) {
@@ -1361,7 +1361,7 @@ const validateSummary = (name, value, updatedForm = formData) => {
     case "discharge_weight":
       if (value) {
         if (!isNumber(value)) error = "Only numbers";
-        else if (value < 800 || value > 8000) error = "800–8000 g";
+        else if (value < 300 || value > 8000) error = "300–8000 g";  // #156: deaths/transfers can weigh < 800 g
       }
       break;
 
