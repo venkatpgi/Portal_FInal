@@ -76,11 +76,14 @@ def _audit(db, user, q, action, old):
                                                               "record": f"{q.record_type}:{q.record_key}"})
 
 
+from features import check_enabled
+
+
 @router.get("/checks")
 def list_checks(current_user: User = Depends(get_current_user)):
     _scope(current_user)
     return [{"check_id": c.check_id, "area": c.area, "description": c.description,
-             "second_signoff": c.second_signoff} for c in CHECKS]
+             "second_signoff": c.second_signoff} for c in CHECKS if check_enabled(c.check_id)]
 
 
 @router.get("/")

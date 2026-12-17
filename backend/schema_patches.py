@@ -1332,6 +1332,11 @@ BIRTH_LOG_GA_CHECK_LINK_PATCHES = [
     "CREATE INDEX IF NOT EXISTS ix_birth_log_all_births_ga_check_id ON birth_log_all_births (ga_check_id)",
 ]
 
+# Reason for a gestation at birth that differs from the Gestation Log (PI 2026-12-17).
+BIRTH_LOG_GA_REASON_PATCHES = [
+    "ALTER TABLE birth_log_all_births ADD COLUMN IF NOT EXISTS ga_mismatch_reason TEXT",
+]
+
 # Independent of match_status -- whether a Gestation Log entry exists at
 # all, regardless of Form A status (2026-09-24 two-badge redesign).
 BIRTH_LOG_GA_LOG_MISSING_PATCHES = [

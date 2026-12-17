@@ -9,7 +9,7 @@ import { ActiveFormSessionProvider } from "./context/ActiveFormSessionContext";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { PatientProvider } from "./context/PatientContext";
 import { useFormProgress } from "./context/FormProgressContext";
-import { canSeeAnalytics, canSeeDataQueries, canUseReports, canUseShiftReport, isOversightUser, isReadOnlyUser } from "./utils/roles";
+import { canSeeAnalytics, canSeeDataQueries, canUseReports, canUseShiftReport, isOversightUser, isReadOnlyUser, isTrialPortal } from "./utils/roles";
 
 import ScreeningForm from "./ScreeningForm";
 import BirthResuscitation from "./BirthResuscitationForm";
@@ -313,7 +313,7 @@ function AppContent() {
                       <Route path="/helper-form-records" element={<ProtectedRoute><HelperFormRecords /></ProtectedRoute>} />
                       <Route path="/ga-check" element={<ProtectedRoute><GACheckLog /></ProtectedRoute>} />
                       <Route path="/log-of-all-births" element={<ProtectedRoute><LogOfAllBirths /></ProtectedRoute>} />
-                      <Route path="/dry-run-log" element={<ProtectedRoute><DryRunLog /></ProtectedRoute>} />
+                      <Route path="/dry-run-log" element={isTrialPortal() ? <Navigate to="/dashboard" replace /> : <ProtectedRoute><DryRunLog /></ProtectedRoute>} />
                       <Route path="/audit-trail" element={<ProtectedRoute><AuditTrail /></ProtectedRoute>} />
                       <Route path="/data-queries" element={<ProtectedRoute><DataQueries /></ProtectedRoute>} />
                       <Route path="/reports" element={<ProtectedRoute><ReportBuilder /></ProtectedRoute>} />
