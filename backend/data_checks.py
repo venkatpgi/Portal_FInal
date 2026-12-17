@@ -241,11 +241,15 @@ def check_birth_ga_mismatch(ctx):
         m = ga_mismatch(rows, b.site_name, b.mother_uid, b.date_of_birth, b.gestation_weeks,
                         b.gestation_days, getattr(b, "ga_check_id", None))
         if m:
+            # Raised even when the nurse gave a reason (PI 2026-12-17): the
+            # scientist checks that the reason is genuine.
+            reason = (getattr(b, "ga_mismatch_reason", None) or "").strip()
+            said = (f"Reason given: \"{reason}\". Check that it is genuine; otherwise correct whichever record is wrong."
+                    if reason else "No reason given (saved before reasons were asked). Correct whichever record is wrong.")
             out.append(finding(b.site_name, "birth_log", b.id, "Gestation at birth does not agree with the Gestation Log check",
-                               f"Log of All Births entry #{b.id} (born {b.date_of_birth}): {m['message']} "
-                               "Correct whichever record is wrong.",
+                               f"Log of All Births entry #{b.id} (born {b.date_of_birth}): {m['message']} {said}",
                                {"entry": b.id, "ga_entry": m["entry"], "birth_ga": fmt_ga(m["birth_days"]),
-                                "expected_ga": fmt_ga(m["expected_days"])}, ctx["now"]))
+                                "expected_ga": fmt_ga(m["expected_days"]), "reason": reason or None}, ctx["now"]))
     return out
 
 
@@ -1011,7 +1015,8 @@ def run_checks(db, now: Optional[datetime] = None, today: Optional[date] = None,
             db.rollback()
             return {"skipped": "another run in progress"}
     counts = defaultdict(int)
-    checks = [c for c in CHECKS if not only or c.check_id in set(only)]
+    from features import check_enabled
+    checks = [c for c in CHECKS if (not only or c.check_id in set(only)) and check_enabled(c.check_id)]
     existing = defaultdict(dict)
     for q in db.query(DataQuery).filter(DataQuery.check_id.in_([c.check_id for c in checks])).all():
         existing[q.check_id][(q.record_type, q.record_key)] = q

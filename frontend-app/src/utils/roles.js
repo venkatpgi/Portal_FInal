@@ -26,7 +26,14 @@ export function canUseShiftReport(user) {
 /** Dry run log (PI 2026-12-09): site staff for their own site; the Global PI
  *  and the Project Scientist for every site. No other central role. The
  *  server enforces the same (backend/routers/dry_run_log.py). */
-export function canUseDryRunLog(user) {
+/** The trial portal (portaltrial.in), as opposed to training / local development. */
+export function isTrialPortal(hostname = (typeof window !== "undefined" ? window.location.hostname : "")) {
+  return /^(www\.)?portaltrial\.in$/i.test(hostname || "");
+}
+
+export function canUseDryRunLog(user, hostname) {
+  // Training only (PI 2026-12-09/10, 2026-12-17): never offered on the trial portal.
+  if (isTrialPortal(hostname)) return false;
   const role = (user?.role || "").toLowerCase();
   if (role === "superadmin" || role === "project_scientist") return true;
   return !!user?.site_name && !["tech_support", "global_scientist"].includes(role);

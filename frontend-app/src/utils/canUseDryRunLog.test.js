@@ -11,3 +11,10 @@ test("who gets the Dry run log", () => {
   expect(canUseDryRunLog({ role: "tech_support" })).toBe(false);
   expect(canUseDryRunLog(null)).toBe(false);
 });
+
+test("never offered on the trial portal, whatever the role", () => {
+  expect(canUseDryRunLog({ role: "superadmin" }, "portaltrial.in")).toBe(false);
+  expect(canUseDryRunLog({ role: "superadmin" }, "www.portaltrial.in")).toBe(false);
+  expect(canUseDryRunLog({ role: "superadmin" }, "training.portaltrial.in")).toBe(true);
+  expect(canUseDryRunLog({ role: "superadmin" }, "localhost")).toBe(true);
+});
