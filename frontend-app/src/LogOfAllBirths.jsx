@@ -99,6 +99,7 @@ const BLANK_ENTRY = {
   birth_order: 1,
   reason_not_approached_list: [],
   reason_not_approached_other: "",
+  ga_mismatch_reason: "",
 };
 
 function yn(v) {
@@ -441,6 +442,7 @@ export default function LogOfAllBirths() {
       birth_order: entry.birth_order ?? 1,
       reason_not_approached_list: reasonList,
       reason_not_approached_other: reasonList.includes("Other") ? (entry.reason_not_approached_other || "") : "",
+      ga_mismatch_reason: entry.ga_mismatch_reason || "",
     });
     setShowReasonSection(reasonList.length > 0);
     setSaveError("");
@@ -485,8 +487,13 @@ export default function LogOfAllBirths() {
       setSaveError("Gestation must be between 20w0d and 46w6d.");
       return;
     }
-    // Gestation lower than at the Gestation Log check: warned above, never
-    // blocks the save; a data query follows (PI 2026-12-10).
+    // Gestation not equal to the Gestation Log check plus the days since
+    // (PI 2026-12-17): a reason is required to save; a data query still
+    // follows so the scientist can check the reason.
+    if (gaCheckMsg && !(form.ga_mismatch_reason || "").trim()) {
+      setSaveError("The gestation at birth does not match the Gestation Log. Enter the reason in the box under the gestation, or correct the gestation.");
+      return;
+    }
     if (duplicateCr && !allowDuplicateCr) {
       setSaveError("This CR number is already logged for this date of birth — edit that entry, set the Birth order above for a twin/triplet/quadruplet, or tick 'This is a genuinely separate record'.");
       return;
@@ -514,6 +521,7 @@ export default function LogOfAllBirths() {
         ? form.reason_not_approached_list.join(", ") : null,
       reason_not_approached_other: form.reason_not_approached_list.includes("Other")
         ? (form.reason_not_approached_other || null) : null,
+      ga_mismatch_reason: gaCheckMsg ? ((form.ga_mismatch_reason || "").trim() || null) : null,
       ...(fromGa && !editingId ? { ga_check_id: fromGa } : {}),
     };
     const wasEdit = !!editingId;
@@ -552,7 +560,7 @@ export default function LogOfAllBirths() {
     } catch (err) {
       const detail = err.response?.data?.detail;
       if (typeof detail === "string" && detail.startsWith("Gestation at birth")) {
-        setServerGaMsg(detail.split(" Correct the gestation")[0]);
+        setServerGaMsg(detail.split(" Enter the reason")[0].split(" Correct the gestation")[0]);
       }
       setSaveError(detail || "Save failed.");
     } finally {
@@ -753,8 +761,19 @@ export default function LogOfAllBirths() {
               <div>{gaWarning}</div>
               <div className="lob-ga-mismatch-hint">
                 Check both records. If the gestation log entry is the one that is wrong, correct it there.
-                You can still save; a data query is raised until the two records agree.
+                To save this gestation, give the reason below; a data query will ask the scientist to check it.
               </div>
+              {gaCheckMsg && (
+                <label className="lob-ga-reason">
+                  <span>Reason the gestation differs (required to save)</span>
+                  <textarea
+                    rows={2}
+                    value={form.ga_mismatch_reason}
+                    onChange={(e) => setField("ga_mismatch_reason", e.target.value)}
+                    placeholder="e.g. gestation revised by dating scan after the Gestation Log entry"
+                  />
+                </label>
+              )}
             </div>
           </div>
         )}

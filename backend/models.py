@@ -2460,6 +2460,10 @@ class BirthLogEntry(Base):
 
     gestation_weeks = Column(Integer, nullable=True)
     gestation_days  = Column(Integer, nullable=True)
+    # Why the typed gestation at birth differs from the Gestation Log check plus
+    # the days since (PI 2026-12-17): required to save such a birth; shown on the
+    # BIRTH_GA_MISMATCH data query for the scientist to verify.
+    ga_mismatch_reason = Column(Text, nullable=True)
 
     mode_of_delivery   = Column(String, nullable=True)  # "Emergency LSCS" / "Elective LSCS" / "NVD" / "Instrumental" / "Other"
     birth_outcome      = Column(String, nullable=True)  # "Live birth" (blank = live) / "Stillbirth" (PI 2026-12-01)
