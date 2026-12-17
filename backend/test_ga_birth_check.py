@@ -74,12 +74,11 @@ def test_data_query():
                  gestation_weeks=38, gestation_days=5, ga_check_id=None, created_at=None),
               NS(id=501, site_name="PGIMER", mother_uid="202603680070", date_of_birth=date(2026, 12, 8),
                  gestation_weeks=39, gestation_days=0, ga_check_id=None, created_at=None)]
-    ctx = {"ga": ga, "births": births, "now": datetime(2026, 12, 10),
+    ctx = {"ga": ga, "births": births, "now": datetime(2026, 12, 10), "ga_open_queries": {"500", "501"},
            "pre_trial": lambda b: b.date_of_birth < date(2026, 10, 14)}
     out = check_birth_ga_mismatch(ctx)
     assert [f["record_key"] for f in out] == ["500"]
-    assert out[0]["facts"] == {"entry": 500, "ga_entry": 1252, "birth_ga": "38w 5d", "expected_ga": "39w 0d",
-                               "reason": None}
+    assert out[0]["facts"] == {"entry": 500, "ga_entry": 1252, "birth_ga": "38w 5d", "expected_ga": "39w 0d"}
     assert "202603680070" not in out[0]["detail"]
     births[0].date_of_birth = date(2026, 10, 1)   # pre-trial
     ga[0].check_date = date(2026, 9, 30)

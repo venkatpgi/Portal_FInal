@@ -206,8 +206,7 @@ entry), from the query's record key.
   **Should never happen (PI 2026-12-10):** the same list (`data_checks.enrolled_not_logged`, one rule for both) is also
   shown on every **twice-daily report** (page and PDF, "Randomised but not in the Log of All Births", nil line when
   none) until the birth is logged. First trial case: 01-B-003 (Form A 01-0114, born 23/10/2026), birth never entered.
-- **BIRTH_GA_MISMATCH:** a saved birth whose gestation is not the mother's Gestation Log check plus the days since (any difference) (chapter 08),
-  including those saved before the rule; pre-trial births left out. Raised even when the nurse gave a reason (PI 2026-12-17): the query quotes it so the scientist can check it is genuine; correct whichever record is wrong if it is not.
+- **BIRTH_GA_MISMATCH:** a saved birth whose gestation is not the mother's Gestation Log check plus the days since (any difference) (chapter 08); pre-trial births left out. Prospective from 2026-12-17: raised for births saved with a reason (every mismatched save since then) and kept for those already open; older births get no new query. Raised even when the nurse gave a reason (PI 2026-12-17): the query quotes it so the scientist can check it is genuine; correct whichever record is wrong if it is not.
 
 ## Saves from an out-of-date or unloaded page (2026-12-15/17)
 "A whole form went blank" or "my answers were undone" after a save: web pages save the whole form, so a page that failed to load, or an older tab / colleague's screen, could overwrite the saved form (Form F scans, 01-B-001 / 01-B-006).

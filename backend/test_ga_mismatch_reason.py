@@ -66,9 +66,17 @@ def test_query_raised_even_with_a_reason_and_quotes_it():
     ctx = {"ga": [NS(**LOG[0])], "births": [_birth(ga_mismatch_reason="dating scan"), _birth(id=501)],
            "pre_trial": lambda b: False, "now": None}
     out = check_birth_ga_mismatch(ctx)
-    assert [f["record_key"] for f in out] == ["500", "501"]
+    assert [f["record_key"] for f in out] == ["500"]
     assert 'Reason given: "dating scan"' in out[0]["detail"] and out[0]["facts"]["reason"] == "dating scan"
-    assert "No reason given" in out[1]["detail"]
+
+
+def test_prospective_older_births_only_keep_their_open_query():
+    # PI 2026-12-17: no new query for births saved before the reason rule (#501);
+    # one whose query is already open stays open (#502)
+    ctx = {"ga": [NS(**LOG[0])], "births": [_birth(id=501), _birth(id=502)], "ga_open_queries": {"502"},
+           "pre_trial": lambda b: False, "now": None}
+    out = check_birth_ga_mismatch(ctx)
+    assert [f["record_key"] for f in out] == ["502"] and "reason" not in out[0]["facts"]
 
 
 def test_features_off_switch(monkeypatch):

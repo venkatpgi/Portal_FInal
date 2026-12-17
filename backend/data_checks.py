@@ -229,14 +229,20 @@ def check_birth_enrolled_not_logged(ctx):
 
 def check_birth_ga_mismatch(ctx):
     """Gestation at birth not equal to her Gestation Log check plus the days
-    since (ga_birth_check.py, PI 2026-12-12). Pre-trial births left out."""
+    since (ga_birth_check.py, PI 2026-12-12). Prospective (PI 2026-12-17):
+    only births saved with a reason for the difference (every mismatched save
+    since the reason rule) and births that already have an open query; the
+    older mismatched births get no new query. Pre-trial births left out."""
     from ga_birth_check import fmt_ga, ga_mismatch
     rows = [{"id": r.id, "site_name": r.site_name, "mother_uid": r.mother_uid, "check_date": r.check_date,
              "gestation_weeks": r.gestation_weeks, "gestation_days": r.gestation_days,
              "found_iufd": r.found_iufd} for r in ctx["ga"]]
     out = []
+    still_open = ctx.get("ga_open_queries", set())
     for b in ctx["births"]:
         if ctx["pre_trial"](b):
+            continue
+        if not (getattr(b, "ga_mismatch_reason", None) or "").strip() and str(b.id) not in still_open:
             continue
         m = ga_mismatch(rows, b.site_name, b.mother_uid, b.date_of_birth, b.gestation_weeks,
                         b.gestation_days, getattr(b, "ga_check_id", None))
@@ -245,11 +251,12 @@ def check_birth_ga_mismatch(ctx):
             # scientist checks that the reason is genuine.
             reason = (getattr(b, "ga_mismatch_reason", None) or "").strip()
             said = (f"Reason given: \"{reason}\". Check that it is genuine; otherwise correct whichever record is wrong."
-                    if reason else "No reason given (saved before reasons were asked). Correct whichever record is wrong.")
+                    if reason else "Correct whichever record is wrong.")
             out.append(finding(b.site_name, "birth_log", b.id, "Gestation at birth does not agree with the Gestation Log check",
                                f"Log of All Births entry #{b.id} (born {b.date_of_birth}): {m['message']} {said}",
                                {"entry": b.id, "ga_entry": m["entry"], "birth_ga": fmt_ga(m["birth_days"]),
-                                "expected_ga": fmt_ga(m["expected_days"]), "reason": reason or None}, ctx["now"]))
+                                "expected_ga": fmt_ga(m["expected_days"]), **({"reason": reason} if reason else {})},
+                               ctx["now"]))
     return out
 
 
@@ -935,7 +942,7 @@ def formb_w(db) -> list:
 
 def _context(db, now: datetime, today: date) -> dict:
     from birth_log_matching import refresh_birth_log_matches
-    from models import BirthLogEntry, ParticipantPII, Screening
+    from models import BirthLogEntry, DataQuery, ParticipantPII, Screening
     from trial_dates import is_pre_trial
 
     refresh_birth_log_matches(db)
@@ -977,6 +984,8 @@ def _context(db, now: datetime, today: date) -> dict:
         """)).mappings()],
         "ga": _ga_rows(db, today),
         "births": db.query(BirthLogEntry).all(),
+        "ga_open_queries": {q.record_key for q in db.query(DataQuery.record_key).filter(
+            DataQuery.check_id == "BIRTH_GA_MISMATCH", DataQuery.status.in_(OPEN_STATES))},
         "pre_trial": lambda b: bool(is_pre_trial(b.date_of_birth, b.created_at)),
         "formb": formb,
         "site_of_eid": {r["enrollment_id"]: r["site_name"] for r in formb},
