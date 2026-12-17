@@ -117,6 +117,11 @@ def test_frontend_table_matches_backend():
     be = {tuple(None if v is None else float(v) for v in (r.confirm_lo, r.confirm_hi, r.refuse_lo, r.refuse_hi))
           for r in rr.RULES}
     assert len(fe) >= 35
+    # Page-only variant (PI 2026-12-17): a baby who died has the discharge-weight
+    # refuse limits without the 1000-4000 g confirm range (server: data_checks skips
+    # "low" for deaths).
+    dw = RULE["h_discharge_weight"]
+    assert fe.pop("h_discharge_weight_died") == (None, None, float(dw.refuse_lo), float(dw.refuse_hi))
     assert [k for k, lim in fe.items() if lim not in be] == []
     for k in fe:   # same key means the same limits
         if k in RULE:

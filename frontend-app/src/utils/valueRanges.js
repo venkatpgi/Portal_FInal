@@ -61,6 +61,9 @@ export const RANGE_RULES = [
   // Form H
   // Floor 300 g as birth weight: deaths and transfers can weigh under 800 g.
   R("h_discharge_weight", "Discharge weight", "g", 1000, 4000, 300, 8000, ["discharge_weight"]),
+  // Baby who died (PI 2026-12-17): any weight from 300 g, no "low" warning;
+  // the comparison with the last DMS weight is in dischargeWeightCheck.js.
+  R("h_discharge_weight_died", "Discharge weight", "g", null, null, 300, 8000),
   // Form K (external hospital visit)
   R("k_fio2", "FiO₂", "%", null, null, 21, 100),
   R("k_flow", "Flow rate", "L/min", null, 20, 0, 30),
