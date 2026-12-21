@@ -78,7 +78,12 @@ export function Lines({ chart }) {
       <figcaption>{chart.title}</figcaption>
       <div className="rr-legend">
         {chart.series.map((s, i) => (
-          <span key={s.name}><i style={{ background: lineColour(chart.series, i) }} />{s.name}</span>
+          <span key={s.name}>
+            <svg className="rr-legend-line" width="24" height="8" aria-hidden="true">
+              <line x1="0" x2="24" y1="4" y2="4" stroke={lineColour(chart.series, i)} strokeWidth={s.dash || s.dot ? 1.6 : 2.4}
+                strokeDasharray={s.dash ? "6 3" : s.dot ? "1.5 2.5" : undefined} />
+            </svg>{s.name}
+          </span>
         ))}
       </div>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={chart.title}>
@@ -117,7 +122,7 @@ export function Lines({ chart }) {
 export function ConsortDiagram({ diagram }) {
   const box = (b, cls) => (
     <div className={`rrc-box ${cls}`}>
-      <strong>{b.text} (n = {b.n})</strong>
+      <strong>{b.text}: {b.n}</strong>
       {(b.lines || []).map((l, i) => <div key={i}>{l}</div>)}
     </div>
   );
