@@ -64,16 +64,18 @@ def test_forecast_status_delayed_and_target_reached():
     assert done["remaining"] == 0 and done["status"] == "Target reached"
 
 
-def test_no_forecast_before_three_months_of_recruitment():
+def test_early_forecast_is_drawn_and_marked():
+    # PI 2026-12-21: drawn from the start, marked as an early estimate until 3 months
     fc = t.forecast([date(2026, 11, 14), date(2026, 11, 30)], START, date(2026, 11, 30))
-    assert fc["early"] and fc["finish"] is None
-    assert fc["status"] == "Too early to forecast: needs 3 full months of recruitment (from 12/01/2027)"
-    assert fc["required"] == pytest.approx(698 / fc["months_left"])        # the needed rate is still given
+    assert fc["early"] and fc["finish"] is not None
+    assert fc["status"].startswith("Early estimate (under 3 months of recruitment; firm from 12/01/2027): ")
+    assert fc["required"] == pytest.approx(698 / fc["months_left"])
     g = t.graph([date(2026, 11, 14)], START, date(2026, 11, 30), fc)
-    assert all(v is None for v in g["series"][2]["values"])                 # no forecast line
+    assert any(v is not None for v in g["series"][2]["values"])
+    assert g["series"][2]["name"].endswith("early estimate")
     assert not t.forecast([], START, date(2027, 1, 12))["early"]
-    rows = t.build_sections(_data(forecast=fc))[6]["rows"]
-    assert rows[-1][1:] == ["Too early", fc["status"]]
+    sec = next(x for x in t.build_sections(_data(forecast=fc)) if x["title"].startswith("4. Recruitment"))
+    assert sec["rows"][-1][2] == fc["status"]
 
 
 def test_graph_has_planned_actual_and_forecast_lines():
@@ -183,7 +185,9 @@ def _data(**kw):
          "enrolled_period": 22, "n_babies": 22,
          "forecast": t.forecast([date(2026, 11, 1)] * 22, START, date(2026, 11, 30)), "graph": {"labels": []},
          "outcome_totals": {}, "ae": ([], []), "saes": [], "sae_rows": [],
-         "prev": None, "monthly": ([], [["Total", 0]], {"labels": []}), "completeness": [["Total", 0, 0, 0, 0, 0]]}
+         "prev": None, "monthly": ([], [["Total", 0]], {"labels": []}), "completeness": [["Total", 0, 0, 0, 0, 0]],
+         "formb": t.formb_counts([]), "followup_full": t.followup_full({}, ["PGIMER"]), "site_of": {},
+         "cols": ["PGIMER"]}
     d.update(kw)
     return d
 
@@ -191,12 +195,16 @@ def _data(**kw):
 def test_sections_follow_the_template():
     secs = t.build_sections(_data())
     titles = [s["title"] for s in secs]
-    assert titles == ["Report details", "Executive snapshot", "1. CONSORT flow",
-                      "1B. Site-wise screening and enrollment", "1C. Monthly enrollment by site",
-                      "1D. Data completeness by site",
-                      "2. Trial progress graph and 2B. Recruitment forecast",
-                      "3A. Clinical outcomes assessed (pooled)", "4. Adverse events",
-                      "5. Serious adverse events (SAE)"]
+    assert titles == ["Report details", "1. Recruitment flow (CONSORT)", "2. Follow-up to the outcome end points",
+                      "3. Serious adverse events (SAE)", "3B. SAE list", "4. Recruitment graph and forecast",
+                      "Annex A. Executive snapshot (change since the last report)",
+                      "Annex B. CONSORT flow (as on the Trial Monitoring dashboard)",
+                      "Annex C. Site-wise screening and enrollment", "Annex D. Monthly enrollment by site",
+                      "Annex E. Data completeness by site", "Annex F. Clinical outcomes assessed (pooled)",
+                      "Annex G. Adverse events"]
+    secs = {s["title"]: s for s in secs} | {i: s for i, s in enumerate(secs)}
+    secs[1] = secs[6]
+    secs[3] = secs[8]
     snap = {r[0]: r[1] for r in secs[1]["rows"]}
     assert snap["Active enrolling sites"] == "1 / 6 sites"
     assert snap["Cumulative enrollment"] == "22 / 700 (3.1%)"
@@ -204,7 +212,7 @@ def test_sections_follow_the_template():
     sites = secs[3]["rows"]
     assert len(sites) == 7 and sites[0][:2] == ["PGIMER, Chandigarh (01)", "Active"] and sites[1][1] == "Dry run"
     assert sites[-1][0] == "Total" and sites[-1][-1] == "22 (22) / 700"
-    for s in secs:
+    for s in t.build_sections(_data()):
         for r in s["rows"]:
             assert len(r) == len(s["columns"]), s["title"]
 
@@ -213,9 +221,9 @@ def test_sae_counts_in_the_snapshot_and_note():
     saes = [{"onset": date(2026, 11, 5), "death": True}, {"onset": date(2026, 10, 20), "death": False},
             {"onset": date(2026, 12, 2), "death": False}]
     secs = t.build_sections(_data(saes=saes, start=date(2026, 11, 1)))
-    snap = {r[0]: r[1] for r in secs[1]["rows"]}
+    snap = {r[0]: r[1] for r in secs[6]["rows"]}
     assert snap["SAEs in the period"] == "1" and snap["Total SAEs till now"] == "2"
-    assert "2 total (1 deaths; 1 non-fatal" in secs[-1]["note"]
+    assert "2 total (1 deaths; 1 non-fatal" in secs[4]["note"]
 
 
 def test_the_pdf_draws_the_line_chart():
@@ -251,11 +259,119 @@ def test_parse_period():
         em.parse_period("2026-12-01:2026-11-30")
 
 
-def test_email_body_has_the_period_and_snapshot():
+def test_email_body_has_the_period_and_key_counts():
     rep = {"period": {"from": "2026-10-14", "to": "2026-11-30"},
-           "sections": [{"title": "Executive snapshot", "rows": [["Active enrolling sites", "1 / 6 sites"]]}]}
+           "sections": [{"title": "1. Recruitment flow (CONSORT)",
+                         "rows": [["Mothers approached (Gestation Log)", 1556, 722], ["Refused consent", 39, 36],
+                                  ["Randomised (babies)", 13, 10]]},
+                        {"title": "3. Serious adverse events (SAE)", "rows": [["SAEs till now", 4, 3]]}]}
     html = em.email_html(rep)
-    assert "14/10/2026 to 30/11/2026" in html and "1 / 6 sites" in html
+    assert "14/10/2026 to 30/11/2026" in html and "1556" in html and "Randomised (babies)" in html
+    assert "SAEs till now" in html and "Refused consent" not in html and "DSMB chair" in html
+
+
+def test_chairs_are_added_to_the_recipients(monkeypatch):
+    class U:
+        def __init__(self, email, role, active=True):
+            self.email, self.role, self.is_active = email, role, active
+    monkeypatch.setenv("TSC_CHAIR_EMAIL", "tsc@example.org")
+    monkeypatch.setenv("DSMB_CHAIR_EMAIL", " dsmb@example.org , not-an-address")
+    to = em.all_recipients([U("pi@example.org", "site_pi"), U("nurse@example.org", "nurse"),
+                            U("tsc@example.org", "superadmin")])
+    assert to == ["dsmb@example.org", "pi@example.org", "tsc@example.org"]
+    monkeypatch.delenv("TSC_CHAIR_EMAIL")
+    monkeypatch.delenv("DSMB_CHAIR_EMAIL")
+    assert em.all_recipients([U("pi@example.org", "site_pi")]) == ["pi@example.org"]
+
+
+FLOW_CONSORT = [
+    {"box": 1, "by_site": {"PGIMER": 722, "GMCH-A": 834}},
+    {"box": 2, "by_site": {"PGIMER": 632, "GMCH-A": 811}, "sub_rows": [
+        {"label": "Never checked (known only from Log of All Births)", "by_site": {"PGIMER": 10, "GMCH-A": 2}},
+        {"label": "Missed - identified retrospectively", "by_site": {"PGIMER": 20, "GMCH-A": 7}},
+        {"label": "IUFD at screening", "by_site": {"PGIMER": 5, "GMCH-A": 8}},
+        {"label": "Checked, gestation outside 25+0–31+6 window (reliable source)",
+         "by_site": {"PGIMER": 597, "GMCH-A": 793}},
+        {"label": "Checked, gestation source unreliable/unknown", "by_site": {"PGIMER": 0, "GMCH-A": 1}}]},
+    {"box": 3, "by_site": {"PGIMER": 99, "GMCH-A": 18}},
+    {"box": 4, "by_site": {"PGIMER": 14, "GMCH-A": 6}, "sub_rows": [
+        {"label": "GA outside inclusion window or unknown, recorded on Form A itself", "by_site": {"PGIMER": 1}},
+        {"label": "Met exclusion criteria", "by_site": {"PGIMER": 13, "GMCH-A": 6}}]},
+    {"box": 5, "by_site": {"PGIMER": 85, "GMCH-A": 12}},
+    {"box": 6, "by_site": {"PGIMER": 36, "GMCH-A": 3}, "sub_rows": [
+        {"label": "Family pressure", "by_site": {"PGIMER": 11}},
+        {"label": "Family pressure, Not known", "by_site": {"PGIMER": 1}},
+        {"label": "Other, Fear of adverse effects, Family pressure", "by_site": {"GMCH-A": 1}}]},
+    {"box": 7, "by_site": {"PGIMER": 48, "GMCH-A": 7}, "sub_rows": [
+        {"label": "No Form B yet (awaiting delivery, or Form B not entered)", "by_site": {"PGIMER": 12, "GMCH-A": 2}}]},
+    {"box": 8, "by_site": {"PGIMER": 10, "GMCH-A": 3}, "sub_rows": [
+        {"label": "Randomised in error (did not need PPV): not counted above, excluded from analysis",
+         "by_site": {"PGIMER": 1}}]},
+    {"box": 9, "by_site": {"PGIMER": 10, "GMCH-A": 3}, "sub_rows": [
+        {"label": "Died", "by_site": {"PGIMER": 2}}, {"label": "Assessed", "by_site": {"PGIMER": 3, "GMCH-A": 1}},
+        {"label": "Lost to follow-up", "by_site": {}}, {"label": "Awaiting assessment", "by_site": {"PGIMER": 5, "GMCH-A": 2}}]},
+]
+
+
+def test_recruitment_flow_has_the_tsc_items_by_site():
+    fb = t.formb_counts([("PGIMER", True, True, True, None)] * 10 + [("GMCH-A", True, True, True, None)] * 3
+                        + [("PGIMER", False, True, True, "GA ≥ 32 weeks"), ("PGIMER", False, True, True, "Other"),
+                           ("GMCH-A", False, True, True, "Missed delivery"), ("PGIMER", False, True, False, None),
+                           ("PGIMER", False, False, False, None)])
+    d = _data(consort=FLOW_CONSORT, formb=fb, cols=["PGIMER", "GMCH-A"],
+              site={"PGIMER": {"consented": 49}, "GMCH-A": {"consented": 9}})
+    sec = t.flow_section(d)
+    assert sec["columns"] == ["Step", "Total", "PGIMER, Chandigarh (01)", "GMCH-A, Aurangabad (05)"] or \
+        sec["columns"][:2] == ["Step", "Total"]
+    rows = {r[0].strip(): r[1:] for r in sec["rows"]}
+    assert any(r[0].startswith("\u00a0") for r in sec["rows"])                # sub-rows keep their indent in the PDF
+    assert rows["Mothers approached (Gestation Log)"] == [1556, 722, 834]
+    assert rows["Not included: did not meet the inclusion criteria"] == [1405, 603, 802]   # 1390 + 13 + 1 + 1 on Form A
+    assert rows["Not screened (missed, or known only from the Log of All Births)"] == [39, 30, 9]
+    assert rows["Screened for eligibility (Form A)"] == [117, 99, 18]
+    assert rows["Excluded: met an exclusion criterion"] == [19, 13, 6]
+    assert rows["Refused consent"] == [39, 36, 3]
+    assert rows["reasons (a mother may give more than one)"][0] == \
+        "Family pressure 13; Fear of adverse effects 1; Not known 1; Other 1"
+    assert rows["Consented mothers"] == [58, 49, 9]                       # eligible - refused, as the CONSORT
+    assert rows["awaiting delivery (no Form B yet)"] == [14, 12, 2]
+    assert rows["Babies born to consented mothers (Form B)"] == [18, 14, 4]
+    assert rows["Required resuscitation at birth"] == [17, 13, 4]
+    assert rows["of these, needed PPV"] == [16, 12, 4]
+    assert rows["Randomised (babies)"] == [13, 10, 3]
+    assert rows["Not randomised although PPV was needed"] == [3, 2, 1]
+    assert rows["reasons"][0] == "GA ≥ 32 weeks 1; Missed delivery 1; Other 1"
+    assert rows["Randomised in error (did not need PPV): not analysed"] == [1, 1, 0]
+    for r in sec["rows"]:
+        assert len(r) == len(sec["columns"])
+
+
+def test_followed_up_fully_means_all_three_points_or_died():
+    states = {"a": ("PGIMER", {36: "assessed", 40: "assessed", 44: "assessed"}, {}),
+              "b": ("PGIMER", {36: "died"}, {}),                       # no state after the death
+              "c": ("PGIMER", {36: "assessed", 40: "awaiting", 44: "awaiting"}, {}),
+              "d": ("GMCH-A", {36: "ltfu", 40: "ltfu", 44: "ltfu"}, {}),
+              "e": ("GMCH", {36: "assessed", 40: "assessed", 44: "assessed"}, {})}
+    ff = t.followup_full(states, ["PGIMER", "GMCH-A"])
+    assert sum(ff["n"].values()) == 4 and ff["full"]["PGIMER"] == 2 and ff["full"]["GMCH-A"] == 0
+    sec = t.followup_section(_data(consort=FLOW_CONSORT, followup_full=ff, cols=["PGIMER", "GMCH-A"]))
+    assert sec["rows"][0] == ["Assessed", 4, 0, 0] and sec["rows"][1] == ["Died before this point", 2, 0, 0]
+    assert sec["rows"][-1][:2] == ["Followed up fully (all 3 points, or died)", "2 of 4"]
+    assert "2 of 4 (50.0%)" in sec["note"]
+
+
+def test_sae_summary_total_and_by_site():
+    saes = [{"eid": "01-A-1", "onset": date(2026, 11, 5), "death": True, "ongoing": None},
+            {"eid": "01-A-2", "onset": date(2026, 12, 3), "death": False, "ongoing": "ongoing"},
+            {"eid": "05-A-1", "onset": date(2026, 12, 9), "death": True, "ongoing": "ongoing_at_death"},
+            {"eid": "01-A-3", "onset": date(2027, 1, 2), "death": False, "ongoing": None}]   # after the end
+    d = _data(saes=saes, start=date(2026, 12, 1), end=date(2026, 12, 31), cols=["PGIMER", "GMCH-A"],
+              site_of={"01-A-1": "PGIMER", "01-A-2": "PGIMER", "05-A-1": "GMCH-A", "01-A-3": "PGIMER"})
+    rows = {r[0].strip(): r[1:] for r in t.sae_summary_section(d)["rows"]}
+    assert rows["SAEs till now"] == [3, 2, 1]
+    assert rows["of these, led to death"] == [2, 1, 1]
+    assert rows["New in this period (01/12/2026 to 31/12/2026)"] == [2, 1, 1]
+    assert rows["Still open"] == [1, 1, 0]
 
 
 # ---------------------------------------------------------------- copies of emailed reports
@@ -355,8 +471,8 @@ def test_snapshot_shows_last_report_and_change():
     prev = {"start": START, "end": date(2026, 11, 30), "consented": 2, "refused": 0, "enrolled_period": 2,
             "cumulative": 2, "sae_period": 0, "sae_total": 0}
     secs = t.build_sections(_data(prev=prev, start=date(2026, 12, 1), end=date(2026, 12, 31)))
-    snap = {r[0]: r[1:] for r in secs[1]["rows"]}
-    assert secs[1]["columns"][2] == "Last report (14/10/2026 to 30/11/2026)"
+    snap = {r[0]: r[1:] for r in secs[6]["rows"]}
+    assert secs[6]["columns"][2] == "Last report (14/10/2026 to 30/11/2026)"
     assert snap["Cumulative enrollment"][1:] == ["2 / 700", "+20"]
     assert snap["Consent refusal rate (cumulative)"][2] == "+3.3 points"
     assert snap["Active enrolling sites"][1:] == ["—", "—"]
@@ -401,7 +517,7 @@ def test_consort_follow_up_has_a_row_per_visit():
     cons = CONSORT + [{"box": 9, "by_site": {}, "sub_rows": [
         {"label": "Assessed", "by_site": {"PGIMER": 4}}, {"label": "Died", "by_site": {"PGIMER": 1}},
         {"label": "Lost to follow-up", "by_site": {"PGIMER": 2}}, {"label": "Awaiting", "by_site": {"PGIMER": 3}}]}]
-    rows = t.build_sections(_data(consort=cons))[2]["rows"]
+    rows = t.build_sections(_data(consort=cons))[7]["rows"]
     assert rows[5] == ["6a. Follow-up at 36 wk PMA: assessed", 4, "Died / lost to follow-up / awaiting", "1 / 2 / 3"]
     assert [r[0][:3] for r in rows[5:]] == ["6a.", "6b.", "6c."]
 
@@ -417,4 +533,4 @@ def test_fatal_sae_status_and_deaths_not_yet_recorded():
     assert t.unrecorded_deaths([g, other], om, date(2026, 12, 31)) == ["01-B-950"]
     assert t.unrecorded_deaths([g], om, date(2026, 12, 10)) == []          # onset after the end
     secs = t.build_sections(_data(death_gap=["01-B-950"]))
-    assert "01-B-950" in secs[-3]["note"] and "section 3A leave it out" in secs[-1]["note"]
+    assert "01-B-950" in secs[-2]["note"] and "Annex F leave it out" in secs[4]["note"]
