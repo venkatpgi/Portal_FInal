@@ -340,3 +340,19 @@
 /* Ready-report previews: long text (Spurious AE check) wraps instead of being
    cut off by the global "td { max-width: 120px; overflow: hidden }" rule. */
 .rr-root .rb-table td { max-width: 280px; min-width: 110px; white-space: normal; overflow: visible; }
+
+/* Monthly TSC report: CONSORT diagram beside the flow table (PI 2026-12-21) */
+.rrc-beside { display: grid; grid-template-columns: minmax(0, 56fr) minmax(0, 44fr); gap: 16px; align-items: start; }
+@media (max-width: 900px) { .rrc-beside { grid-template-columns: 1fr; } }
+.rrc { font-size: 11px; color: #0f172a; }
+.rrc-row { display: grid; grid-template-columns: 47% 53%; }
+.rrc-box { border: 1px solid #0f172a; background: #fff; padding: 3px 5px; line-height: 1.3; }
+.rrc-box strong { font-weight: 700; }
+.rrc-gap { min-height: 22px; align-items: center; position: relative; }
+.rrc-has-side::after { content: ""; position: absolute; top: 50%; left: 23.5%; width: calc(23.5% + 2px); border-top: 1px solid #334155; }
+.rrc-arrow { display: flex; justify-content: center; border-left: 0; position: relative; min-height: 22px; }
+.rrc-arrow::before { content: ""; position: absolute; top: 0; bottom: 8px; left: 50%; border-left: 1px solid #334155; }
+.rrc-arrow span { position: absolute; bottom: -2px; font-size: 9px; color: #334155; }
+.rrc-side-wrap { display: flex; align-items: center; margin: 4px 0; }
+.rrc-to { font-size: 9px; color: #334155; margin: 0 2px 0 -2px; }
+.rrc-side { flex: 1; }

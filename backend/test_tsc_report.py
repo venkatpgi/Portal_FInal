@@ -72,10 +72,10 @@ def test_early_forecast_is_drawn_and_marked():
     assert fc["required"] == pytest.approx(698 / fc["months_left"])
     g = t.graph([date(2026, 11, 14)], START, date(2026, 11, 30), fc)
     assert any(v is not None for v in g["series"][2]["values"])
-    assert g["series"][2]["name"].endswith("(early estimate)")
+    assert g["series"][2]["name"].endswith("(early estimate)") and g["series"][2]["dot"]
     assert not t.forecast([], START, date(2027, 1, 12))["early"]
-    sec = next(x for x in t.build_sections(_data(forecast=fc)) if x["title"].startswith("4. Recruitment"))
-    assert sec["rows"][-1][2] == fc["status"]
+    sec = next(x for x in t.build_sections(_data(forecast=fc)) if x["title"].startswith("5. Recruitment"))
+    assert sec["rows"][-1][2] == fc["status"] and sec["rows"][0][0] == "Randomised to date"
 
 
 def test_graph_ideal_line_and_current_line_to_the_trial_end():
@@ -192,7 +192,7 @@ def _data(**kw):
          "forecast": t.forecast([date(2026, 11, 1)] * 22, START, date(2026, 11, 30)), "graph": {"labels": []},
          "outcome_totals": {}, "ae": ([], []), "saes": [], "sae_rows": [],
          "prev": None, "monthly": ([], [["Total", 0]], {"labels": []}), "completeness": [["Total", 0, 0, 0, 0, 0]],
-         "formb": t.formb_counts([]), "followup_full": t.followup_full({}, ["PGIMER"]), "site_of": {},
+         "formb": t.formb_counts([]), "site_of": {},
          "cols": ["PGIMER"]}
     d.update(kw)
     return d
@@ -201,13 +201,15 @@ def _data(**kw):
 def test_sections_follow_the_template():
     # PI 2026-12-21: no annexes; the site table is section 5
     secs = t.build_sections(_data())
+    # PI 2026-12-21: page 1 = the flow (table + diagram); page 2 = sites, SAEs, SAE list, graph; no follow-up
     assert [x["title"] for x in secs] == [
-        "Report details", "1. Recruitment flow (CONSORT)", "2. Follow-up to the outcome end points",
-        "3. Serious adverse events (SAE)", "3B. SAE list", "4. Recruitment graph",
-        "5. Site-wise screening and enrollment"]
-    assert not secs[1].get("note")                                   # the flow starts with its table
-    sites = secs[6]["rows"]
-    assert len(sites) == 7 and sites[0][:2] == ["PGIMER, Chandigarh (01)", "Active"] and sites[1][1] == "Dry run"
+        "Report details", "1. Recruitment flow (CONSORT)", "2. Site-wise screening and enrollment",
+        "3. Serious adverse events (SAE)", "4. SAE list", "5. Recruitment graph"]
+    assert not secs[1].get("note") and secs[1]["diagram"]["type"] == "consort"   # starts with its table
+    assert secs[2]["page_break"] and not any(x.get("page_break") for x in secs[3:])
+    sites = secs[2]["rows"]   # dry-run sites with nothing are named in the note, not given a row
+    assert len(sites) == 3 and sites[0][:2] == ["PGIMER, Chandigarh (01)", "Active"] and sites[1][1] == "Dry run"
+    assert "Dry-run sites with no trial data yet: IOG, Chennai (03), AFMC" in secs[2]["note"]
     assert sites[-1][0] == "Total" and sites[-1][-1] == "22 (22) / 700"
     for x in secs:
         for r in x["rows"]:
@@ -216,7 +218,7 @@ def test_sections_follow_the_template():
 
 def test_site_table_counts_as_the_flow():
     secs = t.build_sections(_data(consort=FLOW_CONSORT))
-    rows = {r[0]: r for r in secs[6]["rows"]}
+    rows = {r[0]: r for r in secs[2]["rows"]}
     assert rows["PGIMER, Chandigarh (01)"][2:5] == [722, 85, "49 (42.4% refused)"]
     assert rows["Total"][2:5] == [1556, 97, "58 (40.2% refused)"]
 
@@ -337,8 +339,8 @@ def test_recruitment_flow_has_the_tsc_items_by_site():
     assert rows["Screened for eligibility"] == [117, 99, 18]
     assert rows["Excluded: met an exclusion criterion"] == [19, 13, 6]
     assert rows["Refused consent"] == [39, 36, 3]
-    assert rows["reasons (a mother may give more than one)"][0] == \
-        "Family pressure 13; Fear of adverse effects 1; Not known 1; Other 1"
+    assert "reasons (a mother may give more than one): Family pressure 13; Fear of adverse effects 1; Not known 1; " \
+        "Other 1" in rows
     assert rows["Consented mothers"] == [58, 49, 9]                       # eligible - refused, as the CONSORT
     assert rows["awaiting delivery"] == [14, 12, 2]
     assert rows["Babies born to consented mothers"] == [18, 14, 4]
@@ -346,24 +348,28 @@ def test_recruitment_flow_has_the_tsc_items_by_site():
     assert rows["of these, needed PPV"] == [16, 12, 4]
     assert rows["Randomised (babies)"] == [13, 10, 3]
     assert rows["Not randomised although PPV was needed"] == [3, 2, 1]
-    assert rows["reasons"][0] == "GA ≥ 32 weeks 1; Missed delivery 1; Other 1"
+    assert "reasons: GA ≥ 32 weeks 1; Missed delivery 1; Other 1" in rows
     assert rows["Randomised in error (did not need PPV): not analysed"] == [1, 1, 0]
     for r in sec["rows"]:
         assert len(r) == len(sec["columns"])
-
-
-def test_followed_up_fully_means_all_three_points_or_died():
-    states = {"a": ("PGIMER", {36: "assessed", 40: "assessed", 44: "assessed"}, {}),
-              "b": ("PGIMER", {36: "died"}, {}),                       # no state after the death
-              "c": ("PGIMER", {36: "assessed", 40: "awaiting", 44: "awaiting"}, {}),
-              "d": ("GMCH-A", {36: "ltfu", 40: "ltfu", 44: "ltfu"}, {}),
-              "e": ("GMCH", {36: "assessed", 40: "assessed", 44: "assessed"}, {})}
-    ff = t.followup_full(states, ["PGIMER", "GMCH-A"])
-    assert sum(ff["n"].values()) == 4 and ff["full"]["PGIMER"] == 2 and ff["full"]["GMCH-A"] == 0
-    sec = t.followup_section(_data(consort=FLOW_CONSORT, followup_full=ff, cols=["PGIMER", "GMCH-A"]))
-    assert sec["rows"][0] == ["Assessed", 4, 0, 0] and sec["rows"][1] == ["Died before this point", 2, 0, 0]
-    assert sec["rows"][-1][:2] == ["Followed up fully (all 3 points, or died)", "2 of 4"]
-    assert "2 of 4 (50.0%)" in sec["note"]
+    # the diagram beside the table carries the same numbers
+    dg = sec["diagram"]
+    main = [(st["text"], st["n"]) for st in dg["steps"]]
+    assert main == [("Pregnant women approached for eligibility assessment", 1556), ("Screened for eligibility", 117),
+                    ("Eligible mothers", 97), ("Consented mothers", 58), ("Babies born to consented mothers", 18),
+                    ("Required resuscitation at birth", 17), ("Randomised (babies)", 13)]
+    side = [(st["side"]["text"], st["side"]["n"]) for st in dg["steps"] if st.get("side")]
+    assert side == [("Not taken forward", 1444), ("Excluded: met an exclusion criterion", 19), ("Refused consent", 39),
+                    ("Awaiting delivery", 14), ("Did not need resuscitation", 1),
+                    ("Not randomised although PPV was needed", 3)]
+    assert dg["steps"][0]["side"]["lines"][0] == "Did not meet the inclusion criteria: 1405"
+    assert dg["steps"][-1]["lines"] == ["PGIMER (01): 10 · GMCH-A (05): 3"]
+    assert dg["foot"] == "Randomised in error (did not need PPV), not analysed: 1"
+    import ready_reports
+    rep = {"key": "tsc_monthly", "title": "Monthly TSC report", "scope": "All sites", "generated_at": "x",
+           "sections": [sec, {**t.build_sections(d)[2]}]}
+    assert ready_reports.to_pdf(rep)[:4] == b"%PDF"
+    assert ready_reports._consort_diagram(dg, 300).height > 200
 
 
 def test_sae_summary_total_and_by_site():

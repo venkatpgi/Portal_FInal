@@ -111,6 +111,34 @@ export function Lines({ chart }) {
   );
 }
 
+// CONSORT-style flow (Monthly TSC report, PI 2026-12-21): main boxes down the
+// left joined by arrows; each step's "not taken forward" box to the right of
+// the arrow below it. Same data as the PDF (ready_reports._consort_diagram).
+export function ConsortDiagram({ diagram }) {
+  const box = (b, cls) => (
+    <div className={`rrc-box ${cls}`}>
+      <strong>{b.text} (n = {b.n})</strong>
+      {(b.lines || []).map((l, i) => <div key={i}>{l}</div>)}
+    </div>
+  );
+  return (
+    <div className="rrc" aria-label="CONSORT flow diagram">
+      {diagram.steps.map((st, i) => (
+        <React.Fragment key={st.text}>
+          <div className="rrc-row">{box(st, "rrc-main")}<div /></div>
+          {i < diagram.steps.length - 1 && (
+            <div className={`rrc-row rrc-gap${st.side ? " rrc-has-side" : ""}`}>
+              <div className="rrc-arrow"><span>▼</span></div>
+              {st.side ? <div className="rrc-side-wrap"><span className="rrc-to">▶</span>{box(st.side, "rrc-side")}</div> : <div />}
+            </div>
+          )}
+        </React.Fragment>
+      ))}
+      {diagram.foot && <p className="rb-note">{diagram.foot}</p>}
+    </div>
+  );
+}
+
 // Rows of the Spurious AE check with the site's decision on each flagged row.
 // `decided` holds decisions saved on this page ({eid|key: decision or null}).
 export function decisionText(d) {
@@ -362,6 +390,7 @@ export default function ReadyReports({ global, userSite }) {
                   setOpenOnly={setOpenOnly}
                   onSaved={(item, d) => setDecided(m => ({ ...m, [decisionKey(item)]: d }))} />
               ) : (
+              <div className={sec.diagram ? "rrc-beside" : undefined}>
               <div className="rb-table-wrap">
                 <table className="rb-table">
                   <thead><tr>{sec.columns.map(c => <th key={c}>{c}</th>)}</tr></thead>
@@ -371,6 +400,8 @@ export default function ReadyReports({ global, userSite }) {
                       : sec.rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{String(c)}</td>)}</tr>)}
                   </tbody>
                 </table>
+              </div>
+              {sec.diagram && <ConsortDiagram diagram={sec.diagram} />}
               </div>
               )}
             </div>

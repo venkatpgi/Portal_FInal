@@ -36,3 +36,15 @@ test("a continuation line takes the colour of the line it continues (same_as)", 
   ["Oct", "Jan", "Feb"].forEach(l => expect(screen.getByText(l)).toBeTruthy());   // every 3rd month and the last
   expect(screen.queryByText("Nov")).toBeNull();
 });
+
+test("the CONSORT diagram shows each step and its side box", () => {
+  const { ConsortDiagram } = require("./ReadyReports");
+  const diagram = { type: "consort", foot: "Randomised in error: 1", steps: [
+    { text: "Approached", n: 100, side: { text: "Not taken forward", n: 80, lines: ["Not screened (missed): 5"] } },
+    { text: "Screened", n: 20 }, { text: "Randomised (babies)", n: 3, lines: ["PGIMER (01): 3"] }] };
+  const { container } = render(<ConsortDiagram diagram={diagram} />);
+  ["Approached (n = 100)", "Not taken forward (n = 80)", "Screened (n = 20)", "Randomised (babies) (n = 3)",
+   "Not screened (missed): 5", "PGIMER (01): 3", "Randomised in error: 1"].forEach(t => expect(screen.getByText(t)).toBeTruthy());
+  expect(container.querySelectorAll(".rrc-main")).toHaveLength(3);
+  expect(container.querySelectorAll(".rrc-has-side")).toHaveLength(1);
+});
