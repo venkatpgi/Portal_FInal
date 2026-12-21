@@ -28,6 +28,27 @@ export function oxygenExposure(logs) {
   return hours > 0 ? Math.round(pctHours * 10) / 10 : null;
 }
 
+export const ROOM_AIR_PCT = 21;
+
+// Q49 both ways (PI 2026-12-21), same rows as oxygenExposure: total (21 % included),
+// hours logged and above room air = Σ ((FiO₂ % − 21) × hours), never below 0 a row.
+// Same formula as backend fio2_auc_rules.oxygen_exposure_parts.
+export function oxygenExposureParts(logs) {
+  let hours = 0;
+  let pctHours = 0;
+  let above = 0;
+  (logs || []).forEach((log) => rowsOf(log).forEach((r) => {
+    const d = num(r.dur);
+    if (d === null || d <= 0) return;
+    const f = num(r.fio2);
+    hours += d;
+    pctHours += (f || 0) * d;
+    if (f !== null) above += Math.max(f - ROOM_AIR_PCT, 0) * d;
+  }));
+  const r1 = (x) => Math.round(x * 10) / 10;
+  return hours > 0 ? { total: r1(pctHours), hours: r1(hours), above_air: r1(above) } : null;
+}
+
 export const OXYGEN_EXPOSURE_SOURCE =
   "Auto-filled from Oxygen Related Outcomes: area under the FiO₂ curve (FiO₂ % × hours), every day on the Supplemental O₂ sheets, 08:00 to 08:00.";
 

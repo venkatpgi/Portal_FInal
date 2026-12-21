@@ -9,7 +9,7 @@ from datetime import datetime, date, time, timedelta, timezone
 from birth_time_rules import birth_time_error
 from discharge_rules import discharge_error
 from study_outcome_rules import DEATHS, OTHER_DATES, study_outcome_errors
-from fio2_auc_rules import fio2_log_errors, fio2_totals, oxygen_exposure
+from fio2_auc_rules import fio2_log_errors, fio2_totals, oxygen_exposure, oxygen_exposure_parts
 from external_visit_rules import DATES as VISIT_DATES, visit_errors, visit_week_error
 import random, string
 import json
@@ -2987,20 +2987,23 @@ def apply_form_h_changes(db: Session, record, changes: dict) -> None:
         if err:
             raise HTTPException(status_code=422, detail=err)
     for key, value in changes.items():
-        if hasattr(record, key) and key != "enrollment_id" and key != "oxygen_exposure":
+        if hasattr(record, key) and key not in ("enrollment_id", "oxygen_exposure", "oxygen_exposure_hours",
+                                                 "oxygen_exposure_above_air"):
             setattr(record, key, value)
     # Q49 Integrated Oxygen Exposure comes from the Form J sheets, never from
     # the page (2026-12-17). A record whose baby has no FiO2 hours logged keeps
     # what it had (an old hand-typed value stays readable).
-    value = form_h_oxygen_exposure(db, record.enrollment_id or changes.get("enrollment_id"))
-    if value is not None:
-        record.oxygen_exposure = value
+    parts = form_h_oxygen_exposure(db, record.enrollment_id or changes.get("enrollment_id"))
+    if parts is not None:
+        record.oxygen_exposure = parts["total"]
+        record.oxygen_exposure_hours = parts["hours"]
+        record.oxygen_exposure_above_air = parts["above_air"]
 
 
 def form_h_oxygen_exposure(db: Session, enrollment_id):
     fio2 = (db.query(FiO2AUC).filter(FiO2AUC.enrollment_id == enrollment_id)
             .order_by(FiO2AUC.created_at.desc()).first()) if enrollment_id else None
-    return oxygen_exposure(fio2.fio2_logs) if fio2 else None
+    return oxygen_exposure_parts(fio2.fio2_logs) if fio2 else None
 
 
 @app.get("/neonatal-morbidities/oxygen-exposure/{enrollment_id}")
@@ -3017,7 +3020,9 @@ def get_form_h_oxygen_exposure(
     days = sorted({int(n) for l in (logs or []) if isinstance(l, dict)
                    for n in [_fio2_day_num(l)] if n is not None
                    and oxygen_exposure([l]) is not None})
-    return {"oxygen_exposure": oxygen_exposure(logs), "days": days}
+    parts = oxygen_exposure_parts(logs) or {}
+    return {"oxygen_exposure": parts.get("total"), "hours": parts.get("hours"),
+            "above_air": parts.get("above_air"), "days": days}
 
 
 def _fio2_day_num(log):

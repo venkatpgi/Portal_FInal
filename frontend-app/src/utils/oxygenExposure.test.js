@@ -1,4 +1,4 @@
-import { oxygenExposure, oxygenExposureDisplay } from "./oxygenExposure";
+import { oxygenExposureParts, oxygenExposure, oxygenExposureDisplay } from "./oxygenExposure";
 
 const w = (day, block, ...rows) => ({ day, block, entries: rows.map(([fio2, dur]) => ({ fio2, dur })) });
 
@@ -23,4 +23,13 @@ test("display: sheets, then an old typed value, then blank", () => {
   expect(oxygenExposureDisplay({ oxygen_exposure: null, days: [] }, 1234)).toMatchObject({ value: 1234 });
   expect(oxygenExposureDisplay({ oxygen_exposure: null, days: [] }, 1234).note).toMatch(/by hand/);
   expect(oxygenExposureDisplay(null, "")).toMatchObject({ value: "" });
+});
+
+test("Q49 both ways: hours logged and above room air (PI 2026-12-21)", () => {
+  const w = (day, rows) => ({ day, block: "0-12h", entries: rows.map(([fio2, dur]) => ({ fio2, dur })) });
+  const p = oxygenExposureParts([w(1, [["40", "6"], ["30", "6"]]), w(1, [["21", "12"]])]);
+  expect(p).toEqual({ total: 672, hours: 24, above_air: 168 });
+  expect(p.above_air).toBe(p.total - 21 * p.hours);
+  expect(oxygenExposureParts([])).toBeNull();
+  expect(oxygenExposureParts([w(1, [["20", "2"]])]).above_air).toBe(0);
 });

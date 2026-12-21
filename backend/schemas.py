@@ -1520,6 +1520,8 @@ class NeonatalMorbiditiesCreate(BaseModel):
     nippv_used: Optional[str] = None
     o2_days: Optional[float] = None
     oxygen_exposure: Optional[float] = None
+    oxygen_exposure_hours: Optional[float] = None       # set by the server from Form J
+    oxygen_exposure_above_air: Optional[float] = None   # set by the server from Form J
     pulmonary_hypertension: Optional[str] = None
     rx_ino: Optional[bool] = None
     rx_miliri: Optional[bool] = None

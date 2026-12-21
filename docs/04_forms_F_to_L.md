@@ -136,6 +136,16 @@ Plus:
   `aki_oliguria`) are turned back into text keeping each answer (`FORM_H_YES_NO_TEXT_PATCHES`); already text on
   trial (7 Dec), the fix was for training.
 
+### Q49 Integrated Oxygen Exposure, both ways (#162 2026-12-17; PI 2026-12-21)
+Read-only, set by the server on every Form H save from the Form J FiO₂ sheets (`fio2_auc_rules.oxygen_exposure_parts`
+= `utils/oxygenExposure.js` `oxygenExposureParts`), every row of every day, 08:00 to 08:00, no day cap:
+- **Q49 `oxygen_exposure`** = Σ (FiO₂ % × hours), **21 % included** (PI: room air is the minimum exposure; the difference is
+  taken in analysis). 40 % for 7 days = 6720.
+- **49a `oxygen_exposure_hours`** = hours logged on the sheets.
+- **49b `oxygen_exposure_above_air`** = Σ ((FiO₂ % − 21) × hours), a FiO₂ at or below 21 % adds 0 (= Q49 − 21 × hours when every
+  row has a FiO₂). Published cumulative-oxygen measures use either form, so both are kept.
+A page value for any of the three is ignored; with no FiO₂ hours logged an older hand-typed Q49 is kept.
+
 ## Form I — Study outcomes (`study_outcomes`)
 
 **Reason for loss to follow-up (PI 2026-11-06; not on the paper CRF).** At

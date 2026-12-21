@@ -74,6 +74,31 @@ def oxygen_exposure(logs):
     return round(pct_hours, 1) if hours > 0 else None
 
 
+ROOM_AIR_PCT = 21
+
+
+def oxygen_exposure_parts(logs):
+    """Q49 both ways (PI 2026-12-21: "let us calculate both way"), from the same
+    rows as oxygen_exposure: total = sum(FiO2 % x hours), 21 % included (Q49);
+    hours = hours logged; above_air = sum((FiO2 % - 21) x hours), the oxygen
+    above room air (a FiO2 at or below 21 % adds 0). Also total - 21 x hours
+    when every row has a FiO2. None when no hours are logged. Same formula as
+    frontend-app/src/utils/oxygenExposure.js (oxygenExposureParts)."""
+    hours = pct_hours = above = 0.0
+    for log in logs or []:
+        for r in _rows(log):
+            f, d = _num(r.get("fio2")), _num(r.get("dur"))
+            if d is None or d <= 0:
+                continue
+            hours += d
+            pct_hours += (f or 0) * d
+            if f is not None:
+                above += max(f - ROOM_AIR_PCT, 0) * d
+    if hours <= 0:
+        return None
+    return {"total": round(pct_hours, 1), "hours": round(hours, 1), "above_air": round(above, 1)}
+
+
 def _key(log) -> tuple:
     return (str(log.get("day")), str(log.get("block") or ""))
 

@@ -72,6 +72,8 @@ const FORMH_SECTION_FIELDS = {
     "nippv_days",
     "oxygen_days",
     "oxygen_exposure",
+    "oxygen_exposure_above_air",
+    "oxygen_exposure_hours",
     "pneumothorax",
     "pneumothorax_side",
     "postnatal_steroids",

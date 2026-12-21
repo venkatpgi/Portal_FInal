@@ -790,6 +790,9 @@ class NeonatalMorbidities(Base):
     nippv_used = Column(String)
     o2_days = Column(Float)
     oxygen_exposure = Column(Float)
+    # Q49 both ways (PI 2026-12-21), set from Form J on every save:
+    oxygen_exposure_hours = Column(Float, nullable=True)       # hours logged on the FiO2 sheets
+    oxygen_exposure_above_air = Column(Float, nullable=True)   # sum((FiO2 % - 21) x hours)
     pulmonary_hypertension = Column(String)
     rx_ino = Column(Boolean)
     rx_miliri = Column(Boolean)
