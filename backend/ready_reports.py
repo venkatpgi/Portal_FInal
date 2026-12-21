@@ -73,8 +73,8 @@ REPORTS = [
     {"key": "tsc_monthly", "title": "Monthly TSC report",
      "description": "Trial Steering Committee report for one period (the first 14/10/2026 to 30/11/2026, then each "
                     "month), as at the period end: recruitment flow by site, follow-up to the outcome end points, "
-                    "SAEs total and by site, recruitment graph with forecast; annex: snapshot, sites, data "
-                    "completeness, outcomes, top 10 AEs. Emailed on the 1st of each month to the TSC chair, the "
+                    "SAEs total and by site, recruitment graph (ideal vs current line), site-wise screening and "
+                    "enrollment. Emailed on the 1st of each month to the TSC chair, the "
                     "Global PI, site PIs and the Project Scientist, with a copy to the DSMB chair.",
      "periods": True},
     {"key": "spurious_ae", "title": "Spurious AE check",
@@ -879,15 +879,21 @@ def _line_chart(chart, width):
     top = max([v for sr in series for v in sr["values"] if v is not None] + [chart.get("hline") or 0, 1])
     lp.yValueAxis.valueMin, lp.yValueAxis.valueMax = 0, top * 1.08
     lp.xValueAxis.valueMin, lp.xValueAxis.valueMax = 1, len(labels)
-    step = 6 if len(labels) > 18 else 1
-    lp.xValueAxis.valueSteps = [1] + list(range(step, len(labels) + 1, step))
+    step = chart.get("tick_step") or (6 if len(labels) > 18 else 1)
+    lp.xValueAxis.valueSteps = sorted({1, len(labels)} | set(range(1 + step, len(labels) + 1, step))) \
+        if chart.get("tick_labels") else [1] + list(range(step, len(labels) + 1, step))
+    if chart.get("tick_labels"):
+        lp.xValueAxis.labelTextFormat = lambda v: labels[int(round(v)) - 1] if 1 <= round(v) <= len(labels) else ""
     lp.xValueAxis.labels.fontSize = lp.yValueAxis.labels.fontSize = 7
     lp.yValueAxis.gridStrokeColor = colors.HexColor("#e2e8f0")
     lp.yValueAxis.visibleGrid = 1
     palette = ["#64748b", "#00132c", "#c2410c"]
+    def colour(i):
+        return palette[series[i]["same_as"] % len(palette)] if "same_as" in series[i] else palette[i % len(palette)]
+
     for i, sr in enumerate(series):
         ln = lp.lines[i]
-        ln.strokeColor = colors.HexColor(palette[i % len(palette)])
+        ln.strokeColor = colors.HexColor(colour(i))
         ln.strokeWidth = 2.2 if not (sr.get("dash") or sr.get("dot")) else 1.6
         if sr.get("dash"):
             ln.strokeDashArray = [6, 3]
@@ -906,7 +912,7 @@ def _line_chart(chart, width):
     lg.x, lg.y = lp.x, plot_h + 58
     lg.alignment, lg.columnMaximum, lg.fontSize = "right", 1, 7
     lg.dx, lg.dy, lg.deltax = 14, 2, 150
-    lg.colorNamePairs = [(colors.HexColor(palette[i % len(palette)]), sr["name"]) for i, sr in enumerate(series)]
+    lg.colorNamePairs = [(colors.HexColor(colour(i)), sr["name"]) for i, sr in enumerate(series)]
     d.add(lg)
     return d
 
