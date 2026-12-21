@@ -72,8 +72,10 @@ REPORTS = [
                     "Dates = AE start date."},
     {"key": "tsc_monthly", "title": "Monthly TSC report",
      "description": "Trial Steering Committee report for one period (the first 14/10/2026 to 30/11/2026, then each "
-                    "month): snapshot, CONSORT flow, sites, recruitment graph and forecast, outcomes, top 10 AEs and "
-                    "SAEs, all as at the period end. Emailed to the PIs on the 1st of each month.",
+                    "month), as at the period end: recruitment flow by site, follow-up to the outcome end points, "
+                    "SAEs total and by site, recruitment graph with forecast; annex: snapshot, sites, data "
+                    "completeness, outcomes, top 10 AEs. Emailed on the 1st of each month to the TSC chair, the "
+                    "Global PI, site PIs and the Project Scientist, with a copy to the DSMB chair.",
      "periods": True},
     {"key": "spurious_ae", "title": "Spurious AE check",
      "description": "Baby by baby, each AE against the daily logs: a single abnormal value with normal values "
