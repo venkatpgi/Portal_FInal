@@ -334,12 +334,22 @@ def test_recruitment_flow_has_the_tsc_items_by_site():
     assert not any("Gestation Log" in r[0] or "Form " in r[0] for r in sec["rows"])
     # PI 2026-12-21: n (%) of the step before; sub-headings n only
     assert rows["Pregnant women approached for eligibility assessment"] == ["1556", "722", "834"]
-    assert rows["Not included: did not meet the inclusion criteria"] == ["1405 (90.3%)", "603 (83.5%)", "802 (96.2%)"]
-    assert rows["gestation outside 25+0 to 31+6 weeks"] == ["1391", "598", "793"]
+    assert rows["Not included: did not meet the inclusion criteria"] == ["1404 (90.2%)", "602 (83.4%)", "802 (96.2%)"]
+    assert rows["gestation outside 25+0 to 31+6 weeks"] == ["1390", "597", "793"]
     assert rows["intrauterine fetal death"] == ["13", "5", "8"] and rows["gestation not reliably known"] == ["1", "0", "1"]
-    assert rows["Not screened (missed)"] == ["39 (2.5%)", "30 (4.2%)", "9 (1.1%)"]
+    assert rows["Not screened (missed, identified later)"] == ["27 (1.7%)", "20 (2.8%)", "7 (0.8%)"]
+    assert rows["Gestation in range, screening not yet done"] == ["8 (0.5%)", "1 (0.1%)", "7 (0.8%)"]
     assert rows["Screened for eligibility"] == ["117 (7.5%)", "99 (13.7%)", "18 (2.2%)"]
-    assert rows["Excluded: met an exclusion criterion"] == ["19 (16.2%)", "13 (13.1%)", "6 (33.3%)"]
+    # PI 2026-12-21: the steps below approached add up to it (never-checked births are not approached)
+    n = lambda k: int(rows[k][0].split()[0])  # noqa: E731
+    assert n("Not included: did not meet the inclusion criteria") + n("Not screened (missed, identified later)") \
+        + n("Gestation in range, screening not yet done") + n("Screened for eligibility") == 1556
+    assert rows["Excluded after screening"] == ["20 (17.1%)", "14 (14.1%)", "6 (33.3%)"]
+    assert rows["met an exclusion criterion"] == ["19", "13", "6"]
+    assert rows["gestation found outside the range at screening"] == ["1", "1", "0"]
+    assert n("Excluded after screening") + n("Eligible mothers") == n("Screened for eligibility")
+    assert rows["Not approached: birth known only from the Log of All Births (not counted above)"] == \
+        ["12", "10", "2"]
     assert rows["Refused consent"] == ["39 (40.2%)", "36 (42.4%)", "3 (25.0%)"]
     assert "reasons (a mother may give more than one): Family pressure 13; Fear of adverse effects 1; Not known 1; " \
         "Other 1" in rows
@@ -364,13 +374,15 @@ def test_recruitment_flow_has_the_tsc_items_by_site():
                     ("Consented mothers", "58 (59.8%)"), ("Babies born to consented mothers", "18"),
                     ("Needed PPV at birth", "17 (94.4%)"), ("Randomised (babies)", "13 (76.5%)")]
     side = [(st["side"]["text"], st["side"]["n"]) for st in dg["steps"] if st.get("side")]
-    assert side == [("Not taken forward", "1444 (92.8%)"), ("Excluded: met an exclusion criterion", "19 (16.2%)"),
+    assert side == [("Not taken forward", "1439 (92.5%)"), ("Excluded after screening", "20 (17.1%)"),
                     ("Refused consent", "39 (40.2%)"), ("Awaiting delivery", "41 (70.7%)"),
                     ("Did not need PPV", "1 (5.6%)"), ("Not randomised although PPV was needed", "4 (23.5%)")]
-    assert dg["steps"][0]["side"]["lines"][0] == "Did not meet the inclusion criteria: 1405"
+    assert dg["steps"][0]["side"]["lines"][0] == "Did not meet the inclusion criteria: 1404"
+    assert dg["steps"][0]["side"]["lines"][-1] == "Gestation in range, screening not yet done: 8"
     assert dg["steps"][4]["lines"] == ["from 17 mothers; extra babies from twins / triplets: 1"]
     assert dg["steps"][-1]["lines"] == ["PGIMER (01): 10 · GMCH-A (05): 3"]
-    assert dg["foot"] == "Randomised in error (did not need PPV), not analysed: 1"
+    assert dg["foot"] == "Randomised in error (did not need PPV), not analysed: 1; Not approached (birth known only " \
+        "from the Log of All Births), not in the counts: 12"
     import ready_reports
     rep = {"key": "tsc_monthly", "title": "Monthly TSC report", "scope": "All sites", "generated_at": "x",
            "sections": [sec, {**t.build_sections(d)[2]}]}

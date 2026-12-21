@@ -953,7 +953,9 @@ def _consort_diagram(dg, width):
         return out
 
     # layout top-down: y grows downwards here, flipped when drawn
-    items, y = [], 0.0
+    # side boxes sit in their own column, so a tall one may reach up beside the main box above
+    # and down beside the next; the gap only grows when side boxes would touch each other
+    items, y, side_bottom = [], 0.0, -1e9
     for i, st in enumerate(dg["steps"]):
         ml = box_lines(st, main_w)
         mh = len(ml) * lead + 2 * pad
@@ -961,17 +963,24 @@ def _consort_diagram(dg, width):
         y += mh
         if i == len(dg["steps"]) - 1:
             break
-        gap = 14.0
+        gap = 16.0
         if st.get("side"):
             sl = box_lines(st["side"], side_w)
             sh = len(sl) * lead + 2 * pad
-            gap = max(gap, sh + 8)
-            sy = y + (gap - sh) / 2
+            sy = y + gap / 2 - sh / 2
+            need = max(side_bottom + 5, 0.0)   # clear of the side box above, and of the top
+            if sy < need:   # widen the gap so the arrow still meets the box's middle
+                gap += 2 * (need - sy)
+                sy = need
             items.append(("box", side_x, sy, side_w, sh, sl))
             items.append(("harrow", main_w / 2, sy + sh / 2, side_x))
+            side_bottom = sy + sh
         items.append(("varrow", main_w / 2, y, y + gap))
         y += gap
-    foot = wrap(dg.get("foot") or "", width) if dg.get("foot") else []
+    y = max(y, side_bottom)
+    foot = []
+    for f in (dg.get("foot") or "").split("; "):
+        foot += wrap(f, width) if f else []
     total = y + (len(foot) * lead + 4 if foot else 0) + 2
     d = Drawing(width, total)
 
