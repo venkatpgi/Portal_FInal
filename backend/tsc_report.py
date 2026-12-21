@@ -217,8 +217,9 @@ def graph(dobs: list[date], start: date, end: date, fc: dict) -> dict:
     early = " (early estimate)" if fc.get("early") else ""
     return {"type": "line", "title": f"Babies randomised: ideal line vs current line, {fmt(start)} to {fmt(TRIAL_END)}",
             "unit": "n", "labels": [p.strftime("%b %Y") for p in pts], "tick_labels": True, "tick_step": 3,
-            "height": 130, "compact": True,
+            "height": 112, "compact": True,
             "x_title": "Month (trial start to trial end)",
+            "hline": TARGET, "hline_label": f"Target sample size: {TARGET}",
             "series": [{"name": f"Ideal (dashed): {TARGET} by {fmt(TRIAL_END)}", "values": ideal, "dash": True},
                        {"name": f"Current (solid): to {fmt(end)}", "values": current},
                        {"name": f"Current rate carried on (dotted){early}", "values": projected,
@@ -516,15 +517,21 @@ def reasons_text(c: Counter) -> str:
 
 
 def formb_counts(rows: list) -> dict:
-    """rows: (site, randomised, required_resuscitation, ppv_required, reason) of
-    Form B for trial births to the period end. Counts by site and reasons
-    (category only: free text stays in the portal)."""
-    out = {"born": Counter(), "resus": Counter(), "ppv": Counter(), "ppv_not_rand": Counter(), "reasons": Counter()}
-    for site, rnd, resus, ppv, reason in rows:
+    """rows: (site, randomised, required_resuscitation, ppv_required, reason[,
+    screening_id]) of Form B for trial births to the period end. Counts by site
+    and reasons (category only: free text stays in the portal). Form B's B3
+    "Does baby require ventilation (PPV)?" is stored as required_resuscitation
+    and sets ppv_required, so the two are one count: needed PPV."""
+    out = {"born": Counter(), "resus": Counter(), "ppv": Counter(), "ppv_not_rand": Counter(), "reasons": Counter(),
+           "mothers": Counter()}
+    seen = set()
+    for site, rnd, resus, ppv, reason, *sid in rows:
         out["born"][site] += 1
-        if resus or ppv:   # PPV is resuscitation, even where the resuscitation box was not ticked
+        if sid and sid[0] is not None and sid[0] not in seen:
+            seen.add(sid[0])
+            out["mothers"][site] += 1
+        if resus or ppv:   # needed PPV (B3), whichever of the two boxes holds it
             out["resus"][site] += 1
-        if ppv:
             out["ppv"][site] += 1
             if not rnd:
                 out["ppv_not_rand"][site] += 1
@@ -533,13 +540,10 @@ def formb_counts(rows: list) -> dict:
 
 
 def flow_section(d: dict) -> dict:
-    """1. Recruitment flow (PI 2026-12-21): the CONSORT items the TSC asked for, by site."""
+    """1. Recruitment flow (PI 2026-12-21): the CONSORT items the TSC asked for, by site,
+    as n (%) of the step before; sub-headings as n only."""
     cons, cols = d["consort"], d["cols"]
-    fb, end = d["formb"], d["end"]
-
-    def line(label, f, total=None):
-        vals = [f([s]) for s in cols]
-        return [label, total if total is not None else sum(vals)] + vals
+    fb = d["formb"]
 
     def b(n):
         return lambda ss: box(cons, n, ss)
@@ -550,74 +554,90 @@ def flow_section(d: dict) -> dict:
     def plus(*fs):
         return lambda ss: sum(f(ss) for f in fs)
 
-    def site_count(key):
+    def fbc(key):
         return lambda ss: sum(fb[key][s] for s in ss)
 
-    blank = [""] * len(cols)
+    approached, screened, eligible, refused = b(1), b(3), b(5), b(6)
+    consented = lambda ss: box(cons, 5, ss) - box(cons, 6, ss)  # noqa: E731  as the CONSORT
+    # eligible consented mothers not yet delivered: consented - mothers with a Form B. (The CONSORT's
+    # 'No Form B yet' also holds mothers with an exclusion whose consent was recorded as Yes.)
+    awaiting = lambda ss: max(0, consented(ss) - fbc("mothers")(ss))  # noqa: E731
     not_incl = plus(sb(2, "Checked, gestation outside"), sb(2, "IUFD"), sb(2, "Checked, gestation source"),
                     sb(4, "GA outside"))
+    gest = plus(sb(2, "Checked, gestation outside"), sb(4, "GA outside"))
+    missed = plus(sb(2, "Never checked"), sb(2, "Missed"))
+    excluded, born, ppv = sb(4, "Met exclusion"), fbc("born"), fbc("ppv")
+    rand, ppv_nr, err = b(8), fbc("ppv_not_rand"), sb(8, "Randomised in error")
     refusal = split_reasons(cons, 6)
+
+    def line(label, f, of=None):
+        cells = [n_pct(f([s]), of([s]) if of else None) for s in cols]
+        total = sum(f([s]) for s in cols)
+        return [label, n_pct(total, sum(of([s]) for s in cols) if of else None)] + cells
+
+    def T(f):
+        return sum(f([s]) for s in cols)
+
+    blank = [""] * len(cols)
     rows = [
-        line("Pregnant women approached for eligibility assessment", b(1)),
-        line("Not included: did not meet the inclusion criteria", not_incl),
-        line("    gestation outside 25+0 to 31+6 weeks", plus(sb(2, "Checked, gestation outside"), sb(4, "GA outside"))),
+        line("Pregnant women approached for eligibility assessment", approached),
+        line("Not included: did not meet the inclusion criteria", not_incl, approached),
+        line("    gestation outside 25+0 to 31+6 weeks", gest),
         line("    intrauterine fetal death", sb(2, "IUFD")),
         line("    gestation not reliably known", sb(2, "Checked, gestation source")),
-        line("Not screened (missed)",
-             plus(sb(2, "Never checked"), sb(2, "Missed"))),
-        line("Screened for eligibility", b(3)),
-        line("Excluded: met an exclusion criterion", sb(4, "Met exclusion")),
-        line("Eligible mothers", b(5)),
-        line("Refused consent", b(6)),
+        line("Not screened (missed)", missed, approached),
+        line("Screened for eligibility", screened, approached),
+        line("Excluded: met an exclusion criterion", excluded, screened),
+        line("Eligible mothers", eligible, screened),
+        line("Refused consent", refused, eligible),
         [f"    reasons (a mother may give more than one): {reasons_text(refusal)}", ""] + blank,
-        # as the CONSORT: eligible mothers without a 'Yes' consent are counted as refused
-        line("Consented mothers", lambda ss: box(cons, 5, ss) - box(cons, 6, ss)),
-        line("    awaiting delivery", sb(7, "No Form B")),
-        line("Babies born to consented mothers", site_count("born")),
-        line("Required resuscitation at birth", site_count("resus")),
-        line("    of these, needed PPV", site_count("ppv")),
-        line("Randomised (babies)", b(8)),
-        line("Not randomised although PPV was needed", site_count("ppv_not_rand")),
+        line("Consented mothers", consented, eligible),
+        line("    delivered", fbc("mothers")),
+        line("    awaiting delivery", awaiting),
+        line("Babies born to consented mothers", born),
+        [f"    from {T(fbc('mothers'))} mothers; extra babies from twins / triplets: "
+         f"{T(born) - T(fbc('mothers'))}", ""] + blank,
+        line("Needed PPV at birth", ppv, born),
+        line("Randomised (babies)", rand, ppv),
+        line("Not randomised although PPV was needed", ppv_nr, ppv),
         [f"    reasons: {reasons_text(fb['reasons'])}", ""] + blank,
-        line("Randomised in error (did not need PPV): not analysed", sb(8, "Randomised in error")),
+        line("Randomised in error (did not need PPV): not analysed", err, born),
     ]
     rows = [[indent(r[0])] + r[1:] for r in rows]
 
-    def n(f):
-        return sum(f([s]) for s in cols)
+    def np_(f, of=None):
+        return n_pct(T(f), T(of) if of else None)
 
-    gest, iufd, unrel = (n(plus(sb(2, "Checked, gestation outside"), sb(4, "GA outside"))), n(sb(2, "IUFD")),
-                         n(sb(2, "Checked, gestation source")))
-    missed = n(plus(sb(2, "Never checked"), sb(2, "Missed")))
-    resus, ppv, ppv_nr = n(site_count("resus")), n(site_count("ppv")), n(site_count("ppv_not_rand"))
-    born, rand, err = n(site_count("born")), n(b(8)), n(sb(8, "Randomised in error"))
+    unrel = T(sb(2, "Checked, gestation source"))
     diagram = {"type": "consort", "steps": [
-        {"text": "Pregnant women approached for eligibility assessment", "n": n(b(1)),
-         "side": {"text": "Not taken forward", "n": n(not_incl) + missed, "lines": [
-             f"Did not meet the inclusion criteria: {n(not_incl)}",
-             f"- gestation outside 25+0 to 31+6 weeks: {gest}",
-             f"- intrauterine fetal death: {iufd}"] + ([f"- gestation not reliably known: {unrel}"] if unrel else [])
-             + [f"Not screened (missed): {missed}"]}},
-        {"text": "Screened for eligibility", "n": n(b(3)),
-         "side": {"text": "Excluded: met an exclusion criterion", "n": n(sb(4, "Met exclusion"))}},
-        {"text": "Eligible mothers", "n": n(b(5)),
-         "side": {"text": "Refused consent", "n": n(b(6)), "lines": [reasons_text(refusal)]}},
-        {"text": "Consented mothers", "n": n(lambda ss: box(cons, 5, ss) - box(cons, 6, ss)),
-         "side": {"text": "Awaiting delivery", "n": n(sb(7, "No Form B"))}},
-        {"text": "Babies born to consented mothers", "n": born,
-         "side": {"text": "Did not need resuscitation", "n": born - resus}},
-        {"text": "Required resuscitation at birth", "n": resus,
-         "lines": [f"needed PPV: {ppv}"],
-         "side": {"text": "Not randomised although PPV was needed", "n": ppv_nr,
-                  "lines": [reasons_text(fb["reasons"])] if ppv_nr else []}},
-        {"text": "Randomised (babies)", "n": rand,
+        {"text": "Pregnant women approached for eligibility assessment", "n": np_(approached),
+         "side": {"text": "Not taken forward", "n": np_(plus(not_incl, missed), approached), "lines": [
+             f"Did not meet the inclusion criteria: {T(not_incl)}",
+             f"- gestation outside 25+0 to 31+6 weeks: {T(gest)}",
+             f"- intrauterine fetal death: {T(sb(2, 'IUFD'))}"] + ([f"- gestation not reliably known: {unrel}"]
+                                                                  if unrel else [])
+             + [f"Not screened (missed): {T(missed)}"]}},
+        {"text": "Screened for eligibility", "n": np_(screened, approached),
+         "side": {"text": "Excluded: met an exclusion criterion", "n": np_(excluded, screened)}},
+        {"text": "Eligible mothers", "n": np_(eligible, screened),
+         "side": {"text": "Refused consent", "n": np_(refused, eligible), "lines": [reasons_text(refusal)]}},
+        {"text": "Consented mothers", "n": np_(consented, eligible),
+         "side": {"text": "Awaiting delivery", "n": np_(awaiting, consented)}},
+        {"text": "Babies born to consented mothers", "n": np_(born),
+         "lines": [f"from {T(fbc('mothers'))} mothers; extra babies from twins / triplets: "
+                   f"{T(born) - T(fbc('mothers'))}"],
+         "side": {"text": "Did not need PPV", "n": np_(lambda ss: born(ss) - ppv(ss), born)}},
+        {"text": "Needed PPV at birth", "n": np_(ppv, born),
+         "side": {"text": "Not randomised although PPV was needed", "n": np_(ppv_nr, ppv),
+                  "lines": [reasons_text(fb["reasons"])] if T(ppv_nr) else []}},
+        {"text": "Randomised (babies)", "n": np_(rand, ppv),
          "lines": [" · ".join(f"{x} ({SITE_CODES[x]}): {box(cons, 8, [x])}" for x in cols)]},
-    ], "foot": f"Randomised in error (did not need PPV), not analysed: {err}" if err else ""}
+    ], "foot": f"Randomised in error (did not need PPV), not analysed: {T(err)}" if T(err) else ""}
     return {
         "title": "1. Recruitment flow (CONSORT)",
         "columns": ["Step", "Total"] + [SITE_NAMES[s] for s in cols],
         "rows": rows,
-        "widths": [60, 12] + [max(8, 28 // max(1, len(cols)))] * len(cols),
+        "widths": [52, 16] + [max(8, 32 // max(1, len(cols)))] * len(cols),
         "diagram": diagram,   # drawn beside the table (PI 2026-12-21)
     }
 
@@ -797,8 +817,8 @@ def collect(db, sites: list, start: date, end: date, outcome_rows_for, today: Op
 
     # Form B of trial births to the period end (PI 2026-12-21: resuscitation, PPV, reasons not randomised)
     fb_rows = [(r.site_name, r.randomised, r.required_resuscitation, r.ppv_required,
-                r.enrollment_reason_not_randomized)
-               for r in db.query(Screening.site_name, BirthResuscitation.randomised,
+                r.enrollment_reason_not_randomized, r.screening_id)
+               for r in db.query(Screening.site_name, BirthResuscitation.randomised, BirthResuscitation.screening_id,
                                  BirthResuscitation.required_resuscitation, BirthResuscitation.ppv_required,
                                  BirthResuscitation.enrollment_reason_not_randomized,
                                  BirthResuscitation.date_of_birth)

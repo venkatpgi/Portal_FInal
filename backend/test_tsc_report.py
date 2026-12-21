@@ -87,7 +87,7 @@ def test_graph_ideal_line_and_current_line_to_the_trial_end():
     end = date(2027, 1, 31)
     fc = t.forecast(dobs, START, end)
     g = t.graph(dobs, START, end, fc)
-    assert g["type"] == "line" and len(g["labels"]) == 22 and "hline" not in g
+    assert g["type"] == "line" and len(g["labels"]) == 22 and g["hline"] == 700   # the target line (PI 2026-12-21)
     assert g["labels"][0] == "Oct 2026" and g["labels"][-1] == "Jul 2028"
     ideal, current, cont = (x["values"] for x in g["series"])
     assert ideal[0] == 0 and ideal[-1] == 700 and ideal[1] == round(700 * 30 / (date(2028, 7, 15) - START).days)
@@ -319,51 +319,56 @@ FLOW_CONSORT = [
 
 
 def test_recruitment_flow_has_the_tsc_items_by_site():
-    fb = t.formb_counts([("PGIMER", True, True, True, None)] * 10 + [("GMCH-A", True, True, True, None)] * 3
-                        + [("PGIMER", False, True, True, "GA ≥ 32 weeks"), ("PGIMER", False, True, True, "Other"),
-                           ("GMCH-A", False, True, True, "Missed delivery"), ("PGIMER", False, True, False, None),
-                           ("PGIMER", False, False, True, "Other"),   # PPV without the resuscitation tick
-                           ("PGIMER", False, False, False, None)])
-    d = _data(consort=FLOW_CONSORT, formb=fb, cols=["PGIMER", "GMCH-A"],
-              site={"PGIMER": {"consented": 49}, "GMCH-A": {"consented": 9}})
+    # Form B rows: (site, randomised, required_resuscitation, ppv_required, reason, screening id)
+    fb = t.formb_counts(
+        [("PGIMER", True, True, True, None, f"p{k}") for k in range(1, 10)] + [("PGIMER", True, True, True, None, "p9")]
+        + [("GMCH-A", True, True, True, None, f"g{k}") for k in range(1, 4)]
+        + [("PGIMER", False, True, True, "GA ≥ 32 weeks", "p10"), ("PGIMER", False, True, True, "Other", "p11"),
+           ("PGIMER", False, False, True, "Other", "p12"),     # PPV without the B3 tick: still needed PPV
+           ("PGIMER", False, False, False, None, "p13"), ("GMCH-A", False, True, True, "Missed delivery", "g4")])
+    d = _data(consort=FLOW_CONSORT, formb=fb, cols=["PGIMER", "GMCH-A"])
     sec = t.flow_section(d)
-    assert sec["columns"] == ["Step", "Total", "PGIMER, Chandigarh (01)", "GMCH-A, Aurangabad (05)"] or \
-        sec["columns"][:2] == ["Step", "Total"]
+    assert sec["columns"][:2] == ["Step", "Total"]
     rows = {r[0].strip(): r[1:] for r in sec["rows"]}
     assert any(r[0].startswith("\u00a0") for r in sec["rows"])                # sub-rows keep their indent in the PDF
-    assert rows["Pregnant women approached for eligibility assessment"] == [1556, 722, 834]
     assert not any("Gestation Log" in r[0] or "Form " in r[0] for r in sec["rows"])
-    assert rows["gestation outside 25+0 to 31+6 weeks"] == [1391, 598, 793]
-    assert rows["intrauterine fetal death"] == [13, 5, 8] and rows["gestation not reliably known"] == [1, 0, 1]
-    assert rows["Not included: did not meet the inclusion criteria"] == [1405, 603, 802]   # 1390 + 13 + 1 + 1 on Form A
-    assert rows["Not screened (missed)"] == [39, 30, 9]
-    assert rows["Screened for eligibility"] == [117, 99, 18]
-    assert rows["Excluded: met an exclusion criterion"] == [19, 13, 6]
-    assert rows["Refused consent"] == [39, 36, 3]
+    # PI 2026-12-21: n (%) of the step before; sub-headings n only
+    assert rows["Pregnant women approached for eligibility assessment"] == ["1556", "722", "834"]
+    assert rows["Not included: did not meet the inclusion criteria"] == ["1405 (90.3%)", "603 (83.5%)", "802 (96.2%)"]
+    assert rows["gestation outside 25+0 to 31+6 weeks"] == ["1391", "598", "793"]
+    assert rows["intrauterine fetal death"] == ["13", "5", "8"] and rows["gestation not reliably known"] == ["1", "0", "1"]
+    assert rows["Not screened (missed)"] == ["39 (2.5%)", "30 (4.2%)", "9 (1.1%)"]
+    assert rows["Screened for eligibility"] == ["117 (7.5%)", "99 (13.7%)", "18 (2.2%)"]
+    assert rows["Excluded: met an exclusion criterion"] == ["19 (16.2%)", "13 (13.1%)", "6 (33.3%)"]
+    assert rows["Refused consent"] == ["39 (40.2%)", "36 (42.4%)", "3 (25.0%)"]
     assert "reasons (a mother may give more than one): Family pressure 13; Fear of adverse effects 1; Not known 1; " \
         "Other 1" in rows
-    assert rows["Consented mothers"] == [58, 49, 9]                       # eligible - refused, as the CONSORT
-    assert rows["awaiting delivery"] == [14, 12, 2]
-    assert rows["Babies born to consented mothers"] == [19, 15, 4]
-    assert rows["Required resuscitation at birth"] == [18, 14, 4]   # PPV counts as resuscitation
-    assert rows["of these, needed PPV"] == [17, 13, 4]
-    assert rows["Randomised (babies)"] == [13, 10, 3]
-    assert rows["Not randomised although PPV was needed"] == [4, 3, 1]
+    assert rows["Consented mothers"] == ["58 (59.8%)", "49 (57.6%)", "9 (75.0%)"]   # eligible - refused, as the CONSORT
+    # awaiting = consented - mothers delivered (not the CONSORT's 'No Form B yet', which holds excluded mothers too)
+    assert rows["delivered"] == ["17", "13", "4"] and rows["awaiting delivery"] == ["41", "36", "5"]
+    assert rows["Babies born to consented mothers"] == ["18", "14", "4"]
+    assert "from 17 mothers; extra babies from twins / triplets: 1" in rows
+    assert rows["Needed PPV at birth"] == ["17 (94.4%)", "13 (92.9%)", "4 (100.0%)"]   # one row: B3 is the PPV question
+    assert "Required resuscitation at birth" not in rows and "of these, needed PPV" not in rows
+    assert rows["Randomised (babies)"] == ["13 (76.5%)", "10 (76.9%)", "3 (75.0%)"]
+    assert rows["Not randomised although PPV was needed"] == ["4 (23.5%)", "3 (23.1%)", "1 (25.0%)"]
     assert "reasons: Other 2; GA ≥ 32 weeks 1; Missed delivery 1" in rows
-    assert rows["Randomised in error (did not need PPV): not analysed"] == [1, 1, 0]
+    assert rows["Randomised in error (did not need PPV): not analysed"] == ["1 (5.6%)", "1 (7.1%)", "0 (0.0%)"]
     for r in sec["rows"]:
         assert len(r) == len(sec["columns"])
     # the diagram beside the table carries the same numbers
     dg = sec["diagram"]
     main = [(st["text"], st["n"]) for st in dg["steps"]]
-    assert main == [("Pregnant women approached for eligibility assessment", 1556), ("Screened for eligibility", 117),
-                    ("Eligible mothers", 97), ("Consented mothers", 58), ("Babies born to consented mothers", 19),
-                    ("Required resuscitation at birth", 18), ("Randomised (babies)", 13)]
+    assert main == [("Pregnant women approached for eligibility assessment", "1556"),
+                    ("Screened for eligibility", "117 (7.5%)"), ("Eligible mothers", "97 (82.9%)"),
+                    ("Consented mothers", "58 (59.8%)"), ("Babies born to consented mothers", "18"),
+                    ("Needed PPV at birth", "17 (94.4%)"), ("Randomised (babies)", "13 (76.5%)")]
     side = [(st["side"]["text"], st["side"]["n"]) for st in dg["steps"] if st.get("side")]
-    assert side == [("Not taken forward", 1444), ("Excluded: met an exclusion criterion", 19), ("Refused consent", 39),
-                    ("Awaiting delivery", 14), ("Did not need resuscitation", 1),
-                    ("Not randomised although PPV was needed", 4)]
+    assert side == [("Not taken forward", "1444 (92.8%)"), ("Excluded: met an exclusion criterion", "19 (16.2%)"),
+                    ("Refused consent", "39 (40.2%)"), ("Awaiting delivery", "41 (70.7%)"),
+                    ("Did not need PPV", "1 (5.6%)"), ("Not randomised although PPV was needed", "4 (23.5%)")]
     assert dg["steps"][0]["side"]["lines"][0] == "Did not meet the inclusion criteria: 1405"
+    assert dg["steps"][4]["lines"] == ["from 17 mothers; extra babies from twins / triplets: 1"]
     assert dg["steps"][-1]["lines"] == ["PGIMER (01): 10 · GMCH-A (05): 3"]
     assert dg["foot"] == "Randomised in error (did not need PPV), not analysed: 1"
     import ready_reports

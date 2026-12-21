@@ -40,11 +40,23 @@ test("a continuation line takes the colour of the line it continues (same_as)", 
 test("the CONSORT diagram shows each step and its side box", () => {
   const { ConsortDiagram } = require("./ReadyReports");
   const diagram = { type: "consort", foot: "Randomised in error: 1", steps: [
-    { text: "Approached", n: 100, side: { text: "Not taken forward", n: 80, lines: ["Not screened (missed): 5"] } },
-    { text: "Screened", n: 20 }, { text: "Randomised (babies)", n: 3, lines: ["PGIMER (01): 3"] }] };
+    { text: "Approached", n: "100", side: { text: "Not taken forward", n: "80 (80.0%)", lines: ["Not screened (missed): 5"] } },
+    { text: "Screened", n: "20 (20.0%)" }, { text: "Randomised (babies)", n: "3 (15.0%)", lines: ["PGIMER (01): 3"] }] };
   const { container } = render(<ConsortDiagram diagram={diagram} />);
-  ["Approached (n = 100)", "Not taken forward (n = 80)", "Screened (n = 20)", "Randomised (babies) (n = 3)",
+  ["Approached: 100", "Not taken forward: 80 (80.0%)", "Screened: 20 (20.0%)", "Randomised (babies): 3 (15.0%)",
    "Not screened (missed): 5", "PGIMER (01): 3", "Randomised in error: 1"].forEach(t => expect(screen.getByText(t)).toBeTruthy());
   expect(container.querySelectorAll(".rrc-main")).toHaveLength(3);
   expect(container.querySelectorAll(".rrc-has-side")).toHaveLength(1);
+});
+
+test("the line chart legend shows each line's style and the target line", () => {
+  const { container } = render(<Lines chart={{ type: "line", labels: ["Oct", "Nov"], hline: 700,
+    hline_label: "Target sample size: 700", series: [{ name: "Ideal", values: [0, 700], dash: true },
+      { name: "Current", values: [0, 5] }, { name: "Projected", values: [0, 9], dot: true, same_as: 1 }] }} />);
+  const samples = container.querySelectorAll(".rr-legend-line line");
+  expect(samples).toHaveLength(3);
+  expect(samples[0].getAttribute("stroke-dasharray")).toBe("6 3");
+  expect(samples[1].getAttribute("stroke-dasharray")).toBeNull();
+  expect(samples[2].getAttribute("stroke-dasharray")).toBe("1.5 2.5");
+  expect(screen.getByText("Target sample size: 700")).toBeTruthy();
 });

@@ -858,7 +858,6 @@ PALETTE = ["#1d4ed8", "#0f766e", "#b45309", "#7c3aed", "#be123c", "#15803d"]
 def _line_chart(chart, width):
     """Line chart (TSC recruitment graph): series values per x label, None =
     no point; optional dashed / dotted series and a horizontal target line."""
-    from reportlab.graphics.charts.legends import Legend
     from reportlab.graphics.charts.lineplots import LinePlot
     from reportlab.graphics.shapes import Drawing, Line, String
     from reportlab.lib import colors
@@ -902,22 +901,31 @@ def _line_chart(chart, width):
         if sr.get("dot"):
             ln.strokeDashArray = [1.5, 2.5]
     d.add(lp)
+    top_y = lp.y + lp.height
     if chart.get("hline"):
         y = lp.y + lp.height * chart["hline"] / lp.yValueAxis.valueMax
         d.add(Line(lp.x, y, lp.x + lp.width, y, strokeColor=colors.HexColor("#3b82f6"), strokeWidth=0.8,
                    strokeDashArray=[5, 2, 1, 2]))
-        d.add(String(lp.x + lp.width - 4, y + 3, chart.get("hline_label") or "", fontName="Helvetica", fontSize=7,
-                     fillColor=colors.HexColor("#1d4ed8"), textAnchor="end"))
+        if compact:   # label at the left, clear of the lines' ends at the right
+            d.add(String(lp.x + 4, y + 3, chart.get("hline_label") or "", fontName="Helvetica", fontSize=7,
+                         fillColor=colors.HexColor("#1d4ed8")))
+            top_y = y - 4
+        else:
+            d.add(String(lp.x + lp.width - 4, y + 3, chart.get("hline_label") or "", fontName="Helvetica",
+                         fontSize=7, fillColor=colors.HexColor("#1d4ed8"), textAnchor="end"))
     if chart.get("x_title"):
         d.add(String(lp.x + lp.width / 2, 8, chart["x_title"], fontName="Helvetica", fontSize=7, textAnchor="middle"))
-    lg = Legend()
-    lg.x, lg.y = lp.x, plot_h + 58
-    lg.alignment, lg.columnMaximum, lg.fontSize = "right", 1, 7
-    lg.dx, lg.dy, lg.deltax = 14, 2, min(150, (width - lp.x) / max(1, len(series)))
-    if compact:
-        lg.x, lg.y, lg.columnMaximum, lg.deltay = lp.x + 8, lp.y + lp.height - 2, len(series), 10
-    lg.colorNamePairs = [(colors.HexColor(colour(i)), sr["name"]) for i, sr in enumerate(series)]
-    d.add(lg)
+    # legend: a short sample of each line in its own style (dashed / solid / dotted), so they can be told apart
+    step_x = min(170, (width - lp.x) / max(1, len(series)))
+    for i, sr in enumerate(series):
+        if compact:   # stacked inside the plot's empty top-left
+            x0, y0 = lp.x + 8, top_y - 8 - i * 10
+        else:
+            x0, y0 = lp.x + i * step_x, plot_h + 60
+        dash = [6, 3] if sr.get("dash") else [1.5, 2.5] if sr.get("dot") else None
+        d.add(Line(x0, y0 + 2.5, x0 + 22, y0 + 2.5, strokeColor=colors.HexColor(colour(i)),
+                   strokeWidth=2.2 if dash is None else 1.6, strokeDashArray=dash))
+        d.add(String(x0 + 27, y0, sr["name"], fontName="Helvetica", fontSize=7, fillColor=colors.HexColor("#0f172a")))
     return d
 
 
@@ -939,7 +947,7 @@ def _consort_diagram(dg, width):
         return simpleSplit(str(text), "Helvetica-Bold" if bold else "Helvetica", fs, w - 2 * pad)
 
     def box_lines(b, w):
-        out = [(x, True) for x in wrap(f"{b['text']} (n = {b['n']})", w, True)]
+        out = [(x, True) for x in wrap(f"{b['text']}: {b['n']}", w, True)]
         for ln in b.get("lines") or []:
             out += [(x, False) for x in wrap(ln, w)]
         return out
@@ -1047,7 +1055,7 @@ def to_pdf(rep) -> bytes:
     from reportlab.lib.pagesizes import A4, landscape
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.units import mm
-    from reportlab.platypus import KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    from reportlab.platypus import CondPageBreak, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
     buf = io.BytesIO()
     page = landscape(A4)
@@ -1068,8 +1076,8 @@ def to_pdf(rep) -> bytes:
              Paragraph(f"{esc(rep['scope'])} · generated {esc(rep['generated_at'])} · IDs only, no names, "
                        "nothing by study arm", small), Spacer(1, 6)]
     for k, sec in enumerate(rep["sections"]):
-        if sec.get("page_break"):
-            story.append(PageBreak())
+        if sec.get("page_break"):   # a new page unless the last block already filled the page (no blank page)
+            story.append(CondPageBreak(doc.height - 60))
         block = [Paragraph(esc(sec["title"]), h2)]
         if sec.get("note"):
             block.append(Paragraph(esc(sec["note"]), small))
@@ -1085,7 +1093,7 @@ def to_pdf(rep) -> bytes:
         data += [[Paragraph(esc(c), cell) for c in r] for r in tab["rows"]] or \
                 [[Paragraph("None.", cell)] + [""] * (len(tab["columns"]) - 1)]
         # a section with a diagram: the table on the left, the diagram beside it
-        t_width = width * 0.55 if sec.get("diagram") else width * 0.36 if beside else width
+        t_width = width * 0.55 if sec.get("diagram") else width * 0.42 if beside else width
         widths = tab.get("widths")
         if widths:
             widths = [t_width * w / sum(widths) for w in widths]
@@ -1103,7 +1111,7 @@ def to_pdf(rep) -> bytes:
         if sec.get("diagram"):
             side = (t, _consort_diagram(sec["diagram"], width * 0.43), [width * 0.56, width * 0.44])
         elif beside:
-            side = (_chart(sec["chart"], width * 0.62), t, [width * 0.63, width * 0.37])
+            side = (_chart(sec["chart"], width * 0.56), t, [width * 0.57, width * 0.43])
         if side:
             t = Table([[side[0], side[1]]], colWidths=side[2], hAlign="LEFT")
             t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
