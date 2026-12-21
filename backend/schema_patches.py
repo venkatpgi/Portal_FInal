@@ -584,6 +584,8 @@ NEONATAL_MORBIDITIES_COLUMN_PATCHES = [
     "ALTER TABLE neonatal_morbidities ADD COLUMN IF NOT EXISTS nippv_used VARCHAR",
     "ALTER TABLE neonatal_morbidities ADD COLUMN IF NOT EXISTS o2_days INTEGER",
     "ALTER TABLE neonatal_morbidities ADD COLUMN IF NOT EXISTS oxygen_exposure DOUBLE PRECISION",
+    "ALTER TABLE neonatal_morbidities ADD COLUMN IF NOT EXISTS oxygen_exposure_hours DOUBLE PRECISION",
+    "ALTER TABLE neonatal_morbidities ADD COLUMN IF NOT EXISTS oxygen_exposure_above_air DOUBLE PRECISION",
     "ALTER TABLE neonatal_morbidities ADD COLUMN IF NOT EXISTS pulmonary_hypertension VARCHAR",
     "ALTER TABLE neonatal_morbidities ADD COLUMN IF NOT EXISTS rx_ino BOOLEAN",
     "ALTER TABLE neonatal_morbidities ADD COLUMN IF NOT EXISTS rx_miliri BOOLEAN",
