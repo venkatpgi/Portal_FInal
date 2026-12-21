@@ -89,7 +89,8 @@ export function Lines({ chart }) {
           </g>
         ))}
         {chart.labels.map((l, i) => (chart.tick_step ? (i % step === 0 || i === n - 1) : ((i + 1) % step === 0 || i === 0)) && (
-          <text key={`${l}-${i}`} x={x(i)} y={H - B + 12} fontSize="9" textAnchor="middle" fill="#475569">{l}</text>
+          <text key={`${l}-${i}`} x={x(i)} y={H - B + 12} fontSize="9" fill="#475569"
+            textAnchor={i === n - 1 && n > 1 ? "end" : i === 0 && n > 1 ? "start" : "middle"}>{l}</text>
         ))}
         {chart.x_title && <text x={(L + W - R) / 2} y={H - 4} fontSize="9" textAnchor="middle" fill="#475569">{chart.x_title}</text>}
         {chart.hline ? (
