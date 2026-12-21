@@ -866,9 +866,11 @@ def _line_chart(chart, width):
     labels, series = chart["labels"], chart["series"]
     if not labels or not series:
         return None
-    plot_h = 170
-    d = Drawing(width, plot_h + 80)
-    d.add(String(0, plot_h + 66, chart["title"], fontName="Helvetica-Bold", fontSize=9))
+    plot_h = chart.get("height") or 170
+    compact = chart.get("compact")   # no title line, legend inside the plot's empty top-left (TSC page 2)
+    d = Drawing(width, plot_h + (40 if compact else 80))
+    if not compact:
+        d.add(String(0, plot_h + 66, chart["title"], fontName="Helvetica-Bold", fontSize=9))
     lp = LinePlot()
     lp.x, lp.y, lp.height, lp.width = 40, 30, plot_h, width - 60
     data = []
@@ -911,9 +913,86 @@ def _line_chart(chart, width):
     lg = Legend()
     lg.x, lg.y = lp.x, plot_h + 58
     lg.alignment, lg.columnMaximum, lg.fontSize = "right", 1, 7
-    lg.dx, lg.dy, lg.deltax = 14, 2, 150
+    lg.dx, lg.dy, lg.deltax = 14, 2, min(150, (width - lp.x) / max(1, len(series)))
+    if compact:
+        lg.x, lg.y, lg.columnMaximum, lg.deltay = lp.x + 8, lp.y + lp.height - 2, len(series), 10
     lg.colorNamePairs = [(colors.HexColor(colour(i)), sr["name"]) for i, sr in enumerate(series)]
     d.add(lg)
+    return d
+
+
+def _consort_diagram(dg, width):
+    """CONSORT-style flow (TSC report, PI 2026-12-21): main boxes down the left
+    with arrows, each step's 'not taken forward' box to the right of the arrow
+    below it. dg: {"steps": [{"text", "n", "lines"?, "side"?: {"text", "n",
+    "lines"?}}], "foot"?}."""
+    from reportlab.graphics.shapes import Drawing, Line, Polygon, Rect, String
+    from reportlab.lib import colors
+    from reportlab.lib.utils import simpleSplit
+
+    fs, lead, pad = 7, 8.6, 3
+    main_w, side_x = width * 0.47, width * 0.53
+    side_w = width - side_x - 1
+    ink, line_c = colors.HexColor("#0f172a"), colors.HexColor("#334155")
+
+    def wrap(text, w, bold=False):
+        return simpleSplit(str(text), "Helvetica-Bold" if bold else "Helvetica", fs, w - 2 * pad)
+
+    def box_lines(b, w):
+        out = [(x, True) for x in wrap(f"{b['text']} (n = {b['n']})", w, True)]
+        for ln in b.get("lines") or []:
+            out += [(x, False) for x in wrap(ln, w)]
+        return out
+
+    # layout top-down: y grows downwards here, flipped when drawn
+    items, y = [], 0.0
+    for i, st in enumerate(dg["steps"]):
+        ml = box_lines(st, main_w)
+        mh = len(ml) * lead + 2 * pad
+        items.append(("box", 0.0, y, main_w, mh, ml))
+        y += mh
+        if i == len(dg["steps"]) - 1:
+            break
+        gap = 14.0
+        if st.get("side"):
+            sl = box_lines(st["side"], side_w)
+            sh = len(sl) * lead + 2 * pad
+            gap = max(gap, sh + 8)
+            sy = y + (gap - sh) / 2
+            items.append(("box", side_x, sy, side_w, sh, sl))
+            items.append(("harrow", main_w / 2, sy + sh / 2, side_x))
+        items.append(("varrow", main_w / 2, y, y + gap))
+        y += gap
+    foot = wrap(dg.get("foot") or "", width) if dg.get("foot") else []
+    total = y + (len(foot) * lead + 4 if foot else 0) + 2
+    d = Drawing(width, total)
+
+    def Y(v):
+        return total - v
+
+    def head(x, yb, direction):
+        if direction == "down":
+            return Polygon([x - 2.5, Y(yb) + 4, x + 2.5, Y(yb) + 4, x, Y(yb)], fillColor=line_c, strokeColor=None)
+        return Polygon([x - 4, Y(yb) + 2.5, x - 4, Y(yb) - 2.5, x, Y(yb)], fillColor=line_c, strokeColor=None)
+
+    for it in items:
+        if it[0] == "box":
+            _, x, yt, w, h, lines = it
+            d.add(Rect(x, Y(yt + h), w, h, fillColor=colors.white, strokeColor=ink, strokeWidth=0.7))
+            for k, (txt, bold) in enumerate(lines):
+                d.add(String(x + pad, Y(yt + pad + (k + 1) * lead) + 2, txt, fontSize=fs, fillColor=ink,
+                             fontName="Helvetica-Bold" if bold else "Helvetica"))
+        elif it[0] == "varrow":
+            _, x, y0, y1 = it
+            d.add(Line(x, Y(y0), x, Y(y1) + 4, strokeColor=line_c, strokeWidth=0.8))
+            d.add(head(x, y1, "down"))
+        else:
+            _, x0, yy, x1 = it
+            d.add(Line(x0, Y(yy), x1 - 4, Y(yy), strokeColor=line_c, strokeWidth=0.8))
+            d.add(head(x1, yy, "right"))
+    for k, txt in enumerate(foot):
+        d.add(String(0, Y(y + 4 + (k + 1) * lead) + 2, txt, fontSize=fs, fillColor=colors.HexColor("#475569"),
+                     fontName="Helvetica"))
     return d
 
 
@@ -968,7 +1047,7 @@ def to_pdf(rep) -> bytes:
     from reportlab.lib.pagesizes import A4, landscape
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.units import mm
-    from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    from reportlab.platypus import KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
     buf = io.BytesIO()
     page = landscape(A4)
@@ -989,25 +1068,29 @@ def to_pdf(rep) -> bytes:
              Paragraph(f"{esc(rep['scope'])} · generated {esc(rep['generated_at'])} · IDs only, no names, "
                        "nothing by study arm", small), Spacer(1, 6)]
     for k, sec in enumerate(rep["sections"]):
+        if sec.get("page_break"):
+            story.append(PageBreak())
         block = [Paragraph(esc(sec["title"]), h2)]
         if sec.get("note"):
             block.append(Paragraph(esc(sec["note"]), small))
         block.append(Spacer(1, 3))
-        if sec.get("chart"):
+        beside = sec.get("chart_beside") and sec.get("chart")   # chart left, table right (TSC graph)
+        if sec.get("chart") and not beside:
             ch = _chart(sec["chart"], width)
             if ch:
                 block += [ch, Spacer(1, 4)]
-        story.append(KeepTogether(block))   # heading + note (+ chart) stay together
         # a section may give the PDF its own narrower table (Spurious AE check)
         tab = {**sec, **sec["pdf"]} if sec.get("pdf") else sec
         data = [[Paragraph(esc(c), head) for c in tab["columns"]]]
         data += [[Paragraph(esc(c), cell) for c in r] for r in tab["rows"]] or \
                 [[Paragraph("None.", cell)] + [""] * (len(tab["columns"]) - 1)]
+        # a section with a diagram: the table on the left, the diagram beside it
+        t_width = width * 0.55 if sec.get("diagram") else width * 0.36 if beside else width
         widths = tab.get("widths")
         if widths:
-            widths = [width * w / sum(widths) for w in widths]
+            widths = [t_width * w / sum(widths) for w in widths]
         elif len(tab["columns"]) > 6:
-            widths = [width / len(tab["columns"])] * len(tab["columns"])
+            widths = [t_width / len(tab["columns"])] * len(tab["columns"])
         t = Table(data, repeatRows=1, hAlign="LEFT", colWidths=widths)
         t.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#00132c")),
@@ -1016,7 +1099,20 @@ def to_pdf(rep) -> bytes:
             ("VALIGN", (0, 0), (-1, -1), "TOP"),
             ("TOPPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
         ]))
-        story.append(t)
+        side = None
+        if sec.get("diagram"):
+            side = (t, _consort_diagram(sec["diagram"], width * 0.43), [width * 0.56, width * 0.44])
+        elif beside:
+            side = (_chart(sec["chart"], width * 0.62), t, [width * 0.63, width * 0.37])
+        if side:
+            t = Table([[side[0], side[1]]], colWidths=side[2], hAlign="LEFT")
+            t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                                   ("RIGHTPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 0), (-1, -1), 0),
+                                   ("BOTTOMPADDING", (0, 0), (-1, -1), 0)]))
+        # heading + note (+ chart) stay together; a side-by-side block stays with its heading
+        story.append(KeepTogether(block + [t]) if side else KeepTogether(block))
+        if not side:
+            story.append(t)
         if k < len(rep["sections"]) - 1:
             story.append(Spacer(1, 8))
 

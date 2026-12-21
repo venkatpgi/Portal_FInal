@@ -9,25 +9,14 @@ that day (routers/dashboard.consort_rows and the outcome matrix with
 as_of). Statuses that keep no history (exclusions, Form I answers) are as
 they stand now.
 
-Sections (PI 2026-12-21: the TSC's items first, the rest as an annex):
-  Report details; 1. Recruitment flow (approached, not included = did not
-  meet the inclusion criteria, screened, excluded = met an exclusion
-  criterion, eligible, refused with reasons, consented, babies born,
-  required resuscitation / PPV, randomised, not randomised although PPV was
-  needed with reasons, randomised in error), by site; 2. Follow-up to the
-  outcome end points (36 / 40 / 44 wk PMA; followed up fully = all three
-  assessed, or died before); 3. SAEs total and by site, 3B. SAE list;
-  4. Recruitment graph: ideal line vs current line (to date, then the current
-  rate carried on) from 14/10/2026 to the trial end 15/07/2028;
-  5. Site-wise screening and enrollment. No annexes (PI 2026-12-21).
-
-Forecast: target 700 babies over 36 months from the trial start (planned
-line straight from 0 to 700); current rate = babies randomised in the last 3
-months (fewer at the start) per month; required rate = remaining / months
-left in the window; forecast completion = period end + remaining / rate.
-
-Pooled across arms (never by arm), IDs only. Emailed on the 1st of each
-month by tsc_monthly_email.py; also a Ready report (ready_reports.py).
+Sections (PI 2026-12-21): page 1 = Report details and 1. Recruitment flow
+  (table by site, with a CONSORT-style diagram beside it: approached, not
+  included / not screened, screened, excluded, eligible, refused with
+  reasons, consented, awaiting delivery, babies born, resuscitation / PPV,
+  not randomised although PPV was needed with reasons, randomised, in
+  error); page 2 = 2. Site-wise screening and enrollment, 3. SAEs total and
+  by site, 4. SAE list, 5. recruitment graph (ideal line vs current line,
+  14/10/2026 to the trial end 15/07/2028). No follow-up section, no annexes.
 """
 from __future__ import annotations
 
@@ -228,10 +217,11 @@ def graph(dobs: list[date], start: date, end: date, fc: dict) -> dict:
     early = " (early estimate)" if fc.get("early") else ""
     return {"type": "line", "title": f"Babies randomised: ideal line vs current line, {fmt(start)} to {fmt(TRIAL_END)}",
             "unit": "n", "labels": [p.strftime("%b %Y") for p in pts], "tick_labels": True, "tick_step": 3,
+            "height": 130, "compact": True,
             "x_title": "Month (trial start to trial end)",
-            "series": [{"name": f"Ideal line (dashed): {TARGET} by {fmt(TRIAL_END)}", "values": ideal, "dash": True},
-                       {"name": f"Current line (solid): randomised to {fmt(end)}", "values": current},
-                       {"name": f"Current line (dotted): at the current rate{early}", "values": projected,
+            "series": [{"name": f"Ideal (dashed): {TARGET} by {fmt(TRIAL_END)}", "values": ideal, "dash": True},
+                       {"name": f"Current (solid): to {fmt(end)}", "values": current},
+                       {"name": f"Current rate carried on (dotted){early}", "values": projected,
                         "dot": True, "same_as": 1}]}
 
 
@@ -542,31 +532,6 @@ def formb_counts(rows: list) -> dict:
     return out
 
 
-def followup_full(states_by_baby: dict, sites: list) -> dict:
-    """Followed up fully (PI 2026-12-21: the 3 key points 36, 40 and 44 wk PMA):
-    each point assessed, or the baby died before it."""
-    out = {"n": Counter(), "full": Counter(), "died": Counter(), "ltfu": Counter()}
-    for _eid, (site, states, _r) in states_by_baby.items():
-        if site not in sites:
-            continue
-        st = [states.get(w) for w in (36, 40, 44)]
-        out["n"][site] += 1
-        # assessed at each point until the end, or until the baby died (later points then have no state)
-        for x in st:
-            if x == "died":
-                out["full"][site] += 1
-                break
-            if x != "assessed":
-                break
-        else:
-            out["full"][site] += 1
-        if "died" in st:
-            out["died"][site] += 1
-        if "ltfu" in st:
-            out["ltfu"][site] += 1
-    return out
-
-
 def flow_section(d: dict) -> dict:
     """1. Recruitment flow (PI 2026-12-21): the CONSORT items the TSC asked for, by site."""
     cons, cols = d["consort"], d["cols"]
@@ -604,7 +569,7 @@ def flow_section(d: dict) -> dict:
         line("Excluded: met an exclusion criterion", sb(4, "Met exclusion")),
         line("Eligible mothers", b(5)),
         line("Refused consent", b(6)),
-        ["    reasons (a mother may give more than one)", reasons_text(refusal)] + blank,
+        [f"    reasons (a mother may give more than one): {reasons_text(refusal)}", ""] + blank,
         # as the CONSORT: eligible mothers without a 'Yes' consent are counted as refused
         line("Consented mothers", lambda ss: box(cons, 5, ss) - box(cons, 6, ss)),
         line("    awaiting delivery", sb(7, "No Form B")),
@@ -613,35 +578,47 @@ def flow_section(d: dict) -> dict:
         line("    of these, needed PPV", site_count("ppv")),
         line("Randomised (babies)", b(8)),
         line("Not randomised although PPV was needed", site_count("ppv_not_rand")),
-        ["    reasons", reasons_text(fb["reasons"])] + blank,
+        [f"    reasons: {reasons_text(fb['reasons'])}", ""] + blank,
         line("Randomised in error (did not need PPV): not analysed", sb(8, "Randomised in error")),
     ]
     rows = [[indent(r[0])] + r[1:] for r in rows]
+
+    def n(f):
+        return sum(f([s]) for s in cols)
+
+    gest, iufd, unrel = (n(plus(sb(2, "Checked, gestation outside"), sb(4, "GA outside"))), n(sb(2, "IUFD")),
+                         n(sb(2, "Checked, gestation source")))
+    missed = n(plus(sb(2, "Never checked"), sb(2, "Missed")))
+    resus, ppv, ppv_nr = n(site_count("resus")), n(site_count("ppv")), n(site_count("ppv_not_rand"))
+    born, rand, err = n(site_count("born")), n(b(8)), n(sb(8, "Randomised in error"))
+    diagram = {"type": "consort", "steps": [
+        {"text": "Pregnant women approached for eligibility assessment", "n": n(b(1)),
+         "side": {"text": "Not taken forward", "n": n(not_incl) + missed, "lines": [
+             f"Did not meet the inclusion criteria: {n(not_incl)}",
+             f"- gestation outside 25+0 to 31+6 weeks: {gest}",
+             f"- intrauterine fetal death: {iufd}"] + ([f"- gestation not reliably known: {unrel}"] if unrel else [])
+             + [f"Not screened (missed): {missed}"]}},
+        {"text": "Screened for eligibility", "n": n(b(3)),
+         "side": {"text": "Excluded: met an exclusion criterion", "n": n(sb(4, "Met exclusion"))}},
+        {"text": "Eligible mothers", "n": n(b(5)),
+         "side": {"text": "Refused consent", "n": n(b(6)), "lines": [reasons_text(refusal)]}},
+        {"text": "Consented mothers", "n": n(lambda ss: box(cons, 5, ss) - box(cons, 6, ss)),
+         "side": {"text": "Awaiting delivery", "n": n(sb(7, "No Form B"))}},
+        {"text": "Babies born to consented mothers", "n": born,
+         "side": {"text": "Did not need resuscitation", "n": born - resus}},
+        {"text": "Required resuscitation at birth", "n": resus,
+         "lines": [f"needed PPV: {ppv}"],
+         "side": {"text": "Not randomised although PPV was needed", "n": ppv_nr,
+                  "lines": [reasons_text(fb["reasons"])] if ppv_nr else []}},
+        {"text": "Randomised (babies)", "n": rand,
+         "lines": [" · ".join(f"{x} ({SITE_CODES[x]}): {box(cons, 8, [x])}" for x in cols)]},
+    ], "foot": f"Randomised in error (did not need PPV), not analysed: {err}" if err else ""}
     return {
         "title": "1. Recruitment flow (CONSORT)",
         "columns": ["Step", "Total"] + [SITE_NAMES[s] for s in cols],
         "rows": rows,
-        "widths": [44, 14] + [max(8, 42 // max(1, len(cols)))] * len(cols),
-    }
-
-
-def followup_section(d: dict) -> dict:
-    cons, cols, ff = d["consort"], d["cols"], d["followup_full"]
-    rows = []
-    for label, start in (("Assessed", "Assessed"), ("Died before this point", "Died"),
-                         ("Lost to follow-up", "Lost"), ("Awaiting / not yet due", "Awaiting")):
-        rows.append([label] + [sub(cons, b, start) for b in (9, 10, 11)])
-    n = sum(ff["n"].values())
-    full = sum(ff["full"].values())
-    by_site = ", ".join(f"{SITE_NAMES[s]} {ff['full'][s]} of {ff['n'][s]}" for s in cols if ff["n"][s])
-    return {
-        "title": "2. Follow-up to the outcome end points",
-        "note": f"Randomised babies born from the trial start, as at {fmt(d['end'])}. Followed up fully = assessed "
-                "at all three key points (36, 40 and 44 wk PMA), or died before them (PI 2026-12-21). "
-                f"Followed up fully: {full} of {n} ({pct(full, n)})" + (f" ({by_site})." if by_site else "."),
-        "columns": ["Status", "36 wk PMA", "40 wk PMA", "44 wk PMA"],
-        "rows": rows + [["Followed up fully (all 3 points, or died)", f"{full} of {n}", "", ""]],
-        "widths": [46, 18, 18, 18],
+        "widths": [60, 12] + [max(8, 28 // max(1, len(cols)))] * len(cols),
+        "diagram": diagram,   # drawn beside the table (PI 2026-12-21)
     }
 
 
@@ -683,14 +660,17 @@ def build_sections(d: dict) -> list[dict]:
     details = {
         "title": "Report details",
         "note": TRIAL_TITLE,
-        "columns": ["Item", "Value"],
-        "rows": [["ICMR project ID", PROJECT_ID], ["Reporting period", period_txt],
-                 ["Nodal centre", NODAL_CENTRE], ["Reporting date", fmt(d["today"])]],
+        # one row, so the flow table and diagram fit on page 1 (PI 2026-12-21)
+        "columns": ["ICMR project ID", "Reporting period", "Nodal centre", "Reporting date"],
+        "rows": [[PROJECT_ID, period_txt, NODAL_CENTRE, fmt(d["today"])]],
     }
     # consented and refused as in section 1 (the CONSORT): eligible = consented + refused
-    site_rows = []
+    site_rows, idle = [], []
     for s in SITES:
         st = d["site"].get(s, {})
+        if s not in live and not (box(cons, 1, [s]) or box(cons, 5, [s]) or st.get("enrolled")):
+            idle.append(SITE_NAMES[s])   # a dry-run site with nothing: named in the note, no row
+            continue
         el, rf = box(cons, 5, [s]), box(cons, 6, [s])
         site_rows.append([SITE_NAMES[s], "Active" if s in live else "Dry run", box(cons, 1, [s]), el,
                           f"{el - rf} ({pct(rf, el)} refused)" if el else "0",
@@ -698,48 +678,41 @@ def build_sections(d: dict) -> list[dict]:
     tot = lambda k: sum(d["site"].get(s, {}).get(k, 0) for s in SITES)  # noqa: E731
     el, rf = box(cons, 5), box(cons, 6)
     site_rows.append(["Total", f"{len(live)} / {n_sites} active", box(cons, 1), el,
-                      f"{el - rf} ({pct(rf, el)} refused)",
+                      f"{el - rf} ({pct(rf, el)} refused)" if el else "0",
                       f"{tot('enrolled_period')} ({tot('enrolled')}) / {TARGET}"])
     sites = {
-        "title": "5. Site-wise screening and enrollment",
+        "title": "2. Site-wise screening and enrollment",
+        "page_break": True,
         "note": "Active = the site enters trial data on the portal; dry run = not yet live. Approached = pregnant "
                 "women approached for eligibility assessment. Refusal % = refused of those asked. Enrolled = in the "
-                "period (cumulative).",
+                "period (cumulative)." + (f" Dry-run sites with no trial data yet: {', '.join(idle)}." if idle else ""),
         "columns": ["Site (code)", "Status", "Approached", "Eligible", "Consented (refusal %)",
                     "Enrolled (cumulative)"],
         "rows": site_rows,
         "widths": [24, 10, 12, 10, 18, 16],
     }
     progress = {
-        "title": "4. Recruitment graph",
-        "note": f"Target {TARGET} babies from the trial start ({fmt(d['trial_start'])}) to the trial end "
-                f"({fmt(TRIAL_END)}). Ideal line = straight from 0 to {TARGET}. Current line = babies randomised to "
-                f"{fmt(end)}, then (dotted) the current rate carried on to the trial end; the gap between the two "
-                "lines is the shortfall. The current rate is an early estimate until 3 full months of recruitment.",
+        "title": "5. Recruitment graph",
         "chart": d["graph"],
+        "chart_beside": True,   # the PDF draws the table beside the graph, so page 2 holds it
         "columns": ["Metric", "Current value", "Notes / basis"],
         "rows": [
-            ["Target sample size", f"{TARGET} neonates", f"Across {n_sites} sites, {fmt(d['trial_start'])} to "
-                                                         f"{fmt(TRIAL_END)}"],
+            ["Randomised to date", f"{fc['done']} of {TARGET} ({pct(fc['done'], TARGET)})", f"As of {fmt(end)}"],
             ["Expected by the trial end at the current rate",
              f"{min(TARGET, round(fc['done'] + fc['rate'] * fc['months_left']))}",
              f"Gap to the target: {max(0, TARGET - round(fc['done'] + fc['rate'] * fc['months_left']))} babies"],
-            ["Cumulative enrolled to date", f"{fc['done']} ({pct(fc['done'], TARGET)})", f"As of {fmt(end)}"],
-            ["Remaining to target", str(fc["remaining"]), "—"],
             ["Current monthly recruitment rate", f"{fc['rate']:.1f} babies / month",
-             f"Rolling average over the last {fc['rate_months']:.1f} months (3 months once available), all sites"],
+             f"Average over the last {fc['rate_months']:.1f} months (3 months once available), all sites"],
             ["Required monthly rate (to finish on time)",
              f"{fc['required']:.1f} babies / month" if fc["required"] is not None else "—",
-             f"Based on {fc['months_left']:.1f} months remaining in the recruitment window "
-             f"(to {fmt(fc['window_end'])})"],
-            ["Forecasted completion date",
-             fc["finish"].strftime("%B %Y") if fc["finish"] else ("Too early" if fc.get("early") else "—"),
+             f"{fc['months_left']:.1f} months left to {fmt(fc['window_end'])}"],
+            ["Forecast completion at the current rate", fc["finish"].strftime("%B %Y") if fc["finish"] else "—",
              fc["status"]],
         ],
         "widths": [26, 20, 54],
     }
     saes = {
-        "title": "3B. SAE list",
+        "title": "4. SAE list",
         "note": "All new SAEs with onset in the period, and earlier SAEs still open or with a report in the period. "
                 f"Cumulative SAEs to date: {len(sae_all)} total ({deaths} deaths; {len(sae_all) - deaths} non-fatal "
                 "SAEs). Causality as reported (blinded). IEC notification dates from the SAE list."
@@ -749,8 +722,9 @@ def build_sections(d: dict) -> list[dict]:
         "rows": d["sae_rows"],
         "widths": [5, 9, 20, 9, 9, 14, 12, 11, 11],
     }
-    # PI 2026-12-21: no annexes; only the site table stays, as section 5
-    return [details, flow_section(d), followup_section(d), sae_summary_section(d), saes, progress, sites]
+    # PI 2026-12-21: page 1 = the flow, table and diagram side by side; page 2 = site table, SAEs, SAE list,
+    # graph. No follow-up section, no annexes.
+    return [details, flow_section(d), sites, sae_summary_section(d), saes, progress]
 
 
 # ------------------------------------------------------------------ database
@@ -831,8 +805,6 @@ def collect(db, sites: list, start: date, end: date, outcome_rows_for, today: Op
                .join(Screening, Screening.screening_id == BirthResuscitation.screening_id)
                .filter(Screening.is_deleted.isnot(True), Screening.site_name.in_(list(sites)),
                        BirthResuscitation.date_of_birth >= ts, BirthResuscitation.date_of_birth <= end)]
-    from routers.dashboard import followup_by_baby
-    fu_states = followup_by_baby(db, as_of=end, since=ts)
 
     # the previous period's figures, for the change column
     prev = None
@@ -869,6 +841,6 @@ def collect(db, sites: list, start: date, end: date, outcome_rows_for, today: Op
         "prev": prev, "monthly": monthly_by_site(born, ts, end),
         "death_gap": unrecorded_deaths(groups, om_rows, end),
         "completeness": completeness_rows(queries, om_rows, start, end, live),
-        "formb": formb_counts(fb_rows), "followup_full": followup_full(fu_states, list(sites)),
+        "formb": formb_counts(fb_rows),
         "site_of": site_of, "cols": report_sites(cons, live),
     }
