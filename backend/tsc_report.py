@@ -562,11 +562,14 @@ def flow_section(d: dict) -> dict:
     # eligible consented mothers not yet delivered: consented - mothers with a Form B. (The CONSORT's
     # 'No Form B yet' also holds mothers with an exclusion whose consent was recorded as Yes.)
     awaiting = lambda ss: max(0, consented(ss) - fbc("mothers")(ss))  # noqa: E731
-    not_incl = plus(sb(2, "Checked, gestation outside"), sb(2, "IUFD"), sb(2, "Checked, gestation source"),
-                    sb(4, "GA outside"))
-    gest = plus(sb(2, "Checked, gestation outside"), sb(4, "GA outside"))
-    missed = plus(sb(2, "Never checked"), sb(2, "Missed"))
-    excluded, born, ppv = sb(4, "Met exclusion"), fbc("born"), fbc("ppv")
+    # Approached (box 1) = not included + missed + in range, not yet screened + screened (box 3).
+    # Births known only from the Log of All Births ('Never checked') are NOT in box 1: shown apart.
+    # GA outside found on a filled Form A is a screened woman: under Excluded (box 4), never here.
+    not_incl = plus(sb(2, "Checked, gestation outside"), sb(2, "IUFD"), sb(2, "Checked, gestation source"))
+    gest = sb(2, "Checked, gestation outside")
+    missed, never = sb(2, "Missed"), sb(2, "Never checked")
+    pending = lambda ss: max(0, approached(ss) - screened(ss) - not_incl(ss) - missed(ss))  # noqa: E731
+    excluded, ex_ga, born, ppv = b(4), sb(4, "GA outside"), fbc("born"), fbc("ppv")
     rand, ppv_nr, err = b(8), fbc("ppv_not_rand"), sb(8, "Randomised in error")
     refusal = split_reasons(cons, 6)
 
@@ -585,9 +588,12 @@ def flow_section(d: dict) -> dict:
         line("    gestation outside 25+0 to 31+6 weeks", gest),
         line("    intrauterine fetal death", sb(2, "IUFD")),
         line("    gestation not reliably known", sb(2, "Checked, gestation source")),
-        line("Not screened (missed)", missed, approached),
+        line("Not screened (missed, identified later)", missed, approached),
+        line("Gestation in range, screening not yet done", pending, approached),
         line("Screened for eligibility", screened, approached),
-        line("Excluded: met an exclusion criterion", excluded, screened),
+        line("Excluded after screening", excluded, screened),
+        line("    met an exclusion criterion", sb(4, "Met exclusion")),
+    ] + ([line("    gestation found outside the range at screening", ex_ga)] if T(ex_ga) else []) + [
         line("Eligible mothers", eligible, screened),
         line("Refused consent", refused, eligible),
         [f"    reasons (a mother may give more than one): {reasons_text(refusal)}", ""] + blank,
@@ -602,6 +608,7 @@ def flow_section(d: dict) -> dict:
         line("Not randomised although PPV was needed", ppv_nr, ppv),
         [f"    reasons: {reasons_text(fb['reasons'])}", ""] + blank,
         line("Randomised in error (did not need PPV): not analysed", err, born),
+        line("Not approached: birth known only from the Log of All Births (not counted above)", never),
     ]
     rows = [[indent(r[0])] + r[1:] for r in rows]
 
@@ -611,14 +618,17 @@ def flow_section(d: dict) -> dict:
     unrel = T(sb(2, "Checked, gestation source"))
     diagram = {"type": "consort", "steps": [
         {"text": "Pregnant women approached for eligibility assessment", "n": np_(approached),
-         "side": {"text": "Not taken forward", "n": np_(plus(not_incl, missed), approached), "lines": [
+         "side": {"text": "Not taken forward", "n": np_(plus(not_incl, missed, pending), approached), "lines": [
              f"Did not meet the inclusion criteria: {T(not_incl)}",
              f"- gestation outside 25+0 to 31+6 weeks: {T(gest)}",
              f"- intrauterine fetal death: {T(sb(2, 'IUFD'))}"] + ([f"- gestation not reliably known: {unrel}"]
                                                                   if unrel else [])
-             + [f"Not screened (missed): {T(missed)}"]}},
+             + [f"Not screened (missed, identified later): {T(missed)}"]
+             + ([f"Gestation in range, screening not yet done: {T(pending)}"] if T(pending) else [])}},
         {"text": "Screened for eligibility", "n": np_(screened, approached),
-         "side": {"text": "Excluded: met an exclusion criterion", "n": np_(excluded, screened)}},
+         "side": {"text": "Excluded after screening", "n": np_(excluded, screened),
+                  "lines": [f"met an exclusion criterion: {T(sb(4, 'Met exclusion'))}"]
+                  + ([f"gestation found outside the range at screening: {T(ex_ga)}"] if T(ex_ga) else [])}},
         {"text": "Eligible mothers", "n": np_(eligible, screened),
          "side": {"text": "Refused consent", "n": np_(refused, eligible), "lines": [reasons_text(refusal)]}},
         {"text": "Consented mothers", "n": np_(consented, eligible),
@@ -632,7 +642,10 @@ def flow_section(d: dict) -> dict:
                   "lines": [reasons_text(fb["reasons"])] if T(ppv_nr) else []}},
         {"text": "Randomised (babies)", "n": np_(rand, ppv),
          "lines": [" · ".join(f"{x} ({SITE_CODES[x]}): {box(cons, 8, [x])}" for x in cols)]},
-    ], "foot": f"Randomised in error (did not need PPV), not analysed: {T(err)}" if T(err) else ""}
+    ], "foot": "; ".join(x for x in [
+        f"Randomised in error (did not need PPV), not analysed: {T(err)}" if T(err) else "",
+        f"Not approached (birth known only from the Log of All Births), not in the counts: {T(never)}"
+        if T(never) else ""] if x)}
     return {
         "title": "1. Recruitment flow (CONSORT)",
         "columns": ["Step", "Total"] + [SITE_NAMES[s] for s in cols],
