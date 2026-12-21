@@ -54,3 +54,22 @@ def test_old_hand_typed_value_kept_without_sheets():
     db.add(FiO2AUC(enrollment_id=EID, fio2_logs=[w(1, "0-12h", ("30", "10"))]))
     apply_form_h_changes(db, rec, {})
     assert rec.oxygen_exposure == 300.0                          # replaced once sheets exist
+
+
+def test_both_ways_hours_and_above_room_air():
+    # PI 2026-12-21: keep 21 % in Q49 and also store hours and the part above room air
+    from fio2_auc_rules import oxygen_exposure_parts
+    logs = [w(1, "0-12h", ("40", "6"), ("30", "6")), w(1, "12-24h", ("21", "12"))]
+    p = oxygen_exposure_parts(logs)
+    assert p == {"total": 40 * 6 + 30 * 6 + 21 * 12, "hours": 24.0, "above_air": 19 * 6 + 9 * 6 + 0}
+    assert p["above_air"] == p["total"] - 21 * p["hours"]
+    assert oxygen_exposure_parts([]) is None
+    assert oxygen_exposure_parts([w(1, "0-12h", ("20", "2"))])["above_air"] == 0   # never negative
+
+
+def test_save_stores_all_three_and_ignores_the_page():
+    db = _db()
+    db.add(FiO2AUC(enrollment_id=EID, fio2_logs=[w(1, "0-12h", ("50", "12"))]))
+    rec = NeonatalMorbidities(enrollment_id=EID)
+    apply_form_h_changes(db, rec, {"enrollment_id": EID, "oxygen_exposure_hours": 1, "oxygen_exposure_above_air": 1})
+    assert (rec.oxygen_exposure, rec.oxygen_exposure_hours, rec.oxygen_exposure_above_air) == (600.0, 12.0, 348.0)

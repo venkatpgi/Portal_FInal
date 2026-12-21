@@ -7999,6 +7999,19 @@ const peripheralStatus= getPeripheralStatus();
             data-testid="q49-oxygen-exposure"
           />
           <p className="field-hint">{q49.note}</p>
+          {/* Both ways (PI 2026-12-21): hours logged and the part above room air */}
+          <div className="fh-grid-row">
+            <div className="form-group">
+              <label>49a. Hours logged on the FiO₂ sheets</label>
+              <input type="text" value={o2Exposure?.hours ?? formData.oxygen_exposure_hours ?? ""}
+                placeholder="Auto-filled" readOnly aria-readonly="true" data-testid="q49-hours" />
+            </div>
+            <div className="form-group">
+              <label>49b. Above room air <span className="field-hint-auto-inline">(FiO₂ % − 21) × hours</span></label>
+              <input type="text" value={o2Exposure?.above_air ?? formData.oxygen_exposure_above_air ?? ""}
+                placeholder="Auto-filled" readOnly aria-readonly="true" data-testid="q49-above-air" />
+            </div>
+          </div>
         </>
       );
     })()}
