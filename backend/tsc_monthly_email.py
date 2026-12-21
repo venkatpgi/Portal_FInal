@@ -7,9 +7,11 @@ Sends the latest complete reporting period (tsc_report.periods: the first is
 14/10/2026 to 30/11/2026, then each calendar month) as a PDF attachment, the
 same PDF as Reports > Ready reports > Monthly TSC report, all sites.
 
-Who gets it (user 2026-12-14): every active portal login with an email and
-the role Global PI (superadmin), Site PI or Project Scientist. Each address
-gets its own copy.
+Who gets it (user 2026-12-14; PI 2026-12-21): every active portal login with
+an email and the role Global PI (superadmin), Site PI or Project Scientist;
+the TSC chair (TSC_CHAIR_EMAIL) and, as a copy for information, the DSMB chair
+(DSMB_CHAIR_EMAIL), both set in the server's backend .env (not portal users).
+Each address gets its own copy.
 
 Each successful send to the full list keeps a copy of the PDF (models.TSCReportCopy),
 listed on the Ready reports page, so the TSC can open the exact report it was sent.
@@ -51,6 +53,17 @@ def recipients(users) -> list[str]:
     return sorted(out)
 
 
+def chairs() -> tuple[list[str], list[str]]:
+    """(TSC chair, DSMB chair) addresses from the environment; comma-separated."""
+    get = lambda k: [a.strip() for a in (os.environ.get(k) or "").split(",") if "@" in a]  # noqa: E731
+    return get("TSC_CHAIR_EMAIL"), get("DSMB_CHAIR_EMAIL")
+
+
+def all_recipients(users) -> list[str]:
+    tsc, dsmb = chairs()
+    return sorted(set(recipients(users)) | set(tsc) | set(dsmb))
+
+
 def already_sent(audit_rows, start: date, end: date) -> bool:
     """audit_rows: new_values of earlier EMAIL rows of this table; a failed
     send does not count, so the next run tries again."""
@@ -68,22 +81,27 @@ def parse_period(text: str) -> tuple[date, date]:
 
 def email_html(rep: dict) -> str:
     import tsc_report
-    snap = next((s for s in rep["sections"] if s["title"] == "Executive snapshot"), {"rows": []})
+    flow = next((s for s in rep["sections"] if s["title"].startswith("1. Recruitment flow")), {"rows": []})
+    want = ("Mothers approached", "Screened for eligibility", "Consented mothers", "Randomised (babies)")
+    picked = [(r[0], r[1]) for r in flow["rows"] if str(r[0]).startswith(want)]
+    sae = next((s for s in rep["sections"] if s["title"].startswith("3. Serious")), {"rows": []})
+    picked += [(r[0], r[1]) for r in sae["rows"][:1]]
     rows = "".join(f"<tr><td style='padding:4px 10px;border:1px solid #cbd5e1'>{escape(str(a))}</td>"
                    f"<td style='padding:4px 10px;border:1px solid #cbd5e1'>{escape(str(b))}</td></tr>"
-                   for a, b in snap["rows"])
+                   for a, b in picked)
     p = rep["period"]
     period = f"{tsc_report.fmt(date.fromisoformat(p['from']))} to {tsc_report.fmt(date.fromisoformat(p['to']))}"
     return f"""<html><body style="font-family:Arial,sans-serif;color:#0f172a">
 <p>Dear all,</p>
 <p>Please find attached the PORTAL trial monthly Trial Steering Committee (TSC) report for {escape(period)}.</p>
-<p><b>Executive snapshot</b> (as at the period end)</p>
+<p><b>At a glance</b> (cumulative from the trial start, as at the period end)</p>
 <table style="border-collapse:collapse;font-size:13px">{rows}</table>
-<p>The full report (CONSORT flow, sites, recruitment graph and forecast, outcomes, adverse events and SAEs) is in
-the PDF, and can be generated for any period at <a href="{PORTAL_URL}">{PORTAL_URL}</a> (Ready reports, Monthly
+<p>The full report (recruitment flow, follow-up to the outcome end points, SAEs total and by site, recruitment
+graph with forecast; annex: sites, data completeness, outcomes and adverse events) is in the PDF, and can be generated for any period at <a href="{PORTAL_URL}">{PORTAL_URL}</a> (Ready reports, Monthly
 TSC report). Counts are pooled across study arms; no names.</p>
-<p style="color:#64748b;font-size:12px">Sent automatically on the 1st of each month to the Global PI, the site PIs
-and the Project Scientist. Do not reply; this mailbox is not read.</p>
+<p style="color:#64748b;font-size:12px">Sent automatically on the 1st of each month to the TSC chair, the Global PI,
+the site PIs and the Project Scientist, with a copy to the DSMB chair for information. Do not reply; this mailbox
+is not read.</p>
 </body></html>"""
 
 
@@ -137,7 +155,7 @@ def main_(argv=None) -> int:
             if already_sent(earlier, start, end):
                 print(f"tsc monthly email: {start} to {end} already sent, skipped")
                 return 0
-        to = recipients(db.query(User).all())
+        to = all_recipients(db.query(User).all())
         if args.only:
             to = [args.only]
         rep = build(db, start, end)
