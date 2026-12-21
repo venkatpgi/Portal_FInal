@@ -322,6 +322,7 @@ def test_recruitment_flow_has_the_tsc_items_by_site():
     fb = t.formb_counts([("PGIMER", True, True, True, None)] * 10 + [("GMCH-A", True, True, True, None)] * 3
                         + [("PGIMER", False, True, True, "GA ≥ 32 weeks"), ("PGIMER", False, True, True, "Other"),
                            ("GMCH-A", False, True, True, "Missed delivery"), ("PGIMER", False, True, False, None),
+                           ("PGIMER", False, False, True, "Other"),   # PPV without the resuscitation tick
                            ("PGIMER", False, False, False, None)])
     d = _data(consort=FLOW_CONSORT, formb=fb, cols=["PGIMER", "GMCH-A"],
               site={"PGIMER": {"consented": 49}, "GMCH-A": {"consented": 9}})
@@ -343,12 +344,12 @@ def test_recruitment_flow_has_the_tsc_items_by_site():
         "Other 1" in rows
     assert rows["Consented mothers"] == [58, 49, 9]                       # eligible - refused, as the CONSORT
     assert rows["awaiting delivery"] == [14, 12, 2]
-    assert rows["Babies born to consented mothers"] == [18, 14, 4]
-    assert rows["Required resuscitation at birth"] == [17, 13, 4]
-    assert rows["of these, needed PPV"] == [16, 12, 4]
+    assert rows["Babies born to consented mothers"] == [19, 15, 4]
+    assert rows["Required resuscitation at birth"] == [18, 14, 4]   # PPV counts as resuscitation
+    assert rows["of these, needed PPV"] == [17, 13, 4]
     assert rows["Randomised (babies)"] == [13, 10, 3]
-    assert rows["Not randomised although PPV was needed"] == [3, 2, 1]
-    assert "reasons: GA ≥ 32 weeks 1; Missed delivery 1; Other 1" in rows
+    assert rows["Not randomised although PPV was needed"] == [4, 3, 1]
+    assert "reasons: Other 2; GA ≥ 32 weeks 1; Missed delivery 1" in rows
     assert rows["Randomised in error (did not need PPV): not analysed"] == [1, 1, 0]
     for r in sec["rows"]:
         assert len(r) == len(sec["columns"])
@@ -356,12 +357,12 @@ def test_recruitment_flow_has_the_tsc_items_by_site():
     dg = sec["diagram"]
     main = [(st["text"], st["n"]) for st in dg["steps"]]
     assert main == [("Pregnant women approached for eligibility assessment", 1556), ("Screened for eligibility", 117),
-                    ("Eligible mothers", 97), ("Consented mothers", 58), ("Babies born to consented mothers", 18),
-                    ("Required resuscitation at birth", 17), ("Randomised (babies)", 13)]
+                    ("Eligible mothers", 97), ("Consented mothers", 58), ("Babies born to consented mothers", 19),
+                    ("Required resuscitation at birth", 18), ("Randomised (babies)", 13)]
     side = [(st["side"]["text"], st["side"]["n"]) for st in dg["steps"] if st.get("side")]
     assert side == [("Not taken forward", 1444), ("Excluded: met an exclusion criterion", 19), ("Refused consent", 39),
                     ("Awaiting delivery", 14), ("Did not need resuscitation", 1),
-                    ("Not randomised although PPV was needed", 3)]
+                    ("Not randomised although PPV was needed", 4)]
     assert dg["steps"][0]["side"]["lines"][0] == "Did not meet the inclusion criteria: 1405"
     assert dg["steps"][-1]["lines"] == ["PGIMER (01): 10 · GMCH-A (05): 3"]
     assert dg["foot"] == "Randomised in error (did not need PPV), not analysed: 1"

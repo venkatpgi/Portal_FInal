@@ -522,7 +522,7 @@ def formb_counts(rows: list) -> dict:
     out = {"born": Counter(), "resus": Counter(), "ppv": Counter(), "ppv_not_rand": Counter(), "reasons": Counter()}
     for site, rnd, resus, ppv, reason in rows:
         out["born"][site] += 1
-        if resus:
+        if resus or ppv:   # PPV is resuscitation, even where the resuscitation box was not ticked
             out["resus"][site] += 1
         if ppv:
             out["ppv"][site] += 1
