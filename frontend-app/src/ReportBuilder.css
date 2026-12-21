@@ -356,4 +356,4 @@
 .rrc-side-wrap { display: flex; align-items: center; margin: 4px 0; }
 .rrc-to { font-size: 9px; color: #334155; margin: 0 2px 0 -2px; }
 .rrc-side { flex: 1; }
-.rr-legend-line { margin-right: 5px; vertical-align: middle; }
+.rr-line .rr-legend svg.rr-legend-line { display: inline-block; width: 24px; height: 8px; max-width: none; margin-right: 5px; vertical-align: middle; }
