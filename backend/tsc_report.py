@@ -17,10 +17,9 @@ Sections (PI 2026-12-21: the TSC's items first, the rest as an annex):
   needed with reasons, randomised in error), by site; 2. Follow-up to the
   outcome end points (36 / 40 / 44 wk PMA; followed up fully = all three
   assessed, or died before); 3. SAEs total and by site, 3B. SAE list;
-  4. Recruitment graph with the forecast overlaid (an early estimate until 3
-  months of recruitment). Annex A-G: executive snapshot, CONSORT as on the
-  dashboard, site table, monthly enrollment, data completeness, outcomes
-  assessed, adverse events (top 10 terms).
+  4. Recruitment graph: ideal line vs current line (to date, then the current
+  rate carried on) from 14/10/2026 to the trial end 15/07/2028;
+  5. Site-wise screening and enrollment. No annexes (PI 2026-12-21).
 
 Forecast: target 700 babies over 36 months from the trial start (planned
 line straight from 0 to 700); current rate = babies randomised in the last 3
@@ -37,7 +36,7 @@ from datetime import date, datetime, timedelta
 from typing import Optional
 
 TARGET = 700
-WINDOW_MONTHS = 36
+TRIAL_END = date(2028, 7, 15)   # PI 2026-12-21: recruitment runs 14/10/2026 to 15/07/2028
 FIRST_END = date(2026, 11, 30)
 PROJECT_ID = "IIRPIG-2024-01-00478"
 NODAL_CENTRE = "PGIMER, Chandigarh"
@@ -50,8 +49,8 @@ SITE_NAMES = {   # as in the template
 }
 SITE_CODES = {"PGIMER": "01", "GMCH": "02", "IOG": "03", "AFMC": "04", "GMCH-A": "05", "AMC": "06"}
 TOP_AES = 10
-FORECAST_AFTER_DAYS = 91
-SNAPSHOT_TITLE = "Annex A. Executive snapshot (change since the last report)"   # 3 months of recruitment before a completion date is forecast
+FORECAST_AFTER_DAYS = 91   # 3 months of recruitment before the current rate is firm
+SNAPSHOT_TITLE = "Executive snapshot (change since the last report)"   # built, not in the report (PI 2026-12-21)
 
 
 # ------------------------------------------------------------------ dates
@@ -84,7 +83,7 @@ def trial_start() -> date:
 
 
 def window_end(start: date) -> date:
-    return add_months(start, WINDOW_MONTHS) - timedelta(days=1)
+    return TRIAL_END
 
 
 def periods(today: date, start: Optional[date] = None) -> list[tuple[date, date]]:
@@ -193,23 +192,49 @@ def _span(months: float) -> str:
     return f"{n} month{'s' if n != 1 else ''}"
 
 
+def graph_points(start: date) -> list[date]:
+    """x points: the trial start, then the end of each trial month, the last one the trial end."""
+    pts, m = [start], 1
+    while pts[-1] < TRIAL_END:
+        pts.append(min(add_months(start, m) - timedelta(days=1), TRIAL_END))
+        m += 1
+    if len(pts) > 2 and (pts[-1] - pts[-2]).days < 15:
+        pts.pop(-2)   # a stub of a few days: the last month runs on to the trial end
+    return pts
+
+
 def graph(dobs: list[date], start: date, end: date, fc: dict) -> dict:
-    """Line chart: planned target, actual cumulative, forecast (3-month rate)."""
-    actual = monthly_cumulative(dobs, start, end)
-    n = len(actual)
-    months = list(range(1, WINDOW_MONTHS + 1))
-    planned = [round(TARGET * m / WINDOW_MONTHS) for m in months]
-    fore = [None] * WINDOW_MONTHS
-    if fc["rate"] > 0 and n:
-        for m in range(n, WINDOW_MONTHS + 1):
-            fore[m - 1] = min(TARGET, round(actual[-1] + fc["rate"] * (m - n)))
-    return {"type": "line", "title": "Cumulative babies randomised vs target and forecast", "unit": "n",
-            "labels": [str(m) for m in months], "x_title": "Trial month (month 1 starts on the trial start date)",
-            "hline": TARGET, "hline_label": f"Target sample size: {TARGET}",
-            "series": [{"name": f"Planned cumulative target (N = {TARGET})", "values": planned, "dash": True},
-                       {"name": "Actual cumulative enrollment", "values": actual + [None] * (WINDOW_MONTHS - n)},
-                       {"name": "Forecast (3-month rolling average)" + (" - early estimate" if fc.get("early") else ""),
-                        "values": fore, "dot": True}]}
+    """PI 2026-12-21: two lines from the trial start to the trial end (15/07/2028):
+    the ideal line to reach the sample size, and the current line (babies
+    randomised to date, then the current rate carried on to the trial end), so
+    the gap shows."""
+    pts = graph_points(start)
+    span = (TRIAL_END - start).days
+    ideal = [round(TARGET * (p - start).days / span) for p in pts]
+    done = sum(1 for d in dobs if d <= end)
+    current, projected = [], []
+    for p in pts:
+        if p <= end:
+            current.append(sum(1 for d in dobs if d <= p))
+            projected.append(None)
+        else:
+            current.append(None)
+            projected.append(min(TARGET, round(done + fc["rate"] * (p - end).days / (365.25 / 12))))
+    # join the two parts of the current line at the period end
+    last = max(i for i, v in enumerate(current) if v is not None)
+    if last + 1 < len(pts):
+        current[last] = done
+        projected[last] = done
+    early = " (early estimate)" if fc.get("early") else ""
+    return {"type": "line", "title": f"Babies randomised: ideal line vs current line, {fmt(start)} to {fmt(TRIAL_END)}",
+            "unit": "n", "labels": [p.strftime("%b %Y") for p in pts], "tick_labels": True, "tick_step": 3,
+            "x_title": "Month (trial start to trial end)",
+            "series": [{"name": f"Ideal line (dashed): {TARGET} by {fmt(TRIAL_END)}", "values": ideal, "dash": True},
+                       {"name": f"Current line (solid): randomised to {fmt(end)}", "values": current},
+                       {"name": f"Current line (dotted): at the current rate{early}", "values": projected,
+                        "dot": True, "same_as": 1}]}
+
+
 
 
 # Outcome domains: (domain, time point, outcome-matrix column)
@@ -568,23 +593,22 @@ def flow_section(d: dict) -> dict:
                     sb(4, "GA outside"))
     refusal = split_reasons(cons, 6)
     rows = [
-        line("Mothers approached (Gestation Log)", b(1)),
+        line("Pregnant women approached for eligibility assessment", b(1)),
         line("Not included: did not meet the inclusion criteria", not_incl),
-        ["    gestation outside 25+0 to 31+6 wk (Gestation Log) / on Form A",
-         f"{sub(cons, 2, 'Checked, gestation outside')} / {sub(cons, 4, 'GA outside')}"] + blank,
-        ["    IUFD at screening / gestation source unreliable",
-         f"{sub(cons, 2, 'IUFD')} / {sub(cons, 2, 'Checked, gestation source')}"] + blank,
-        line("Not screened (missed, or known only from the Log of All Births)",
+        line("    gestation outside 25+0 to 31+6 weeks", plus(sb(2, "Checked, gestation outside"), sb(4, "GA outside"))),
+        line("    intrauterine fetal death", sb(2, "IUFD")),
+        line("    gestation not reliably known", sb(2, "Checked, gestation source")),
+        line("Not screened (missed)",
              plus(sb(2, "Never checked"), sb(2, "Missed"))),
-        line("Screened for eligibility (Form A)", b(3)),
+        line("Screened for eligibility", b(3)),
         line("Excluded: met an exclusion criterion", sb(4, "Met exclusion")),
         line("Eligible mothers", b(5)),
         line("Refused consent", b(6)),
         ["    reasons (a mother may give more than one)", reasons_text(refusal)] + blank,
         # as the CONSORT: eligible mothers without a 'Yes' consent are counted as refused
         line("Consented mothers", lambda ss: box(cons, 5, ss) - box(cons, 6, ss)),
-        line("    awaiting delivery (no Form B yet)", sb(7, "No Form B")),
-        line("Babies born to consented mothers (Form B)", site_count("born")),
+        line("    awaiting delivery", sb(7, "No Form B")),
+        line("Babies born to consented mothers", site_count("born")),
         line("Required resuscitation at birth", site_count("resus")),
         line("    of these, needed PPV", site_count("ppv")),
         line("Randomised (babies)", b(8)),
@@ -595,10 +619,6 @@ def flow_section(d: dict) -> dict:
     rows = [[indent(r[0])] + r[1:] for r in rows]
     return {
         "title": "1. Recruitment flow (CONSORT)",
-        "note": f"Cumulative from the trial start ({fmt(d['trial_start'])}) to {fmt(end)}: mothers screened from the "
-                "trial start or with a baby born from it, and babies born from it. Mothers to 'Consented mothers', "
-                "babies from 'Babies born' (twins count twice). Most mothers are not included at the Gestation Log, "
-                "before Form A; exclusion criteria are checked on Form A. Pooled across arms.",
         "columns": ["Step", "Total"] + [SITE_NAMES[s] for s in cols],
         "rows": rows,
         "widths": [44, 14] + [max(8, 42 // max(1, len(cols)))] * len(cols),
@@ -657,9 +677,7 @@ def build_sections(d: dict) -> list[dict]:
     fc = d["forecast"]
     n_sites = len(SITES)
     sae_all = [g for g in d["saes"] if g["onset"] is None or g["onset"] <= end]
-    sae_month = [g for g in sae_all if g["onset"] is not None and start <= g["onset"] <= end]
     deaths = sum(1 for g in sae_all if g["death"])
-    asked = d["consented"] + d["refused"]
     period_txt = f"{fmt(start)} to {fmt(end)}"
 
     details = {
@@ -669,88 +687,43 @@ def build_sections(d: dict) -> list[dict]:
         "rows": [["ICMR project ID", PROJECT_ID], ["Reporting period", period_txt],
                  ["Nodal centre", NODAL_CENTRE], ["Reporting date", fmt(d["today"])]],
     }
-    pv = d.get("prev")
-    pv_asked = (pv["consented"] + pv["refused"]) if pv else 0
-    pv_rate = round(100 * pv["refused"] / pv_asked, 1) if pv and pv_asked else None
-    rate = round(100 * d["refused"] / asked, 1) if asked else None
-    pv_label = f"{fmt(pv['start'])} to {fmt(pv['end'])}" if pv else ""
-    snapshot = {
-        "title": SNAPSHOT_TITLE,
-        "note": f"Counts as at {fmt(end)}. Enrollment = babies randomised (Form B) and born from the trial "
-                f"start ({fmt(d['trial_start'])}), by date of birth. Last report = the same counts as at the end of "
-                "the previous period, worked out today." + ("" if pv else " This is the first report."),
-        "columns": ["Measure", "Value", "Last report" + (f" ({pv_label})" if pv else ""), "Change"],
-        "rows": [
-            ["Active enrolling sites", f"{len(live)} / {n_sites} sites", "—", "—"],
-            ["Enrollment in the period", f"{d['enrolled_period']} babies",
-             f"{pv['enrolled_period']} babies" if pv else "—",
-             change(d["enrolled_period"], pv["enrolled_period"] if pv else None)],
-            ["Cumulative enrollment", f"{fc['done']} / {TARGET} ({pct(fc['done'], TARGET)})",
-             f"{pv['cumulative']} / {TARGET}" if pv else "—", change(fc["done"], pv["cumulative"] if pv else None)],
-            ["Consent refusal rate (cumulative)", f"{pct(d['refused'], asked)} ({d['refused']} of {asked} asked)",
-             f"{pct(pv['refused'], pv_asked)} ({pv['refused']} of {pv_asked} asked)" if pv else "—",
-             change(rate, pv_rate, " points") if rate is not None and pv_rate is not None else "—"],
-            ["SAEs in the period", str(len(sae_month)), str(pv["sae_period"]) if pv else "—",
-             change(len(sae_month), pv["sae_period"] if pv else None)],
-            ["Total SAEs till now", str(len(sae_all)), str(pv["sae_total"]) if pv else "—",
-             change(len(sae_all), pv["sae_total"] if pv else None)],
-        ],
-        "widths": [28, 26, 30, 16],
-    }
-    fu = [[f"6{x}. Follow-up at {wk} wk PMA: assessed", sub(cons, b, "Assessed"),
-           "Died / lost to follow-up / awaiting",
-           f"{sub(cons, b, 'Died')} / {sub(cons, b, 'Lost')} / {sub(cons, b, 'Awaiting')}"]
-          for x, wk, b in (("a", 36, 9), ("b", 40, 10), ("c", 44, 11))]
-    consort = {
-        "title": "Annex B. CONSORT flow (as on the Trial Monitoring dashboard)",
-        "note": f"Cumulative from the trial start ({fmt(d['trial_start'])}) to {fmt(end)}: babies born from the "
-                "trial start, and mothers screened from it or with such a baby (dry-run babies born earlier are "
-                "left out, so counts can be below the Trial Monitoring CONSORT). Mothers in steps 1 to 4, babies "
-                "in step 5 (twins count twice).",
-        "columns": ["Step", "N", "Not taken forward", "n"],
-        "rows": [
-            ["1. Approached for screening (Gestation Log)", box(cons, 1),
-             "Not approached / not screened for eligibility", box(cons, 2)],
-            ["2. Screened for eligibility (Form A completed)", box(cons, 3), "Excluded after screening", box(cons, 4)],
-            ["3. Eligible mothers", box(cons, 5), "Refused consent", d["refused"]],
-            ["4. Consented mothers", d["consented"],
-             "Not randomised yet (no Form B) / not randomised (Form B saved)",
-             f"{sub(cons, 7, 'No Form B')} / {sub(cons, 7, 'Form B saved')}"],
-            ["5. Randomised and enrolled neonates", box(cons, 8), "—", ""],
-        ] + fu,
-        "widths": [34, 8, 40, 18],
-    }
+    # consented and refused as in section 1 (the CONSORT): eligible = consented + refused
     site_rows = []
     for s in SITES:
         st = d["site"].get(s, {})
-        a = st.get("consented", 0) + st.get("refused", 0)
-        site_rows.append([SITE_NAMES[s], "Active" if s in live else "Dry run", st.get("approached", 0),
-                          st.get("eligible", 0), f"{st.get('consented', 0)} ({pct(st.get('refused', 0), a)} refused)",
+        el, rf = box(cons, 5, [s]), box(cons, 6, [s])
+        site_rows.append([SITE_NAMES[s], "Active" if s in live else "Dry run", box(cons, 1, [s]), el,
+                          f"{el - rf} ({pct(rf, el)} refused)" if el else "0",
                           f"{st.get('enrolled_period', 0)} ({st.get('enrolled', 0)})"])
     tot = lambda k: sum(d["site"].get(s, {}).get(k, 0) for s in SITES)  # noqa: E731
-    site_rows.append(["Total", f"{len(live)} / {n_sites} active", tot("approached"), tot("eligible"),
-                      f"{tot('consented')} ({pct(tot('refused'), tot('consented') + tot('refused'))} refused)",
+    el, rf = box(cons, 5), box(cons, 6)
+    site_rows.append(["Total", f"{len(live)} / {n_sites} active", box(cons, 1), el,
+                      f"{el - rf} ({pct(rf, el)} refused)",
                       f"{tot('enrolled_period')} ({tot('enrolled')}) / {TARGET}"])
     sites = {
-        "title": "Annex C. Site-wise screening and enrollment",
-        "note": "Active = the site enters trial data on the portal; dry run = not yet live. Gestation screened = "
-                "approached (CONSORT step 1). Refusal % = refused of those asked. Enrolled = in the period "
-                "(cumulative).",
-        "columns": ["Site (code)", "Status", "Gestation screened", "Eligible", "Consented (refusal %)",
+        "title": "5. Site-wise screening and enrollment",
+        "note": "Active = the site enters trial data on the portal; dry run = not yet live. Approached = pregnant "
+                "women approached for eligibility assessment. Refusal % = refused of those asked. Enrolled = in the "
+                "period (cumulative).",
+        "columns": ["Site (code)", "Status", "Approached", "Eligible", "Consented (refusal %)",
                     "Enrolled (cumulative)"],
         "rows": site_rows,
         "widths": [24, 10, 12, 10, 18, 16],
     }
     progress = {
-        "title": "4. Recruitment graph and forecast",
-        "note": f"Target {TARGET} babies over {WINDOW_MONTHS} months from the trial start ({fmt(d['trial_start'])}); "
-                "the planned line runs straight from 0 to the target. Forecast (dotted, overlaid) = the current rate "
-                "carried forward (last 3 months once available); an early estimate until 3 full months of "
-                "recruitment.",
+        "title": "4. Recruitment graph",
+        "note": f"Target {TARGET} babies from the trial start ({fmt(d['trial_start'])}) to the trial end "
+                f"({fmt(TRIAL_END)}). Ideal line = straight from 0 to {TARGET}. Current line = babies randomised to "
+                f"{fmt(end)}, then (dotted) the current rate carried on to the trial end; the gap between the two "
+                "lines is the shortfall. The current rate is an early estimate until 3 full months of recruitment.",
         "chart": d["graph"],
         "columns": ["Metric", "Current value", "Notes / basis"],
         "rows": [
-            ["Target sample size", f"{TARGET} neonates", f"Across {n_sites} sites over {WINDOW_MONTHS} months"],
+            ["Target sample size", f"{TARGET} neonates", f"Across {n_sites} sites, {fmt(d['trial_start'])} to "
+                                                         f"{fmt(TRIAL_END)}"],
+            ["Expected by the trial end at the current rate",
+             f"{min(TARGET, round(fc['done'] + fc['rate'] * fc['months_left']))}",
+             f"Gap to the target: {max(0, TARGET - round(fc['done'] + fc['rate'] * fc['months_left']))} babies"],
             ["Cumulative enrolled to date", f"{fc['done']} ({pct(fc['done'], TARGET)})", f"As of {fmt(end)}"],
             ["Remaining to target", str(fc["remaining"]), "—"],
             ["Current monthly recruitment rate", f"{fc['rate']:.1f} babies / month",
@@ -765,63 +738,19 @@ def build_sections(d: dict) -> list[dict]:
         ],
         "widths": [26, 20, 54],
     }
-    outcomes = {
-        "title": "Annex F. Clinical outcomes assessed (pooled)",
-        "note": f"Randomised babies born from the trial start to {fmt(end)} (outcome matrix). Due = the time point "
-                "has passed by then, or is already answered; babies who died earlier, and those outside the MRI "
-                "subset, are left out. Assessed = known on Form I, or found in the logs and not yet on Form I. "
-                "Event % = of those assessed. Pooled across arms." + death_gap_note(d.get("death_gap", [])),
-        "columns": ["Outcome domain", "Assessment time point", "Babies due", "Assessed (%)", "Overdue",
-                    "Event count (pooled %)"],
-        "rows": outcome_rows(d["outcome_totals"]),
-        "widths": [24, 22, 10, 14, 10, 16],
-    }
-    rows, chart = d["ae"]
-    aes = {
-        "title": "Annex G. Adverse events",
-        "note": f"Top {TOP_AES} AE terms by babies affected (PI 2026-12-12), from the AE forms; terms grouped as on "
-                f"the AE scale. Events (month) = AE rows starting {period_txt}; cumulative = started by "
-                f"{fmt(end)}. Unique babies = % of the {d['n_babies']} babies randomised by then.",
-        "columns": ["AE category / term", "Events (month)", "Events (cumulative)", "Unique babies (n, %)"],
-        "rows": rows,
-        "widths": [40, 15, 15, 20],
-        "chart": {"title": "% of randomised babies with each AE (top 10, cumulative)", "unit": "%",
-                  "labels": [c[0] for c in chart], "series": [{"name": "% of babies", "values": [c[1] for c in chart]}]},
-    }
     saes = {
         "title": "3B. SAE list",
         "note": "All new SAEs with onset in the period, and earlier SAEs still open or with a report in the period. "
                 f"Cumulative SAEs to date: {len(sae_all)} total ({deaths} deaths; {len(sae_all) - deaths} non-fatal "
                 "SAEs). Causality as reported (blinded). IEC notification dates from the SAE list."
-                + death_gap_note(d.get("death_gap", [])).replace("the outcome counts above", "Annex F"),
+                + death_gap_note(d.get("death_gap", [])).split("; the outcome counts")[0] + ("." if d.get("death_gap") else ""),
         "columns": ["Site", "Enrollment ID", "SAE term", "Onset date", "New / update", "Outcome / status",
                     "Causality (blinded)", "24 h IEC", "14 d IEC"],
         "rows": d["sae_rows"],
         "widths": [5, 9, 20, 9, 9, 14, 12, 11, 11],
     }
-    used, m_rows, m_chart = d["monthly"]
-    monthly = {
-        "title": "Annex D. Monthly enrollment by site",
-        "note": "Babies randomised per calendar month (by date of birth), at sites that have randomised a baby. "
-                "The first month starts on the trial start date.",
-        "columns": ["Month"] + [SITE_NAMES[s] for s in used] + ["All sites"],
-        "rows": m_rows,
-        "chart": m_chart if used else None,
-    }
-    complete = {
-        "title": "Annex E. Data completeness by site",
-        "note": f"Data queries from the portal's checks on trial records, as at {fmt(end)}: open = raised and not yet resolved or "
-                "confirmed correct; overdue = open more than 7 days past its due date. Raised / closed = in the "
-                f"period. Form I visits overdue = 36 / 40 / 44 wk PMA visits past their window with no Form I "
-                "(outcome matrix). Live sites, and others with any count.",
-        "columns": ["Site (code)", "Queries open", "Of these, overdue (> 7 d)", "Raised in period",
-                    "Closed in period", "Form I visits overdue"],
-        "rows": d["completeness"],
-        "widths": [26, 14, 18, 14, 14, 14],
-    }
-    # PI 2026-12-21: the TSC's items first (flow, follow-up, SAEs, graph), the rest as an annex
-    return [details, flow_section(d), followup_section(d), sae_summary_section(d), saes, progress,
-            snapshot, consort, sites, monthly, complete, outcomes, aes]
+    # PI 2026-12-21: no annexes; only the site table stays, as section 5
+    return [details, flow_section(d), followup_section(d), sae_summary_section(d), saes, progress, sites]
 
 
 # ------------------------------------------------------------------ database
