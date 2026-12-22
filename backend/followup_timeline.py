@@ -194,17 +194,18 @@ def timeline(baby: dict, today: date, *, scan_dates: list, rop, mri, booked: dic
         d34 = date.fromisoformat(mst["due"])
         if mst["status"] == "allocated":
             on = fmt(date.fromisoformat(mst["allocated_on"]))
+            # short status (one badge); the MRI window goes in the "To document" text
             if mst["selected"]:
-                win = f"{fmt(date.fromisoformat(mst['mri_from']))} to {fmt(date.fromisoformat(mst['mri_to']))}"
-                it34 = item("Form L", "MRI subset", "done",
-                            f"allocated by the portal on {on}: YES. Book MRI 40+0 to 44+0 wk PMA: {win}", fk, d34)
+                win = f"{fmt(date.fromisoformat(mst['mri_from']))} – {fmt(date.fromisoformat(mst['mri_to']))}"
+                it34 = item("Form L", f"MRI subset: book the MRI {win} (40+0–44+0 wk)", "done",
+                            f"YES, allocated {on}", fk, d34)
             else:
-                it34 = item("Form L", "MRI subset", "done",
-                            f"allocated by the portal on {on}: NO (not in the MRI subset)", fk, d34)
+                it34 = item("Form L", "MRI subset", "done", f"NO, allocated {on}", fk, d34)
         elif mst["status"] == "not_applicable":
             it34 = item("Form L", "MRI subset", "na", f"not allocated: {mst['reason']}", fk)
         else:
-            it34 = item("Form L", "MRI subset", "na", f"allocated automatically on {fmt(d34)} (34 wk PMA)", fk)
+            it34 = item("Form L", "MRI subset (allocated by the portal at 34 wk)", "na",
+                        f"allocated on {fmt(d34)}", fk)
         add("mri34", "34 wk PMA", d34, "", [it34])
 
     # Form I checkpoints

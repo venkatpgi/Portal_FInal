@@ -447,7 +447,7 @@ export default function FormK() {
         <div className="form-header-title-area">
           <div className="form-breadcrumb"><Home size={12} /> FORM L</div>
           <h2 className="form-main-title">MRI Brain Assessment</h2>
-          <p className="form-main-subtitle">MRI Brain at 40 ± 2 weeks PMA (25% Subset)</p>
+          <p className="form-main-subtitle">MRI brain at 40–44 weeks PMA (25% subset, allocated by the portal at 34 weeks)</p>
         </div>
         <div className="form-header-meta-area">
           <div className="screening-id-badge">
