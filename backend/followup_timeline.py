@@ -205,7 +205,7 @@ def timeline(baby: dict, today: date, *, scan_dates: list, rop, mri, booked: dic
             it34 = item("Form L", "MRI subset", "na", f"not allocated: {mst['reason']}", fk)
         else:
             it34 = item("Form L", "MRI subset (allocated by the portal at 34 wk)", "na",
-                        f"allocated on {fmt(d34)}", fk)
+                        f"will be allocated on {fmt(d34)}", fk)
         add("mri34", "34 wk PMA", d34, "", [it34])
 
     # Form I checkpoints
