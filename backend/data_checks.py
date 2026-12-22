@@ -304,7 +304,42 @@ def check_formb_not_eligible(ctx):
                     f"consent {r['consent_given']!r}, randomised {r['randomised']}.",
                     {"status": r["screening_status"], "consent": r["consent_given"], "randomised": r["randomised"]}, ctx["now"])
             for r in ctx["formb"]
-            if r["screening_id"] and r["site_name"] is not None and (r["screening_status"] or "") != "Eligible"]
+            if r["screening_id"] and r["site_name"] is not None and (r["screening_status"] or "") != "Eligible"
+            and not (bool(r.get("exclusion_present")) and r["consent_given"] == "Yes")]
+
+
+def check_exclusion_after_consent(ctx):
+    """Form A: an exclusion criterion recorded after consent was taken
+    (exclusion_after_consent.py). The consent is no longer valid; the site confirms the
+    exclusion. Only once Form A has been saved with Save (explicitly_saved):
+    autosave while typing never raises it."""
+    from exclusion_after_consent import explanation, found_after_consent, reasons
+    rows = ctx["db"].execute(text(
+        "SELECT s.screening_id, s.enrollment_id, s.site_name, s.exclusion_present, s.exclusion_reasons, "
+        "s.consent_given, s.consent_datetime, s.updated_at, s.created_at FROM screenings s "
+        "WHERE s.explicitly_saved IS TRUE AND s.is_deleted IS NOT TRUE AND s.exclusion_present IS TRUE")).mappings()
+    out = []
+    for r in rows:
+        if not found_after_consent(r):
+            continue
+        who = r["screening_id"] + (f" ({r['enrollment_id']})" if r["enrollment_id"] else "")
+        out.append(finding(r["site_name"], "screening", r["screening_id"],
+                           "Exclusion criterion recorded after consent",
+                           f"Form A {who}: {explanation(r)} Confirm the exclusion is correct; if it was entered "
+                           "by mistake, change it back on Form A.",
+                           {"reasons": reasons(r), "consent": r["consent_given"]},
+                           _when(r["updated_at"] or r["created_at"]) or ctx["now"]))
+    return out
+
+
+def _when(v):
+    """A timestamp from raw SQL (a string on SQLite) as a datetime."""
+    if isinstance(v, str):
+        try:
+            return datetime.fromisoformat(v)
+        except ValueError:
+            return None
+    return v
 
 
 def check_formb_no_form_a(ctx):
@@ -855,6 +890,8 @@ CHECKS = [
     Check("FORMA_POSSIBLE_SAME_WOMAN", "Identity", "Two Form A with nearly the same CR, matching name and GA", check_formA_possible_same_woman, second_signoff=True),
     Check("RANDOMISED_IN_ERROR", "Consent / eligibility", "Blender activated for a baby who did not need PPV",
           check_randomised_in_error, second_signoff=True),
+    Check("EXCLUSION_AFTER_CONSENT", "Consent / eligibility", "Form A exclusion criterion recorded after consent was taken",
+          check_exclusion_after_consent),
     Check("FORMB_NOT_ELIGIBLE", "Consent / eligibility", "Form B saved for a screening that is not Eligible", check_formb_not_eligible, second_signoff=True),
     Check("DAY1_DATE_MISMATCH", "Clinical consistency", "Form E Day 1 date differs from Form B date of birth", check_day1_date_mismatch),
     Check("URINE_OUT_OF_RANGE", "Plausible values", "Urine output above 6 or below 0.5 ml/kg/hr", check_urine_out_of_range),
@@ -997,7 +1034,7 @@ def _context(db, now: datetime, today: date) -> dict:
         SELECT b.id, b.enrollment_id, b.screening_id, b.date_of_birth, b.randomised, b.baby_number,
                b.blender_activated, b.required_resuscitation, b.blender_activation_reason,
                b.blender_activation_reason_other, b.blender_activation_time,
-               s.consent_given, s.screening_status, s.site_name
+               s.consent_given, s.screening_status, s.site_name, s.exclusion_present
         FROM birth_resuscitation b LEFT JOIN screenings s ON s.screening_id = b.screening_id
     """)).mappings()]
     complete = {}

@@ -356,6 +356,11 @@ SCREENING_QUERY = text(f"""
         SUM(CASE WHEN COALESCE(br.baby_rank, 1) = 1 AND s.exclusion_present = TRUE
                  AND s.exclusion_reasons LIKE '%IUFD%'
             THEN 1 ELSE 0 END) AS box4b_iufd_legacy,
+        -- Exclusion found after consent was taken (exclusion_after_consent.py):
+        -- the consent is no longer valid; the mother is counted here, not under Box 7.
+        SUM(CASE WHEN COALESCE(br.baby_rank, 1) = 1 AND s.exclusion_present = TRUE
+                 AND s.consent_asof = 'Yes'
+            THEN 1 ELSE 0 END) AS box4b_after_consent,
 
         -- Box 5: screened, no exclusion flag, GA known and within window.
         SUM(CASE WHEN COALESCE(br.baby_rank, 1) = 1 AND COALESCE(s.exclusion_present, FALSE) = FALSE
@@ -378,18 +383,19 @@ SCREENING_QUERY = text(f"""
         -- could never appear in the dynamic reason breakdown below.
         -- Randomised in error (randomised_in_error.py: blender activated, PPV
         -- not needed) is left out of Box 7 and shown under Box 8 instead.
-        SUM(CASE WHEN s.consent_asof = 'Yes'
+        -- An exclusion found after consent (Box 4b) is not counted here.
+        SUM(CASE WHEN s.consent_asof = 'Yes' AND COALESCE(s.exclusion_present, FALSE) = FALSE
                  AND COALESCE(br.randomised, FALSE) = FALSE AND NOT {_IN_ERROR_SQL}
             THEN 1 ELSE 0 END) AS box7,
-        SUM(CASE WHEN s.consent_asof = 'Yes'
+        SUM(CASE WHEN s.consent_asof = 'Yes' AND COALESCE(s.exclusion_present, FALSE) = FALSE
                  AND COALESCE(br.randomised, FALSE) = FALSE
                  AND br.required_resuscitation = FALSE AND NOT {_IN_ERROR_SQL}
             THEN 1 ELSE 0 END) AS box7_vigorous,
-        SUM(CASE WHEN s.consent_asof = 'Yes' AND br.id IS NULL THEN 1 ELSE 0 END) AS box7_no_form_b,
+        SUM(CASE WHEN s.consent_asof = 'Yes' AND COALESCE(s.exclusion_present, FALSE) = FALSE AND br.id IS NULL THEN 1 ELSE 0 END) AS box7_no_form_b,
         -- Consented, Form A pregnancy follow-up says stillbirth (PI 2026-12-01)
-        SUM(CASE WHEN s.consent_asof = 'Yes' AND br.id IS NULL AND s.pregnancy_outcome = 'Stillbirth'
+        SUM(CASE WHEN s.consent_asof = 'Yes' AND COALESCE(s.exclusion_present, FALSE) = FALSE AND br.id IS NULL AND s.pregnancy_outcome = 'Stillbirth'
             THEN 1 ELSE 0 END) AS box7_stillbirth,
-        COUNT(DISTINCT CASE WHEN s.consent_asof = 'Yes' AND COALESCE(br.randomised, FALSE) = FALSE
+        COUNT(DISTINCT CASE WHEN s.consent_asof = 'Yes' AND COALESCE(s.exclusion_present, FALSE) = FALSE AND COALESCE(br.randomised, FALSE) = FALSE
                                  AND NOT {_IN_ERROR_SQL}
                             THEN s.screening_id END) AS box7_mothers,
         SUM(CASE WHEN COALESCE(br.randomised, FALSE) = FALSE AND {_IN_ERROR_SQL}
@@ -424,7 +430,7 @@ NOT_RANDOMISED_REASON_QUERY = text(f"""
            COUNT(*) AS n
     FROM {_BIRTHS_AS_OF_SQL} br
     JOIN {_SCREENINGS_AS_OF_SQL} s ON s.screening_id = br.screening_id
-    WHERE s.consent_asof = 'Yes'
+    WHERE s.consent_asof = 'Yes' AND COALESCE(s.exclusion_present, FALSE) = FALSE
       AND COALESCE(br.randomised, FALSE) = FALSE
       AND br.required_resuscitation IS DISTINCT FROM FALSE
       AND s.is_deleted = FALSE
@@ -517,7 +523,7 @@ def _blank_screening_counts():
     return {
         "box3": 0,
         "box4a": 0, "box4b": 0, "box4b_anomaly": 0, "box4b_hydrops": 0,
-        "box4b_forgo_resus": 0, "box4b_insufficient_time": 0, "box4b_iufd_legacy": 0,
+        "box4b_forgo_resus": 0, "box4b_insufficient_time": 0, "box4b_iufd_legacy": 0, "box4b_after_consent": 0,
         "box5": 0, "box6": 0, "box7": 0, "box7_vigorous": 0, "box8_in_error": 0, "box7_no_form_b": 0, "box7_stillbirth": 0, "box7_mothers": 0,
         "box8": 0, "box8_mothers": 0,
     }
@@ -737,6 +743,7 @@ def _build_rows(ga_counts_by_site, never_checked_by_site, never_checked_reasons_
     box4b_anomaly, box4b_hydrops = m("box4b_anomaly"), m("box4b_hydrops")
     box4b_forgo_resus, box4b_insufficient_time = m("box4b_forgo_resus"), m("box4b_insufficient_time")
     box4b_iufd_legacy = m("box4b_iufd_legacy")
+    box4b_after_consent = m("box4b_after_consent")
     box7_vigorous = m("box7_vigorous")
 
     box2_missed, box2_iufd = gm("box2_missed"), gm("box2_iufd")
@@ -906,7 +913,11 @@ def _build_rows(ga_counts_by_site, never_checked_by_site, never_checked_reasons_
                                  "caught upstream at the Gestation Log stage (Box 2) instead, before "
                                  "Form A is ever opened."),
                  ]),
-             ]),
+             ] + ([_row(None, "Of these, exclusion found after consent was taken", box4b_after_consent, sites,
+                        source="Form A with an A4 exclusion answered Yes and consent Yes: no exclusion at "
+                               "screening, consent taken, the exclusion recorded later. The consent is no "
+                               "longer valid; the mother is counted here, not under Box 7.")]
+                  if _sum_sites(box4b_after_consent, sites) else [])),
         _row(5, "Eligible (mothers)", m("box5"), sites,
              source="Form A records with no A4 exclusion ticked and gestation confirmed "
                     "25+0\u201331+6 weeks."),

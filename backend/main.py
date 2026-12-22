@@ -74,6 +74,7 @@ import range_rules
 range_rules.install()   # plausible ranges refused on every save (PI 2026-11-12)
 import composite_suggestion as cs
 import randomised_in_error
+import exclusion_after_consent
 import ready_reports
 from enrollment_path import ga_ge_32_excluded
 from brain_injury_suggestion import suggest_brain_injury, grade_rank as bi_grade_rank, record as bi_record
@@ -790,6 +791,12 @@ def require_eligible_screening_for_form_b(db: Session, screening_id: str | None)
     screening = db.query(Screening).filter(Screening.screening_id == sid).first()
     if not screening:
         return
+    if exclusion_after_consent.found_after_consent(screening):
+        raise HTTPException(
+            status_code=422,
+            detail=(f"Screening {sid}: " + exclusion_after_consent.explanation(screening)
+                    + " Form B is not filled for an excluded baby."),
+        )
     if compute_screening_status(screening) != "Eligible":
         raise HTTPException(
             status_code=422,
@@ -1650,6 +1657,11 @@ def update_screening(
             )
             if _consent_err:
                 raise HTTPException(status_code=422, detail=_consent_err)
+
+        # Exclusion Yes after consent: the consent is locked (exclusion_after_consent.py)
+        _locked = exclusion_after_consent.consent_lock_error(entry, update_data)
+        if _locked:
+            raise HTTPException(status_code=422, detail=_locked)
 
         # FIX: same reasoning as create_screening above ? don't trust the
         # client's site_id, derive it from site_name server-side so an
