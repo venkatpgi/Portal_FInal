@@ -170,7 +170,7 @@ def test_followup_timeline_shows_the_34_week_row():
     args = dict(scan_dates=[], rop=None, booked={}, calendar_complete=False, form_h_done=False, location=None)
     card = ft.timeline(b, TODAY, mri=None, mri_alloc=None, **args)
     row = next(r for r in card["rows"] if r["key"] == "mri34")
-    assert row["label"] == "34 wk PMA" and row["items"][0]["status_text"] == f"allocated on {ft.fmt(date(2026, 11, 21))}"
+    assert row["label"] == "34 wk PMA" and row["items"][0]["status_text"] == f"will be allocated on {ft.fmt(date(2026, 11, 21))}"
     a = NS(selected=True, allocated_at=datetime(2026, 12, 22, 3, 0), pma_days_at_allocation=34 * 7 + 17)
     card = ft.timeline(b, TODAY, mri=NS(selected_for_mri=True, overall_mri=None), mri_alloc=a, **args)
     row = next(r for r in card["rows"] if r["key"] == "mri34")
