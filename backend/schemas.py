@@ -3297,6 +3297,8 @@ class GACheckEntryOut(GACheckEntryCreate):
     # Log of All Births entry of her delivery: linked from this row, else the
     # birth with her CR that fits (ga_log_status.py)
     delivered_birth_log_id: Optional[int] = None
+    # every Log of All Births entry of that delivery: one per baby for twins
+    delivered_birth_log_ids: Optional[List[int]] = None
     birth_log_ids: Optional[List[int]] = None   # births added from this row
     live_note: Optional[str] = None
     has_form_a: Optional[bool] = None
