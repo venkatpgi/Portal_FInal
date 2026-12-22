@@ -29,6 +29,12 @@ STALE_SITE_STAFF: list[tuple[str, str]] = [
     ("AMC", "Nurse A"),              # placeholder, replaced with real roster
     ("AMC", "Nurse B"),              # placeholder, replaced with real roster
     ("AFMC", "Mannat Guliani"),      # PGIMER-only; AFMC had no PDF roster
+    # The first seed listed "AFMC": ["Mannat Guliani", "Shalini Dhiman"].
+    # Shalini is PGIMER's site scientist; her AFMC row was left active when
+    # the seed was emptied, so AFMC's Completed-by / Screened-by showed her.
+    ("AFMC", "Shalini Dhiman"),
+    ("AFMC", "Dr. Shalini Dhiman"),
+    ("AFMC", "Dr. Mannat Guliani"),
     # Pre-2026-11 scientist names carried a "Dr." prefix; renamed in place
     # by strip_dr_from_site_staff, and deactivated here if a clash remains.
     ("PGIMER", "Dr. Mannat Guliani"),
@@ -205,6 +211,30 @@ def sync_dropdowns_for_user(
         old_name or new_name,
         exclude_user_id=user.id,
     )
+
+
+def sync_site_staff_from_users(db: Session) -> int:
+    """Put every active, named staff login on its site's dropdowns.
+
+    Manage Users only syncs an account when it is created or edited
+    (since ee5cbdc), so logins made before that never reached site_staff
+    and were missing from Screened-by. Logins without a full name are
+    skipped: shared accounts such as "nurse_pgimer" do not belong there.
+    """
+    changed = 0
+    for user in db.query(User).filter(User.is_active.is_(True)).all():
+        if not (user.full_name or "").strip() or not user_belongs_on_dropdowns(user):
+            continue
+        site, name = dropdown_site_for_user(user), dropdown_display_name(user)
+        row = _staff_row(db, site, name)
+        if row and row.is_active:
+            continue
+        _upsert_staff(db, site, name)
+        db.flush()
+        changed += 1
+    if changed:
+        db.commit()
+    return changed
 
 
 def deactivate_dropdowns_for_user(db: Session, user: User) -> None:
