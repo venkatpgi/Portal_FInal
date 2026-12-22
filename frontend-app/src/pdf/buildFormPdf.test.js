@@ -1,7 +1,7 @@
 import {
   buildFormPdfDefinition, filledByOf, formatScalar, pdfFileName, pdfText,
   fieldLabel, labelText, sectionsForRecord, splitQuestion, valueNode, weekGrid,
-  tickChoices, formBadge, readingsText, rangeFlag, lastSavedOf,
+  tickChoices, formBadge, readingsText, rangeFlag, lastSavedOf, weekWidths,
 } from "./buildFormPdf";
 import { dayOfLife, pmaText } from "./formPdfManual";
 import { hasAnswers, loadFilledForms, patientDetails, PDF_FORMS } from "./formPdfCatalog";
@@ -291,6 +291,22 @@ describe("helper forms as a week grid", () => {
     const caffeine = grid.rows.find((r) => /Caffeine/i.test(r.label));
     expect(caffeine.cells).toEqual(["", "Yes"]); // drawn as "—"
     expect(grid.rows.map((r) => r.section)[0]).toBe("Respiratory");
+  });
+
+  test("the grid fits the page whatever the answers: day columns have fixed widths", () => {
+    const PAGE = 595.28 - 72;
+    for (const n of [1, 3, 7]) {
+      const w = weekWidths(n);
+      expect(w).toHaveLength(n + 2);
+      expect(w.every((x) => typeof x === "number" && x > 0)).toBe(true);
+      expect(w.reduce((a, b) => a + b, 0) + (n + 2) * 2 * 5).toBeCloseTo(PAGE, 6);
+    }
+    const long = "potassium_readings_json_potassium_readings_json";
+    const days = Array.from({ length: 7 }, (_, i) => day(i + 1, { remarks: long }));
+    const doc = buildFormPdfDefinition({ enrollmentId: "01-D-901", birthDate: "2026-12-01" }, [{ ...helper, records: days }]);
+    const grid = allBlocks(doc.content).find((n) => n.table && n.table.headerRows === 1 && n.table.widths.length === 9);
+    expect(grid.table.widths).toEqual(weekWidths(7));
+    expect(text(grid)).toContain(long);
   });
 
   test("seven days to a page, the rest continue on a new page", () => {
