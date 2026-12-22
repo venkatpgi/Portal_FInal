@@ -1,5 +1,5 @@
 import {
-  birthSeedFromGaEntry, canAddBirthDetails, gaNowDays, loggedBirthId, saveGaBirthSeed, takeGaBirthSeed,
+  birthSeedFromGaEntry, canAddBirthDetails, gaNowDays, loggedBirthId, loggedBirthIds, saveGaBirthSeed, takeGaBirthSeed,
 } from "./gaBirthSeed";
 
 const row = (kw = {}) => ({
@@ -31,6 +31,19 @@ test("twins: offered again until each baby is added", () => {
   expect(canAddBirthDetails(twins)).toBe(true);
   expect(birthSeedFromGaEntry(twins, TODAY)).toMatchObject({ multiple_birth_count: 2, birth_order: 2 });
   expect(canAddBirthDetails({ ...twins, birth_log_ids: [50, 51] })).toBe(false);
+});
+
+test("twins: both birth log entries belong to the row", () => {
+  const twins = row({ number_of_fetuses: 2, delivered_birth_log_id: 50, delivered_birth_log_ids: [50, 51], birth_log_ids: [50] });
+  expect(loggedBirthIds(twins)).toEqual([50, 51]);
+  expect(canAddBirthDetails(twins)).toBe(false);
+  // one twin found by her CR only: the other can still be added
+  const one = row({ number_of_fetuses: 2, delivered_birth_log_id: 61, delivered_birth_log_ids: [61] });
+  expect(canAddBirthDetails(one)).toBe(true);
+  expect(birthSeedFromGaEntry(one, TODAY)).toMatchObject({ birth_order: 2 });
+  // twins corrected on Form A
+  expect(canAddBirthDetails(row({ form_a_babies: 2, delivered_birth_log_ids: [61], delivered_birth_log_id: 61 }))).toBe(true);
+  expect(loggedBirthIds(row())).toEqual([]);
 });
 
 test("logged birth id", () => {
