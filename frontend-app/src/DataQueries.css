@@ -166,6 +166,23 @@
   font-size: 14px;
 }
 
+/* Each site on its own (reviewers who see every site, 2026-12-22). */
+.dqy-site { margin-bottom: 30px; }
+.dqy-site-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding-bottom: 6px;
+  border-bottom: 2px solid #cbd5e1;
+  color: #00132c;
+  font-family: "Plus Jakarta Sans", Inter, system-ui, sans-serif;
+  font-size: 18px;
+  font-weight: 800;
+}
+.dqy-site-heading span { color: #64748b; font-size: 13px; font-weight: 600; }
+.dqy-site-none { color: #64748b; font-size: 14px; padding: 4px 2px 0; }
+
 .dqy-group { margin-bottom: 22px; }
 .dqy-group h3 {
   display: flex;
