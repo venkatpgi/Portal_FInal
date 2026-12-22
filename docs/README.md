@@ -464,9 +464,10 @@ to document, the date / window and the status:
 | Day 7 ± 1 | DOL 6–8 | Form F cranial USG 1; Form I death ≤ 7 days; Form B baby UID, admission no. and (PGIMER annual no., AMC logbook serial, IOG SNCU no.; none at GMCH / GMCH-A) by DOL 7 (PI 2026-11-26) |
 | Day 28 ± 2 | DOL 26–30 | Form F cranial USG 2; Form I death ≤ 28 days |
 | DOL 30 | by DOL 30 | Form G first ROP screen |
+| 34 wk PMA | the day | Form L MRI subset allocated by the portal: YES (with the 40+0–44+0 wk MRI window) or NO; before then the date it will be allocated (PI 2026-12-22, chapter 04) |
 | 36 wk PMA | ± 2 days | Form I visit: death, BPD, NEC, IVH / cPVL, ROP |
 | Discharge | when it happens | Form H; Form I overall; final cranial USG if before the 40 wk window; follow-up booked; Form B designated gender if sex at birth is DSD (also on the death row; PI 2026-11-26) |
-| 40 wk PMA (TEA) | ± 2 days | Form I visit; Form L MRI (subset); final cranial USG (40 ± 1 wk) if still admitted |
+| 40 wk PMA (TEA) | ± 2 days | Form I visit; Form L MRI (subset, 40+0 to 44+0 wk); final cranial USG (40 ± 1 wk) if still admitted |
 | 44 wk PMA | ± 2 days | Form I visit incl. death after discharge |
 
 Status: Done, Booked (Form H calendar), due in N days, due now, Overdue / Scan

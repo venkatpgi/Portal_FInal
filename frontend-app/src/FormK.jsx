@@ -13,6 +13,7 @@ import { resolveEffectiveGestation } from "./utils/gestation";
 import { dobOnwardMinDate, dobOnwardMaxDate } from "./utils/clinicalDateBounds";
 import { fallbackCompletedByDesignation as getDesignation, withMannatLast, completedByNameList, nameWithoutDr } from "./utils/completedByDesignation";
 import FormNavBar from "./components/FormNavBar";
+import MriAllocationNote from "./components/MriAllocationNote";
 import { usePatient } from "./context/PatientContext";
 import { useFormProgress } from "./context/FormProgressContext";
 import {
@@ -419,7 +420,19 @@ export default function FormK() {
     }
   };
 
-  const skipRest = formData.selected_for_mri === false;
+  // Item 1 comes from the portal's allocation at 34 wk PMA (PI 2026-12-22); nobody types it
+  const [mriAlloc, setMriAlloc] = useState(null);
+  useEffect(() => {
+    const id = formData.enrollment_id;
+    if (!id) return;
+    api.get(`/mri-allocation/${encodeURIComponent(id)}`)
+      .then((r) => {
+        setMriAlloc(r.data);
+        if (r.data?.status === "allocated") setFormData((p) => ({ ...p, selected_for_mri: r.data.selected }));
+      })
+      .catch(() => setMriAlloc({ status: "unknown" }));
+  }, [formData.enrollment_id]);
+  const skipRest = formData.selected_for_mri !== true;
 
   return (
     <form
@@ -447,13 +460,8 @@ export default function FormK() {
       <SectionCard icon={Scan} num="1" title="Selected for MRI subset">
         <div className="fk-qa">
           <span className="fk-q">Selected for MRI subset</span>
-          <YesNo value={formData.selected_for_mri} onChange={(v) => set("selected_for_mri", v)} />
+          <MriAllocationNote alloc={mriAlloc} />
         </div>
-        {skipRest && (
-          <div className="fk-skip-note">
-            If No, skip the rest of this form. You can still Save to record the subset answer.
-          </div>
-        )}
       </SectionCard>
 
       {!skipRest && (

@@ -42,7 +42,7 @@ def test_time_points_dates_and_order():
                             mortality_28_days=False)),
              today, scan_dates=[DOB + timedelta(days=26)], rop=NS(screenings=[{"date": "2026-11-20", "method": "x"}]))
     keys = [r["key"] for r in c["rows"]]
-    assert keys == ["d3", "d7", "d28", "rop", "end", "cp36", "cp40", "cp44"]  # discharge before next checkpoint
+    assert keys == ["d3", "d7", "d28", "rop", "mri34", "end", "cp36", "cp40", "cp44"]  # discharge before next checkpoint
     r = by_key(c)
     assert r["d3"]["date"] == "2026-10-25" and r["d3"]["items"][0]["status"] == "done"
     assert r["d7"]["window"] == "28 Oct 26 – 30 Oct 26"

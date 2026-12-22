@@ -1131,6 +1131,13 @@ def run_checks(db, now: Optional[datetime] = None, today: Optional[date] = None,
             counts["followup_reminders"] = send_reminders(db)
         except Exception:
             logger.exception("follow-up reminders failed")
+        try:   # MRI subset at 34 weeks PMA (PI 2026-12-22); its own savepoint, so a failure leaves the checks
+            from mri_allocation import allocate as mri_allocate, send_emails as mri_emails
+            with db.begin_nested():
+                counts["mri_allocated"] = len(mri_allocate(db))
+            counts["mri_emails"] = mri_emails(db)
+        except Exception:
+            logger.exception("MRI allocation failed")
         try:
             from followup_booking import send_emails as send_booking_emails
             for k, v in send_booking_emails(db).items():

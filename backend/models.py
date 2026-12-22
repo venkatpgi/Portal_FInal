@@ -2779,3 +2779,35 @@ class FormRowSnapshot(Base):
     row_id = Column(String, nullable=True)
     digests = Column(JSON, nullable=False)
     created_at = Column(DateTime, nullable=False, index=True)
+
+
+# ============================================================================
+# MRI subset allocation (PI 2026-12-22, protocol amendment draft: site-stratified)
+# ============================================================================
+class MRIAllocation(Base):
+    """One row per baby allocated at 34 weeks PMA (mri_allocation.py). Never edited."""
+    __tablename__ = "mri_allocations"
+
+    id                     = Column(Integer, primary_key=True, index=True)
+    enrollment_id          = Column(String, unique=True, index=True, nullable=False)
+    site_name              = Column(String, index=True, nullable=False)
+    selected               = Column(Boolean, nullable=False)
+    reached_34_on          = Column(Date, nullable=False)
+    allocated_at           = Column(DateTime, nullable=False)
+    pma_days_at_allocation = Column(Integer, nullable=True)
+    block_id               = Column(Integer, nullable=False)
+    method                 = Column(String, nullable=True)
+    emailed_at             = Column(DateTime, nullable=True)
+
+
+class MRIAllocationBlock(Base):
+    """A site's current permuted block. Made only when the previous one is used up,
+    so no future allocation exists in advance; never shown by any API."""
+    __tablename__ = "mri_allocation_blocks"
+
+    id         = Column(Integer, primary_key=True, index=True)
+    site_name  = Column(String, index=True, nullable=False)
+    size       = Column(Integer, nullable=False)
+    pattern    = Column(String, nullable=False)   # "0100": 1 = selected
+    used       = Column(Integer, nullable=False, default=0)
+    created_at = Column(DateTime, nullable=False)

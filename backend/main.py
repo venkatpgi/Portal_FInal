@@ -125,6 +125,7 @@ from routers import dry_run_log as dry_run_log_router
 import features
 from routers import followup_list as followup_list_router
 from routers import inbox as inbox_router
+from routers import mri_allocation as mri_allocation_router
 from routers import auth as auth_router
 from baby_uid_duplicate import (
     find_baby_uid_conflict,
@@ -245,6 +246,7 @@ app.include_router(shift_report_router.router)
 app.include_router(followup_bookings_router.router)
 app.include_router(followup_list_router.router)
 app.include_router(inbox_router.router)
+app.include_router(mri_allocation_router.router)
 app.include_router(dry_run_log_router.router, dependencies=[Depends(features.require("dry_run_log"))])  # training only
 
 
@@ -10841,6 +10843,16 @@ def submit_form_h(
 # FORM K  -  MRI Brain Assessment Endpoints
 # ============================================================================
 
+def _mri_item1_from_allocation(db, enrollment_id: str, payload: dict) -> dict:
+    """Form L item 1 is set by the MRI allocation at 34 weeks PMA (PI 2026-12-22): a
+    save never changes it (before allocation it stays empty)."""
+    from mri_allocation import allocation_for
+    a = allocation_for(db, enrollment_id)
+    if "selected_for_mri" in payload or a is not None:
+        payload["selected_for_mri"] = bool(a.selected) if a is not None else None
+    return payload
+
+
 @app.post("/form-k", response_model=MRIBrainOut)
 @versioned
 def create_form_k(
@@ -10857,6 +10869,7 @@ def create_form_k(
     }
     # Full dump (not exclude_unset) so empty/cleared fields overwrite stale DB values
     payload = {k: v for k, v in data.model_dump().items() if k in allowed}
+    payload = _mri_item1_from_allocation(db, data.enrollment_id, payload)
 
     existing = (
         db.query(MRIBrainAssessment)
@@ -10920,6 +10933,7 @@ def update_form_k(
         "id", "created_at", "updated_at", "submitted_at", "submitted_by", "enrollment_id",
     }
     payload = {k: v for k, v in data.model_dump().items() if k in allowed}
+    payload = _mri_item1_from_allocation(db, enrollment_id, payload)
     for key, value in payload.items():
         setattr(record, key, value)
 
@@ -10944,7 +10958,7 @@ def submit_form_k(
     if not record:
         raise HTTPException(status_code=404, detail="Form L not found")
 
-    for key, value in data.model_dump(exclude_unset=True).items():
+    for key, value in _mri_item1_from_allocation(db, enrollment_id, data.model_dump(exclude_unset=True)).items():
         if hasattr(record, key) and key != "enrollment_id":
             setattr(record, key, value)
 

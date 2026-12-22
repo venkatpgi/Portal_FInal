@@ -113,7 +113,7 @@ def scan_done(scan_dols: list[int], first: int, last: int) -> bool:
 
 
 def timeline(baby: dict, today: date, *, scan_dates: list, rop, mri, booked: dict, calendar_complete: bool | None,
-             form_h_done: bool, location: str | None) -> dict:
+             form_h_done: bool, location: str | None, mri_alloc=None) -> dict:
     """One baby's card: header facts + rows [{key, label, date, window, items}]."""
     eid, dob, ga, so = baby["enrollment_id"], baby["dob"], baby["ga_days"], baby["form_i"]
     end = baby["end"]["date"] if baby.get("end") else None
@@ -187,6 +187,26 @@ def timeline(baby: dict, today: date, *, scan_dates: list, rop, mri, booked: dic
         rop_item = item("Form G", "First ROP screen", st, tx, fg, r30)
     add("rop", f"DOL {ROP_DOL}", r30, f"by {fmt(r30)}", [rop_item])
 
+    # 34 wk PMA: MRI subset allocated by the portal (PI 2026-12-22, mri_allocation.py)
+    import mri_allocation as ma
+    mst = ma.status_for(baby, mri_alloc, today)
+    if mst.get("due"):
+        d34 = date.fromisoformat(mst["due"])
+        if mst["status"] == "allocated":
+            on = fmt(date.fromisoformat(mst["allocated_on"]))
+            if mst["selected"]:
+                win = f"{fmt(date.fromisoformat(mst['mri_from']))} to {fmt(date.fromisoformat(mst['mri_to']))}"
+                it34 = item("Form L", "MRI subset", "done",
+                            f"allocated by the portal on {on}: YES. Book MRI 40+0 to 44+0 wk PMA: {win}", fk, d34)
+            else:
+                it34 = item("Form L", "MRI subset", "done",
+                            f"allocated by the portal on {on}: NO (not in the MRI subset)", fk, d34)
+        elif mst["status"] == "not_applicable":
+            it34 = item("Form L", "MRI subset", "na", f"not allocated: {mst['reason']}", fk)
+        else:
+            it34 = item("Form L", "MRI subset", "na", f"allocated automatically on {fmt(d34)} (34 wk PMA)", fk)
+        add("mri34", "34 wk PMA", d34, "", [it34])
+
     # Form I checkpoints
     visit_rows = {r["checkpoint"]: r for r in fl.rows_for(baby, today, booked, rop) if r["kind"] == "form_i"}
     what = {36: "Visit: death, BPD, NEC, IVH / cPVL, ROP",
@@ -220,14 +240,19 @@ def timeline(baby: dict, today: date, *, scan_dates: list, rop, mri, booked: dic
         items = [it]
         if wk == 40:
             # MRI at term (Form K, subset) and the final cranial USG if still admitted
+            # the subset is allocated at 34 wk (mri_allocation.py); the scan window is 40+0 to 44+0 wk
+            selected = (bool(mri_alloc.selected) if mri_alloc is not None
+                        else (mri.selected_for_mri if mri is not None else None))
             if after_death(due):
                 items.append(na("Form L", "MRI at TEA (subset)", fk))
-            elif mri is None:
-                items.append(item("Form L", "MRI at TEA (subset): select or not", *timed(False, due, due + timedelta(days=14), today, missing_text="Form L not filled"), fk, due))
-            elif mri.selected_for_mri is False:
+            elif selected is None:
+                items.append(item("Form L", "MRI at TEA (subset)", "na", "subset allocated at 34 wk PMA", fk))
+            elif selected is False:
                 items.append(item("Form L", "MRI at TEA", "na", "not in the MRI subset", fk))
             else:
-                items.append(item("Form L", "MRI at TEA", *timed(bool(mri.overall_mri), due, due + timedelta(days=14), today, missing_text="Result not entered"), fk, due))
+                items.append(item("Form L", "MRI at TEA", *timed(bool(getattr(mri, "overall_mri", None)), due,
+                                                                 due + timedelta(days=28), today,
+                                                                 missing_text="Result not entered"), fk, due))
             tea_first = 40 * 7 - ga + 1 - 7 if ga is not None else None
             if ga is not None and not (end and end < _dol_date(dob, tea_first)) and not after_death(due):
                 a, b = _dol_date(dob, tea_first), _dol_date(dob, tea_first + 14)
@@ -339,6 +364,8 @@ def build(db, sites, today: date) -> list[dict]:
         return out
 
     usg, rop, mri, nicu = latest(CranialUSGRecord), latest(ROPScreening), latest(MRIBrainAssessment), latest(NICUAdmission)
+    from models import MRIAllocation
+    alloc = latest(MRIAllocation)
     inf, metab = defaultdict(list), defaultdict(list)
     for r in db.query(InfectGIHemaDayLog).filter(InfectGIHemaDayLog.enrollment_id.in_(eids)).order_by(
             InfectGIHemaDayLog.nicu_day):
@@ -368,5 +395,5 @@ def build(db, sites, today: date) -> list[dict]:
             b, today, scan_dates=scans(eid), rop=rop.get(eid), mri=mri.get(eid), booked=booked,
             calendar_complete=(fbk.is_complete(c["rows"]) if c else (None if b["died"] else False)),
             form_h_done=form_h_complete(b["form_h"], sigs),
-            location=None if area == NOT_RECORDED else area))
+            location=None if area == NOT_RECORDED else area, mri_alloc=alloc.get(eid)))
     return sorted(cards, key=lambda x: x["sort"])
