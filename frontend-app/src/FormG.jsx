@@ -242,6 +242,7 @@ export default function FormG() {
   const [item18Nonce, setItem18Nonce] = useState(0);
   const [ropConsistency, setRopConsistency] = useState({ unreviewed_discrepancies: [] });
   const [roster, setRoster] = useState([]);
+  const [rosterReady, setRosterReady] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -250,6 +251,7 @@ export default function FormG() {
         if (cancelled) return;
         const rows = Array.isArray(res.data) ? res.data.filter((r) => r && r.full_name) : [];
         setRoster(rows);
+        setRosterReady(true);
       })
       .catch(() => {
         if (!cancelled) setRoster([]);
@@ -1016,6 +1018,11 @@ export default function FormG() {
                   <option value="">Select…</option>
                   {completedByOptions.map((n) => <option key={n} value={n}>{n}</option>)}
                 </select>
+                {rosterReady && roster.length === 0 && (
+                  <div className="field-note" style={{ marginTop: 4 }}>
+                    No staff found for your site — contact your admin
+                  </div>
+                )}
               </div>
               <div className="rop-field">
                 <label className="rop-label">Designation</label>

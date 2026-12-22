@@ -166,6 +166,7 @@ from staff_service import (
     seed_site_staff,
     deactivate_stale_site_staff,
     strip_dr_from_site_staff,
+    sync_site_staff_from_users,
     sync_dropdowns_for_user,
     deactivate_dropdowns_for_user,
 )
@@ -366,6 +367,9 @@ def on_startup_migrations():
         seeded = seed_site_staff(db)
         if seeded:
             logger.info("Seeded %s site staff record(s)", seeded)
+        synced = sync_site_staff_from_users(db)
+        if synced:
+            logger.info("Added %s staff login(s) to their site's dropdowns", synced)
         cleaned = deactivate_stale_site_staff(db)
         if cleaned:
             logger.info("Deactivated %s stale/incorrect site staff record(s)", cleaned)

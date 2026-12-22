@@ -24,6 +24,8 @@ const ROLE_MAP = Object.fromEntries(ROLES.map((r) => [r.value, r]));
 
 const GLOBAL_ROLES = ["superadmin", "project_scientist", "tech_support"];
 const SITES = ["PGIMER", "GMCH", "GMCH-A", "AMC", "IOG", "AFMC"];
+// Roles listed on Screened by / Completed by (backend staff_service.DROPDOWN_ROLES).
+const DROPDOWN_ROLES = ["nurse", "site_scientist", "site_pi", "project_scientist"];
 
 const BLANK_NEW_USER = {
   username: "", full_name: "", email: "", password: "", role: "nurse", site_name: "PGIMER", mobile: "",
@@ -392,6 +394,7 @@ export default function ManageStaff() {
               <span>Full name</span>
               <input name="full_name" value={newUser.full_name} onChange={handleNewUserChange}
                      placeholder="e.g. Asha Kumari" autoComplete="off" />
+              <small className="ms-muted">Needed for the name to appear in Screened by and Completed by</small>
             </label>
             <label className="ms-field">
               <span>Email</span>
@@ -551,6 +554,11 @@ export default function ManageStaff() {
                               {isSelf && <span className="ms-you">You</span>}
                             </div>
                             <div className="ms-person-user">{u.username}</div>
+                            {u.is_active && DROPDOWN_ROLES.includes(u.role) && !(u.full_name || "").trim() && (
+                              <div className="ms-person-email ms-muted">
+                                Not on the staff name lists until a full name is added (Edit)
+                              </div>
+                            )}
                             {u.email
                               ? <div className="ms-person-email">{u.email}</div>
                               : <div className="ms-person-email ms-muted">No email</div>}
