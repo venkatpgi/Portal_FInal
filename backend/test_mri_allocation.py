@@ -52,6 +52,7 @@ def test_who_is_allocated_and_in_what_order():
         baby("01-B-006", date(2026, 10, 20), 28 * 7, form_b=IN_ERROR),     # randomised in error
         baby("01-B-007", date(2026, 10, 20), None),                         # GA not known
         baby("01-B-008", date(2026, 10, 20), 28 * 7),                       # already allocated
+        baby("NR-01-0049", date(2026, 10, 20), 28 * 7),                     # not-randomised placeholder
     ]
     due = [b["enrollment_id"] for b in ma.due_now(kids, {"01-B-008"}, TODAY)]
     assert due == ["01-D-004", "01-A-002", "01-B-009"]                      # order reached 34 wk: 22/11, 01/12, 18/12
@@ -59,6 +60,7 @@ def test_who_is_allocated_and_in_what_order():
     assert "died before 34 weeks" in ma.status_for(kids[2], None, TODAY)["reason"]
     assert ma.status_for(kids[5], None, TODAY)["reason"] == "randomised in error"
     assert ma.status_for(kids[6], None, TODAY)["status"] == "waiting"
+    assert ma.status_for(kids[8], None, TODAY)["reason"] == "not randomised"
 
 
 @pytest.fixture

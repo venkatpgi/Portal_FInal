@@ -82,6 +82,8 @@ def status_for(baby: dict, alloc, today: date) -> dict:
                 "pma_at_allocation": pma_text(alloc.pma_days_at_allocation)}
     if is_in_error(baby.get("form_b")):
         return {**base, "status": "not_applicable", "reason": "randomised in error"}
+    if str(baby.get("enrollment_id") or "").upper().startswith("NR-"):
+        return {**base, "status": "not_applicable", "reason": "not randomised"}
     if due is None:
         return {**base, "status": "waiting", "reason": "gestation at birth not known yet"}
     dd = baby.get("death_date")
