@@ -1092,6 +1092,15 @@ export function weekGrid(formKey, days, meta = {}, opts = {}) {
   };
 }
 
+/* Column widths of the week grid: No. and Question, then the days sharing
+   what is left of the page equally. Fixed, not "*": a "*" column is never
+   narrower than its longest word, so a long answer ("potassium_readings_json")
+   pushed the last day off the page; at a fixed width pdfmake breaks the word. */
+export function weekWidths(n) {
+  const day = (PAGE_WIDTH - 30 - 140 - (n + 2) * 2 * PAD) / n;
+  return [30, 140, ...Array(n).fill(day)];
+}
+
 function weekTable(grid) {
   const n = grid.days.length;
   const head = [colLabel("No."), colLabel("Question"), ...grid.days.map((d) => ({
@@ -1121,7 +1130,7 @@ function weekTable(grid) {
     ]);
   }
   const table = {
-    table: { headerRows: 1, widths: [30, 140, ...Array(n).fill("*")], body, dontBreakRows: true },
+    table: { headerRows: 1, widths: weekWidths(n), body, dontBreakRows: true },
     layout: { ...frame(1), vLineWidth: (i) => (i >= 2 && i < n + 2 ? 0.4 : 0), vLineColor: () => RULE },
     fontSize: 7.5,
     margin: [0, 0, 0, 6],
