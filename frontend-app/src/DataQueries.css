@@ -124,6 +124,7 @@
 
 .dqy-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin-bottom: 16px;
@@ -286,7 +287,19 @@
 }
 .dqy-confirm div { display: flex; gap: 6px; margin-top: 6px; }
 
-.dqy-actions { white-space: nowrap; }
+/* Cells size to their content: the global "td { max-width: 120px; overflow:
+   hidden }" (ScreeningForm.css) cut off "Data is correct…" and squeezed the
+   problem text. Row buttons stack so the table still fits a narrow screen. */
+.dqy-table td { max-width: none; overflow: visible; }
+.dqy-actions { width: 1%; }
+.dqy-actions button {
+  display: flex !important;
+  justify-content: center;
+  width: 100%;
+  white-space: nowrap;
+  margin: 0 0 6px !important;
+}
+.dqy-actions button:last-child { margin-bottom: 0 !important; }
 .dqy-actions button,
 .dqy-confirm button {
   display: inline-flex;
