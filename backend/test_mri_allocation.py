@@ -170,12 +170,12 @@ def test_followup_timeline_shows_the_34_week_row():
     args = dict(scan_dates=[], rop=None, booked={}, calendar_complete=False, form_h_done=False, location=None)
     card = ft.timeline(b, TODAY, mri=None, mri_alloc=None, **args)
     row = next(r for r in card["rows"] if r["key"] == "mri34")
-    assert row["label"] == "34 wk PMA" and f"allocated automatically on {ft.fmt(date(2026, 11, 21))}" in row["items"][0]["status_text"]
+    assert row["label"] == "34 wk PMA" and row["items"][0]["status_text"] == f"allocated on {ft.fmt(date(2026, 11, 21))}"
     a = NS(selected=True, allocated_at=datetime(2026, 12, 22, 3, 0), pma_days_at_allocation=34 * 7 + 17)
     card = ft.timeline(b, TODAY, mri=NS(selected_for_mri=True, overall_mri=None), mri_alloc=a, **args)
     row = next(r for r in card["rows"] if r["key"] == "mri34")
-    assert f"allocated by the portal on {ft.fmt(TODAY)}: YES" in row["items"][0]["status_text"]
-    assert f"{ft.fmt(date(2027, 1, 2))} to {ft.fmt(date(2027, 1, 30))}" in row["items"][0]["status_text"]
+    assert row["items"][0]["status_text"] == f"YES, allocated {ft.fmt(TODAY)}"
+    assert f"book the MRI {ft.fmt(date(2027, 1, 2))} – {ft.fmt(date(2027, 1, 30))}" in row["items"][0]["text"]
     cp40 = next(r for r in card["rows"] if r["key"] == "cp40")
     mri40 = next(i for i in cp40["items"] if i["form"] == "Form L")
     assert mri40["text"] == "MRI at TEA" and mri40["status"] in ("due", "upcoming")
