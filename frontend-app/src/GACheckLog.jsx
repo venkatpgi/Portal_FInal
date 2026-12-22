@@ -28,7 +28,7 @@ import { findDuplicateCr, maternalUidLiveError, maternalUidPlaceholder, maternal
 import { collapseSearchSpaces, filterGaChecks } from "./utils/gaCheckSearch";
 import { gaCheckFormAOutcome, gaCheckFormAShortLabel, gaCheckHasFilledFormA } from "./utils/gaCheckOutcome";
 import useEntryFocus from "./hooks/useEntryFocus";
-import { birthSeedFromGaEntry, canAddBirthDetails, loggedBirthId, saveGaBirthSeed } from "./utils/gaBirthSeed";
+import { birthSeedFromGaEntry, canAddBirthDetails, loggedBirthIds, saveGaBirthSeed } from "./utils/gaBirthSeed";
 import { stripDigits, toPersonNameCase } from "./utils/personName";
 import {
   Search, AlertTriangle, CheckCircle2, ArrowRight, RefreshCw, X, UserX, Baby,
@@ -814,16 +814,18 @@ export default function GACheckLog() {
                     <td>
                       <div className="gac-badge-stack">
                       <LiveBadge e={e} />
-                      {loggedBirthId(e) != null && (
+                      {/* one entry per baby: twins show both */}
+                      {loggedBirthIds(e).map((id) => (
                         <button
+                          key={id}
                           type="button"
                           className="gac-birth-logged"
                           title="Open this birth in the Log of All Births"
-                          onClick={() => openBirthLogEntry(loggedBirthId(e))}
+                          onClick={() => openBirthLogEntry(id)}
                         >
-                          Birth logged: entry #{loggedBirthId(e)}
+                          Birth logged: entry #{id}
                         </button>
-                      )}
+                      ))}
                       {e.live_status && e.live_status !== "cr_check" && !e.continued_to_screening && !e.has_form_a
                         ? null
                         : (

@@ -29,8 +29,9 @@ export function gaNowDays(entry, today = new Date()) {
   return ga0 + Math.max(0, localDayNumber(today) - check);
 }
 
+/** Babies of this pregnancy: as logged, or as corrected on Form A. */
 function babies(entry) {
-  return Math.max(1, Number(entry?.number_of_fetuses) || 1);
+  return Math.max(1, Number(entry?.number_of_fetuses) || 1, Number(entry?.form_a_babies) || 1);
 }
 
 /** Births already added from this row. */
@@ -46,13 +47,22 @@ export function loggedBirthId(entry) {
   return ids.length ? ids[0] : null;
 }
 
-/** Offer "Add birth details": not IUFD, and no birth logged yet -- or, for
- *  twins and more, fewer births added from the row than babies. */
+/** Every Log of All Births entry of her delivery, first born first: one per
+ *  baby for twins and more (linked from the row, or logged with her CR). */
+export function loggedBirthIds(entry) {
+  if (!entry) return [];
+  const ids = [...(entry.delivered_birth_log_ids || [])];
+  for (const id of [entry.delivered_birth_log_id, ...(entry.birth_log_ids || [])]) {
+    if (id != null && !ids.includes(id)) ids.push(id);
+  }
+  return ids;
+}
+
+/** Offer "Add birth details": not IUFD, and fewer births logged than babies
+ *  (none for one baby; twins get one per baby). */
 export function canAddBirthDetails(entry) {
   if (!entry || entry.found_iufd) return false;
-  const linked = linkedBirthCount(entry);
-  if (linked > 0) return linked < babies(entry);
-  return loggedBirthId(entry) == null;
+  return loggedBirthIds(entry).length < babies(entry);
 }
 
 /** What the birth-log form is prefilled with (all editable there). */
@@ -67,7 +77,7 @@ export function birthSeedFromGaEntry(entry, today = new Date()) {
     gestation_weeks: now == null ? "" : Math.floor(now / 7),
     gestation_days: now == null ? "" : now % 7,
     multiple_birth_count: count,
-    birth_order: Math.min(count, linkedBirthCount(entry) + 1),
+    birth_order: Math.min(count, loggedBirthIds(entry).length + 1),
   };
 }
 

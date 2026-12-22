@@ -20,6 +20,9 @@ A birth added from the log row ("Add birth details", PI 2026-12-10) carries
 the row's id (ga_check_id) and counts as her delivery whatever its CR or GA.
 `delivered_birth_log_id` names the Log of All Births entry of the delivery
 (linked, else the fitting same-CR one), so the row can show "Birth logged".
+`delivered_birth_log_ids` lists every entry of that delivery: twins and more
+have one per baby (2026-12-22), linked from the row or logged with her CR
+within a day of the delivery.
 
 Entries checked before the trial start date (PI 2026-10-17): a "CR match --
 check" or "Delivery not logged?" is shown as "pre_trial" instead. Those women
@@ -43,6 +46,9 @@ PLAUSIBLE_DAYS = 14
 # pregnancy of the same mother can never fit, so the GA check protects it.
 BIRTH_BEFORE_CHECK_DAYS = 28
 LOG_SOURCE = "Log of All Births"
+# Babies of one delivery (twins and more) are born the same day, or either
+# side of midnight.
+SAME_DELIVERY_DAYS = 1
 
 
 def norm_cr(value) -> str:
@@ -85,6 +91,27 @@ def _ga_days(weeks, days) -> Optional[int]:
     return int(weeks) * 7 + int(days or 0)
 
 
+def _delivery_log_ids(births: list, cr: str, dob: Optional[date], linked: list, row_id=None) -> list:
+    """Log of All Births entries of one delivery: those linked from the row,
+    and those with her CR born within SAME_DELIVERY_DAYS of the delivery
+    (not one added from another log row)."""
+    picked = [b for b in linked if b.get("id") is not None]
+    if cr and dob:
+        for b in births:
+            bdob = _as_date(b.get("date_of_birth"))
+            other_row = b.get("ga_check_id") is not None and b.get("ga_check_id") != row_id
+            if (b.get("source") == LOG_SOURCE and b.get("id") is not None and bdob and not other_row
+                    and norm_cr(b.get("mother_uid")) == cr
+                    and abs((bdob - dob).days) <= SAME_DELIVERY_DAYS):
+                picked.append(b)
+    seen, out = set(), []
+    for b in sorted(picked, key=lambda b: (_as_date(b.get("date_of_birth")) or date.max, b.get("id"))):
+        if b["id"] not in seen:
+            seen.add(b["id"])
+            out.append(b["id"])
+    return out
+
+
 def live_status(entry: dict, births: Iterable[dict], today: date,
                 trial_start: Optional[date] = None) -> dict:
     """Status of one entry; see the module docstring. `trial_start` turns a
@@ -109,7 +136,7 @@ def _live_status(entry: dict, births: Iterable[dict], today: date) -> dict:
     cr = norm_cr(entry.get("mother_uid"))
     out = {"live_status": None, "current_ga_days": None, "delivered_on": None,
            "delivered_ga_days": None, "delivered_source": None, "delivered_birth_log_id": None,
-           "live_note": None}
+           "delivered_birth_log_ids": [], "live_note": None}
     if entry.get("found_iufd"):
         return out
 
@@ -121,7 +148,8 @@ def _live_status(entry: dict, births: Iterable[dict], today: date) -> dict:
         dob = _as_date(b.get("date_of_birth"))
         out.update(live_status="delivered", delivered_on=dob.isoformat() if dob else None,
                    delivered_ga_days=_ga_days(b.get("gestation_weeks"), b.get("gestation_days")),
-                   delivered_source=b.get("source"), delivered_birth_log_id=b.get("id"))
+                   delivered_source=b.get("source"), delivered_birth_log_id=b.get("id"),
+                   delivered_birth_log_ids=_delivery_log_ids(births, cr, dob, linked, entry.get("id")))
         return out
 
     # Delivery: same mother's CR, born on/after the check, GA fits.
@@ -151,7 +179,8 @@ def _live_status(entry: dict, births: Iterable[dict], today: date) -> dict:
                       if f[2] == LOG_SOURCE and f[4].get("id") is not None]
             out.update(live_status="delivered", delivered_on=dob.isoformat(),
                        delivered_ga_days=bga, delivered_source=src,
-                       delivered_birth_log_id=logged[0] if logged else None)
+                       delivered_birth_log_id=logged[0] if logged else None,
+                       delivered_birth_log_ids=_delivery_log_ids(births, cr, dob, [], entry.get("id")))
             return out
         # A birth before the check is most likely an earlier pregnancy of the
         # same mother -- not a problem with this entry. Flag only the rest.

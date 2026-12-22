@@ -180,3 +180,32 @@ def test_query_and_twice_daily_report_use_one_rule():
     assert [r["enrollment_id"] for r in listed] == ["01-B-004"]
     assert [f["record_key"] for f in check_birth_enrolled_not_logged(c)] == ["01-B-004"]
     assert set(listed[0]) == {"enrollment_id", "screening_id", "site_name", "date_of_birth"}  # IDs only, no CR
+
+
+# ------------------------------------------------------------ twins: one birth log entry per baby (2026-12-22)
+def test_twins_added_from_row_both_named():
+    s = live_status(entry(), [birth(id=50, ga_check_id=7), birth(id=51, ga_check_id=7)], TODAY)
+    assert s["delivered_birth_log_id"] == 50
+    assert s["delivered_birth_log_ids"] == [50, 51]
+
+
+def test_twin_logged_with_her_cr_joins_the_one_added_from_row():
+    s = live_status(entry(), [birth(id=50, ga_check_id=7), birth(id=51, date_of_birth="2026-12-02")], TODAY)
+    assert s["delivered_birth_log_ids"] == [50, 51]
+
+
+def test_twins_found_by_cr_both_named():
+    s = live_status(entry(), [birth(id=61), birth(id=62)], TODAY)
+    assert s["delivered_birth_log_id"] == 61 and s["delivered_birth_log_ids"] == [61, 62]
+
+
+def test_other_birth_of_same_cr_is_not_a_twin():
+    # a birth weeks later, or one added from another log row, is not this delivery
+    s = live_status(entry(), [birth(id=61), birth(id=62, date_of_birth="2026-12-20"),
+                              birth(id=63, ga_check_id=8)], TODAY)
+    assert s["delivered_birth_log_ids"] == [61]
+
+
+def test_form_b_twins_have_no_birth_log_entries():
+    s = live_status(entry(), [birth(id=None, source="Form B"), birth(id=None, source="Form B")], TODAY)
+    assert s["live_status"] == "delivered" and s["delivered_birth_log_ids"] == []
