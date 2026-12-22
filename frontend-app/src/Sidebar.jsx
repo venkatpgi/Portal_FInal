@@ -17,6 +17,7 @@ import { canUseDryRunLog } from './utils/roles';
 import api from './api/axios';
 import { babyIdLabel, isUsableEnrollmentId, pageEnrollmentId, pageScreeningId } from './utils/enrollmentId';
 import { realCalendarDateYmd, NICU_DAY_GRACE_HOUR, formatDateToDDMMYYYY } from './utils/datetime';
+import { isExclusionAfterConsent, LOCK_REASON as EXCLUSION_AFTER_CONSENT_LOCK, LOCK_MESSAGE as EXCLUSION_AFTER_CONSENT_LOCK_MESSAGE } from './utils/exclusionAfterConsent';
 import './Sidebar.css';
 
 /* All forms unlock after A+B are done */
@@ -333,13 +334,16 @@ export default function Sidebar({ currentForm }) {
 
       if (shouldLock) {
         localStorage.setItem('enrollment_locked', 'true');
-        if (gaOut || status === "Screen Failure") {
+        if (d.exclusion_present && !gaOut) {
+          /* Screen Failure from an A4 exclusion: name the exclusion, not GA.
+             Recorded after consent: the consent is no longer valid (exclusionAfterConsent.js). */
+          localStorage.setItem('enrollment_lock_reason',
+            isExclusionAfterConsent(d) ? EXCLUSION_AFTER_CONSENT_LOCK : 'exclusion');
+        } else if (gaOut || status === "Screen Failure") {
           localStorage.setItem(
             'enrollment_lock_reason',
             (d.gestation_known === "No" && d.ga_source === "Neither") ? 'ga_unknown' : 'ga_out_of_range'
           );
-        } else if (d.exclusion_present) {
-          localStorage.setItem('enrollment_lock_reason', 'exclusion');
         } else {
           localStorage.setItem('enrollment_lock_reason', 'consent');
         }
@@ -454,6 +458,9 @@ export default function Sidebar({ currentForm }) {
     }
     if (reason === "exclusion") {
       return "Other forms locked — exclusion criteria present.";
+    }
+    if (reason === EXCLUSION_AFTER_CONSENT_LOCK) {
+      return EXCLUSION_AFTER_CONSENT_LOCK_MESSAGE;
     }
     if (reason === "no_ppv") {
       return "Trial forms after Form C are locked — the baby did not need PPV (not randomised). Complete Forms A, B and C.";
