@@ -82,7 +82,7 @@ def parse_period(text: str) -> tuple[date, date]:
 def email_html(rep: dict) -> str:
     import tsc_report
     flow = next((s for s in rep["sections"] if s["title"].startswith("1. Recruitment flow")), {"rows": []})
-    want = ("Mothers approached", "Screened for eligibility", "Consented mothers", "Randomised (babies)")
+    want = ("Pregnant women approached", "Screened for eligibility", "Consented mothers", "Randomised (babies)")
     picked = [(r[0], r[1]) for r in flow["rows"] if str(r[0]).startswith(want)]
     sae = next((s for s in rep["sections"] if s["title"].startswith("3. Serious")), {"rows": []})
     picked += [(r[0], r[1]) for r in sae["rows"][:1]]
@@ -97,7 +97,7 @@ def email_html(rep: dict) -> str:
 <p><b>At a glance</b> (cumulative from the trial start, as at the period end)</p>
 <table style="border-collapse:collapse;font-size:13px">{rows}</table>
 <p>The full report (recruitment flow, follow-up to the outcome end points, SAEs total and by site, recruitment
-graph with forecast; annex: sites, data completeness, outcomes and adverse events) is in the PDF, and can be generated for any period at <a href="{PORTAL_URL}">{PORTAL_URL}</a> (Ready reports, Monthly
+graph, site-wise screening and enrollment) is in the PDF, and can be generated for any period at <a href="{PORTAL_URL}">{PORTAL_URL}</a> (Ready reports, Monthly
 TSC report). Counts are pooled across study arms; no names.</p>
 <p style="color:#64748b;font-size:12px">Sent automatically on the 1st of each month to the TSC chair, the Global PI,
 the site PIs and the Project Scientist, with a copy to the DSMB chair for information. Do not reply; this mailbox

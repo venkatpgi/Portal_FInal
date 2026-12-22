@@ -60,6 +60,9 @@ function Bars({ chart }) {
 // Line chart (monthly TSC recruitment graph): x = labels, one line per
 // series (null = no point), dashed / dotted as the server says, optional target line.
 const LINE_COLOURS = ["#64748b", "#00132c", "#c2410c"];
+// a series may share another's colour (same_as: its index), e.g. the dotted continuation of a line
+export const lineColour = (series, i) =>
+  LINE_COLOURS[(series[i].same_as ?? i) % LINE_COLOURS.length];
 
 export function Lines({ chart }) {
   const W = 640, H = 240, L = 40, R = 10, T = 10, B = 34;
@@ -69,13 +72,18 @@ export function Lines({ chart }) {
   const x = i => L + (n > 1 ? (i * (W - L - R)) / (n - 1) : 0);
   const y = v => T + (H - T - B) * (1 - v / top);
   const ticks = [0, 0.25, 0.5, 0.75, 1].map(f => Math.round(top * f / 1.08));
-  const step = n > 18 ? 6 : 1;
+  const step = chart.tick_step || (n > 18 ? 6 : 1);
   return (
     <figure className="rr-chart rr-line">
       <figcaption>{chart.title}</figcaption>
       <div className="rr-legend">
         {chart.series.map((s, i) => (
-          <span key={s.name}><i style={{ background: LINE_COLOURS[i % LINE_COLOURS.length] }} />{s.name}</span>
+          <span key={s.name}>
+            <svg className="rr-legend-line" width="24" height="8" aria-hidden="true">
+              <line x1="0" x2="24" y1="4" y2="4" stroke={lineColour(chart.series, i)} strokeWidth={s.dash || s.dot ? 1.6 : 2.4}
+                strokeDasharray={s.dash ? "6 3" : s.dot ? "1.5 2.5" : undefined} />
+            </svg>{s.name}
+          </span>
         ))}
       </div>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={chart.title}>
@@ -85,8 +93,9 @@ export function Lines({ chart }) {
             <text x={L - 4} y={y(t) + 3} fontSize="9" textAnchor="end" fill="#475569">{t}</text>
           </g>
         ))}
-        {chart.labels.map((l, i) => ((i + 1) % step === 0 || i === 0) && (
-          <text key={l} x={x(i)} y={H - B + 12} fontSize="9" textAnchor="middle" fill="#475569">{l}</text>
+        {chart.labels.map((l, i) => (chart.tick_step ? (i % step === 0 || i === n - 1) : ((i + 1) % step === 0 || i === 0)) && (
+          <text key={`${l}-${i}`} x={x(i)} y={H - B + 12} fontSize="9" fill="#475569"
+            textAnchor={i === n - 1 && n > 1 ? "end" : i === 0 && n > 1 ? "start" : "middle"}>{l}</text>
         ))}
         {chart.x_title && <text x={(L + W - R) / 2} y={H - 4} fontSize="9" textAnchor="middle" fill="#475569">{chart.x_title}</text>}
         {chart.hline ? (
@@ -98,12 +107,40 @@ export function Lines({ chart }) {
         {chart.series.map((s, si) => {
           const pts = s.values.map((v, i) => (v === null || v === undefined ? null : `${x(i)},${y(v)}`)).filter(Boolean);
           return pts.length > 0 && (
-            <polyline key={s.name} points={pts.join(" ")} fill="none" stroke={LINE_COLOURS[si % LINE_COLOURS.length]}
+            <polyline key={s.name} points={pts.join(" ")} fill="none" stroke={lineColour(chart.series, si)}
               strokeWidth={s.dash || s.dot ? 1.6 : 2.4} strokeDasharray={s.dash ? "6 3" : s.dot ? "1.5 2.5" : undefined} />
           );
         })}
       </svg>
     </figure>
+  );
+}
+
+// CONSORT-style flow (Monthly TSC report, PI 2026-12-21): main boxes down the
+// left joined by arrows; each step's "not taken forward" box to the right of
+// the arrow below it. Same data as the PDF (ready_reports._consort_diagram).
+export function ConsortDiagram({ diagram }) {
+  const box = (b, cls) => (
+    <div className={`rrc-box ${cls}`}>
+      <strong>{b.text}: {b.n}</strong>
+      {(b.lines || []).map((l, i) => <div key={i}>{l}</div>)}
+    </div>
+  );
+  return (
+    <div className="rrc" aria-label="CONSORT flow diagram">
+      {diagram.steps.map((st, i) => (
+        <React.Fragment key={st.text}>
+          <div className="rrc-row">{box(st, "rrc-main")}<div /></div>
+          {i < diagram.steps.length - 1 && (
+            <div className={`rrc-row rrc-gap${st.side ? " rrc-has-side" : ""}`}>
+              <div className="rrc-arrow"><span>▼</span></div>
+              {st.side ? <div className="rrc-side-wrap"><span className="rrc-to">▶</span>{box(st.side, "rrc-side")}</div> : <div />}
+            </div>
+          )}
+        </React.Fragment>
+      ))}
+      {diagram.foot && <p className="rb-note">{diagram.foot}</p>}
+    </div>
   );
 }
 
@@ -358,6 +395,7 @@ export default function ReadyReports({ global, userSite }) {
                   setOpenOnly={setOpenOnly}
                   onSaved={(item, d) => setDecided(m => ({ ...m, [decisionKey(item)]: d }))} />
               ) : (
+              <div className={sec.diagram ? "rrc-beside" : undefined}>
               <div className="rb-table-wrap">
                 <table className="rb-table">
                   <thead><tr>{sec.columns.map(c => <th key={c}>{c}</th>)}</tr></thead>
@@ -367,6 +405,8 @@ export default function ReadyReports({ global, userSite }) {
                       : sec.rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{String(c)}</td>)}</tr>)}
                   </tbody>
                 </table>
+              </div>
+              {sec.diagram && <ConsortDiagram diagram={sec.diagram} />}
               </div>
               )}
             </div>
