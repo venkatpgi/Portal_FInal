@@ -13,7 +13,9 @@ import api from "./api/axios";
 import { useAuth } from "./context/AuthContext";
 import DashboardWorkspaceLayout from "./components/dashboard/DashboardWorkspaceLayout";
 import { canSeeDataQueries, isCentralReviewer } from "./utils/roles";
-import { siteShortCode } from "./utils/siteNames";
+import { SITE_ORDER, siteShortCode } from "./utils/siteNames";
+import { formatSiteName } from "./components/dashboard/siteLabels";
+import { groupQueries, groupQueriesBySite } from "./utils/dataQueryGroups";
 import "./DataQueries.css";
 import { formatDateToDDMMYYYY } from "./utils/datetime";
 
@@ -56,28 +58,6 @@ function recordLink(q) {
   return null;
 }
 
-// Baby-wise grouping (PI 2026-12-09): which baby (or mother / log entry)
-// a query is about, from its record. Enrollment and range keys start with
-// the enrollment ID ("01-D-901", "01-D-901/e_temp_skin", "01-D-901/followup/..").
-function babyOf(q) {
-  const key = String(q.record_key || "");
-  if (q.record_type === "enrollment" || q.record_type === "range") {
-    const eid = key.split(/[/|]/)[0];
-    if (eid.startsWith("birth#")) return { key: eid, label: `Form B #${eid.slice(6)} (no enrollment ID yet)` };
-    return { key: eid, label: eid };
-  }
-  if (q.record_type === "screening") return { key: `screening:${key}`, label: `Mother, Form A ${key}` };
-  if (q.record_type === "ga_check") return { key: `ga:${key}`, label: `Gestation log entry #${key}` };
-  if (q.record_type === "birth_log") return { key: `birth:${key}`, label: `Birth log entry #${key}` };
-  return { key: `${q.record_type}:${key}`, label: key || "Other" };
-}
-
-const ts = (iso) => (iso ? new Date(iso.endsWith("Z") ? iso : `${iso}Z`).getTime() : Infinity);
-// Earliest due first (follows the baby's own timeline), then oldest raised,
-// then by title so Form C, D, E... sit in order.
-const byTime = (a, b) => ts(a.due_at) - ts(b.due_at) || ts(a.first_seen_at) - ts(b.first_seen_at)
-  || String(a.title || "").localeCompare(String(b.title || "")) || a.id - b.id;
-
 export default function DataQueries() {
   const { user } = useAuth();
   const central = isCentralReviewer(user);
@@ -94,6 +74,15 @@ export default function DataQueries() {
   const [busy, setBusy] = useState(null);
   const [groupBy, setGroupBy] = useState(() => localStorage.getItem("dq_group_by") || "baby");
   const changeGroupBy = (v) => { setGroupBy(v); localStorage.setItem("dq_group_by", v); };
+  // Reviewers who see every site: each site on its own ("yes"), all sites
+  // together ("no"), or one site only (its code).
+  const [siteView, setSiteView] = useState(() => {
+    const v = localStorage.getItem("dq_by_site");
+    return v === "no" || SITE_ORDER.includes(v) ? v : "yes";
+  });
+  const changeSiteView = (v) => { setSiteView(v); localStorage.setItem("dq_by_site", v); };
+  const oneSite = central && SITE_ORDER.includes(siteView) ? siteView : null;
+  const bySite = central && siteView !== "no";
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -129,21 +118,19 @@ export default function DataQueries() {
     }
   };
 
-  // [key, heading, queries]: by baby (oldest problem first, babies by their
-  // oldest problem) or by problem type as before.
-  const groups = useMemo(() => {
-    const g = new Map();
-    rows.filter(SHOW[show].keep).forEach((q) => {
-      const { key, label } = groupBy === "baby" ? babyOf(q) : { key: q.area || "Other", label: q.area || "Other" };
-      if (!g.has(key)) g.set(key, [key, label, []]);
-      g.get(key)[2].push(q);
-    });
-    const list = [...g.values()];
-    list.forEach(([, , qs]) => qs.sort(byTime));
-    if (groupBy === "baby") list.sort((a, b) => byTime(a[2][0], b[2][0]));
-    return list;
-  }, [rows, show, groupBy]);
-  const shown = groups.reduce((n, [, , qs]) => n + qs.length, 0);
+  // [site, count, groups]: one entry per site when split by site, else a
+  // single entry with every site's queries (utils/dataQueryGroups.js).
+  const sites = useMemo(() => {
+    const kept = rows.filter(SHOW[show].keep);
+    if (oneSite) {
+      const mine = kept.filter((q) => q.site_name === oneSite);
+      return [[oneSite, mine.length, groupQueries(mine, groupBy)]];
+    }
+    return bySite ? groupQueriesBySite(kept, groupBy) : [[null, kept.length, groupQueries(kept, groupBy)]];
+  }, [rows, show, groupBy, bySite, oneSite]);
+  const shown = sites.reduce((n, [, count]) => n + count, 0);
+  // the Site column / heading tag only when sites are mixed together
+  const mixedSites = central && !bySite;
 
   const Tile = ({ to, className, label, icon: Icon, n }) => (
     <button type="button" className={`dqy-tile ${className || ""} ${show === to ? "dqy-tile--on" : ""}`}
@@ -196,6 +183,13 @@ export default function DataQueries() {
             <option value="baby">Group by baby</option>
             <option value="type">Group by problem type</option>
           </select>
+          {central && (
+            <select value={siteView} onChange={(e) => changeSiteView(e.target.value)} aria-label="Sites">
+              <option value="yes">Each site separately</option>
+              <option value="no">All sites together</option>
+              {SITE_ORDER.map((s) => <option key={s} value={s}>{formatSiteName(s)}</option>)}
+            </select>
+          )}
           <button type="button" className="dqy-refresh" onClick={load} disabled={loading}>
             <RefreshCw size={14} aria-hidden="true" />
             {loading ? "Loading…" : "Refresh"}
@@ -203,88 +197,100 @@ export default function DataQueries() {
         </div>
 
         {error && <div className="dqy-error">{error}</div>}
-        {!loading && shown === 0 && (
+        {!loading && shown === 0 && !bySite && (
           <div className="dqy-empty">No queries{show === "all" ? "" : `: ${SHOW[show].label.toLowerCase()}`}.</div>
         )}
 
-        {groups.map(([key, heading, qs]) => (
-          <section key={key} className="dqy-group">
-            <h3>{heading} <span>({qs.length})</span>
-              {groupBy === "baby" && central && qs[0].site_name && <span> · {siteShortCode(qs[0].site_name)}</span>}
-            </h3>
-            <table className="dqy-table">
-              <thead>
-                <tr>
-                  <th aria-label="Age" />
-                  {central && groupBy !== "baby" && <th>Site</th>}
-                  <th>Problem</th>
-                  <th>Raised</th>
-                  <th>Due</th>
-                  <th>Status</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {qs.map((q) => {
-                  const link = recordLink(q);
-                  return (
-                    <tr key={q.id}>
-                      <td><span className={`dqy-dot dqy-dot--${q.colour || "none"}`} title={q.colour === "red" ? "Over 7 days" : q.colour === "amber" ? "Over 72 hours" : ""} /></td>
-                      {central && groupBy !== "baby" && <td>{siteShortCode(q.site_name) || "—"}</td>}
-                      <td>
-                        <div className="dqy-title">
-                          {groupBy === "baby" && q.area && <span className="dqy-area">{q.area}</span>}
-                          {q.title}
-                          {q.needs_second_signoff && <span className="dqy-tag">2nd sign-off</span>}
-                        </div>
-                        <div className="dqy-detail">{q.detail}</div>
-                        {link && <Link className="dqy-link" to={link}>Open entry #{q.record_key}</Link>}
-                        {q.confirmed_reason && (
-                          <div className="dqy-reason">Confirmed by {q.confirmed_by}: {q.confirmed_reason}</div>
-                        )}
-                        {confirming === q.id && (
-                          <div className="dqy-confirm">
-                            <textarea
-                              value={reason}
-                              onChange={(e) => setReason(e.target.value)}
-                              placeholder="Why the data is correct (required)"
-                              rows={2}
-                            />
-                            <div>
-                              <button type="button" disabled={busy === q.id || reason.trim().length < 5}
-                                onClick={() => act(q, "confirm-correct", { reason })}>Confirm correct</button>
-                              <button type="button" className="dqy-ghost" onClick={() => { setConfirming(null); setReason(""); }}>Cancel</button>
-                            </div>
-                          </div>
-                        )}
-                      </td>
-                      <td className="dqy-nowrap">{fmtDate(q.first_seen_at)}</td>
-                      <td className="dqy-nowrap">{fmtDate(q.due_at)}</td>
-                      <td className="dqy-nowrap">
-                        <span className={`dqy-status dqy-status--${q.status || "open"}`}>
-                          {STATUS_LABEL[q.status] || q.status}
-                        </span>
-                      </td>
-                      <td className="dqy-actions">
-                        {q.status === "open" && (
-                          <button type="button" disabled={busy === q.id} onClick={() => act(q, "acknowledge")}>Acknowledge</button>
-                        )}
-                        {["open", "acknowledged"].includes(q.status) && confirming !== q.id && (
-                          <button type="button" className="dqy-ghost" onClick={() => { setConfirming(q.id); setReason(""); }}>Data is correct…</button>
-                        )}
-                        {q.status === "awaiting_signoff" && central && (
-                          <>
-                            <button type="button" disabled={busy === q.id} onClick={() => act(q, "signoff")}>Sign off</button>
-                            <button type="button" className="dqy-ghost" disabled={busy === q.id} onClick={() => act(q, "reject-confirmation")}>Reopen</button>
-                          </>
-                        )}
-                      </td>
+        {sites.map(([site, count, groups]) => (
+          <div key={site ?? "all"} className={site == null ? undefined : "dqy-site"}>
+            {site != null && (
+              <h2 className="dqy-site-heading">{site ? formatSiteName(site) : "No site"} <span>({count})</span></h2>
+            )}
+            {site != null && count === 0 && !loading && (
+              <div className="dqy-site-none">
+                {show === "open" ? "No open queries." : `No queries${show === "all" ? "" : `: ${SHOW[show].label.toLowerCase()}`}.`}
+              </div>
+            )}
+            {groups.map(([key, heading, qs]) => (
+              <section key={key} className="dqy-group">
+                <h3>{heading} <span>({qs.length})</span>
+                  {groupBy === "baby" && mixedSites && qs[0].site_name && <span> · {siteShortCode(qs[0].site_name)}</span>}
+                </h3>
+                <table className="dqy-table">
+                  <thead>
+                    <tr>
+                      <th aria-label="Age" />
+                      {mixedSites && groupBy !== "baby" && <th>Site</th>}
+                      <th>Problem</th>
+                      <th>Raised</th>
+                      <th>Due</th>
+                      <th>Status</th>
+                      <th />
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </section>
+                  </thead>
+                  <tbody>
+                    {qs.map((q) => {
+                      const link = recordLink(q);
+                      return (
+                        <tr key={q.id}>
+                          <td><span className={`dqy-dot dqy-dot--${q.colour || "none"}`} title={q.colour === "red" ? "Over 7 days" : q.colour === "amber" ? "Over 72 hours" : ""} /></td>
+                          {mixedSites && groupBy !== "baby" && <td>{siteShortCode(q.site_name) || "—"}</td>}
+                          <td>
+                            <div className="dqy-title">
+                              {groupBy === "baby" && q.area && <span className="dqy-area">{q.area}</span>}
+                              {q.title}
+                              {q.needs_second_signoff && <span className="dqy-tag">2nd sign-off</span>}
+                            </div>
+                            <div className="dqy-detail">{q.detail}</div>
+                            {link && <Link className="dqy-link" to={link}>Open entry #{q.record_key}</Link>}
+                            {q.confirmed_reason && (
+                              <div className="dqy-reason">Confirmed by {q.confirmed_by}: {q.confirmed_reason}</div>
+                            )}
+                            {confirming === q.id && (
+                              <div className="dqy-confirm">
+                                <textarea
+                                  value={reason}
+                                  onChange={(e) => setReason(e.target.value)}
+                                  placeholder="Why the data is correct (required)"
+                                  rows={2}
+                                />
+                                <div>
+                                  <button type="button" disabled={busy === q.id || reason.trim().length < 5}
+                                    onClick={() => act(q, "confirm-correct", { reason })}>Confirm correct</button>
+                                  <button type="button" className="dqy-ghost" onClick={() => { setConfirming(null); setReason(""); }}>Cancel</button>
+                                </div>
+                              </div>
+                            )}
+                          </td>
+                          <td className="dqy-nowrap">{fmtDate(q.first_seen_at)}</td>
+                          <td className="dqy-nowrap">{fmtDate(q.due_at)}</td>
+                          <td className="dqy-nowrap">
+                            <span className={`dqy-status dqy-status--${q.status || "open"}`}>
+                              {STATUS_LABEL[q.status] || q.status}
+                            </span>
+                          </td>
+                          <td className="dqy-actions">
+                            {q.status === "open" && (
+                              <button type="button" disabled={busy === q.id} onClick={() => act(q, "acknowledge")}>Acknowledge</button>
+                            )}
+                            {["open", "acknowledged"].includes(q.status) && confirming !== q.id && (
+                              <button type="button" className="dqy-ghost" onClick={() => { setConfirming(q.id); setReason(""); }}>Data is correct…</button>
+                            )}
+                            {q.status === "awaiting_signoff" && central && (
+                              <>
+                                <button type="button" disabled={busy === q.id} onClick={() => act(q, "signoff")}>Sign off</button>
+                                <button type="button" className="dqy-ghost" disabled={busy === q.id} onClick={() => act(q, "reject-confirmation")}>Reopen</button>
+                              </>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </section>
+            ))}
+          </div>
         ))}
       </div>
     </DashboardWorkspaceLayout>
