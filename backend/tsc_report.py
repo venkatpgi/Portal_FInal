@@ -559,8 +559,8 @@ def flow_section(d: dict) -> dict:
 
     approached, screened, eligible, refused = b(1), b(3), b(5), b(6)
     consented = lambda ss: box(cons, 5, ss) - box(cons, 6, ss)  # noqa: E731  as the CONSORT
-    # eligible consented mothers not yet delivered: consented - mothers with a Form B. (The CONSORT's
-    # 'No Form B yet' also holds mothers with an exclusion whose consent was recorded as Yes.)
+    # eligible consented mothers not yet delivered: consented - mothers with a Form B. A mother with an
+    # exclusion recorded after her consent (exclusion_after_consent.py) is under Excluded, never here.
     awaiting = lambda ss: max(0, consented(ss) - fbc("mothers")(ss))  # noqa: E731
     # Approached (box 1) = not included + missed + in range, not yet screened + screened (box 3).
     # Births known only from the Log of All Births ('Never checked') are NOT in box 1: shown apart.
@@ -570,6 +570,7 @@ def flow_section(d: dict) -> dict:
     missed, never = sb(2, "Missed"), sb(2, "Never checked")
     pending = lambda ss: max(0, approached(ss) - screened(ss) - not_incl(ss) - missed(ss))  # noqa: E731
     excluded, ex_ga, born, ppv = b(4), sb(4, "GA outside"), fbc("born"), fbc("ppv")
+    ex_after = sb(4, "Of these, exclusion found after consent")
     rand, ppv_nr, err = b(8), fbc("ppv_not_rand"), sb(8, "Randomised in error")
     refusal = split_reasons(cons, 6)
 
@@ -593,7 +594,9 @@ def flow_section(d: dict) -> dict:
         line("Screened for eligibility", screened, approached),
         line("Excluded after screening", excluded, screened),
         line("    met an exclusion criterion", sb(4, "Met exclusion")),
-    ] + ([line("    gestation found outside the range at screening", ex_ga)] if T(ex_ga) else []) + [
+    ] + ([line("        of these, found after consent was taken (consent no longer valid)", ex_after)]
+         if T(ex_after) else []) + (
+        [line("    gestation found outside the range at screening", ex_ga)] if T(ex_ga) else []) + [
         line("Eligible mothers", eligible, screened),
         line("Refused consent", refused, eligible),
         [f"    reasons (a mother may give more than one): {reasons_text(refusal)}", ""] + blank,
@@ -628,6 +631,7 @@ def flow_section(d: dict) -> dict:
         {"text": "Screened for eligibility", "n": np_(screened, approached),
          "side": {"text": "Excluded after screening", "n": np_(excluded, screened),
                   "lines": [f"met an exclusion criterion: {T(sb(4, 'Met exclusion'))}"]
+                  + ([f"- found after consent was taken: {T(ex_after)}"] if T(ex_after) else [])
                   + ([f"gestation found outside the range at screening: {T(ex_ga)}"] if T(ex_ga) else [])}},
         {"text": "Eligible mothers", "n": np_(eligible, screened),
          "side": {"text": "Refused consent", "n": np_(refused, eligible), "lines": [reasons_text(refusal)]}},

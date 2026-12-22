@@ -28,6 +28,11 @@ import { sanitizeScreeningCreatePayload } from "./utils/screeningPayload";
 import { printPatientPdf } from "./utils/printPatientPdf";
 import { PERSON_NAME_FIELDS, stripDigits, toPersonNameCase } from "./utils/personName";
 import { nameWithoutDr } from "./utils/completedByDesignation";
+import {
+  CONSENT_FIELDS,
+  exclusionAfterConsentPrompt, formHasExclusionAfterConsent, exclusionsInWords,
+  exclusionAfterConsentMessage, LOCK_REASON as EXCLUSION_AFTER_CONSENT_LOCK,
+} from "./utils/exclusionAfterConsent";
 import { mobilePairErrors, PRIMARY_MOBILE_LABEL, SECONDARY_MOBILE_LABEL } from "./utils/mobileNumbers";
 
 /* ─── YesNoToggle — animated sliding segment ──────────────── */
@@ -212,6 +217,8 @@ export default function ScreeningForm() {
   const [missingFields,    setMissingFields]    = useState([]);
   const [showConsentModal, setShowConsentModal] = useState(false);
   const [consentMessage,   setConsentMessage]   = useState("");
+  /* Popup: an A4 exclusion answered Yes after consent (utils/exclusionAfterConsent.js) */
+  const [exclAfterConsent, setExclAfterConsent] = useState(null);
   const [showDraftModal,   setShowDraftModal]   = useState(false);
   const [showSaveSuccess,  setShowSaveSuccess]  = useState(false);
   const [dataLoaded,       setDataLoaded]       = useState(false);
@@ -522,13 +529,14 @@ export default function ScreeningForm() {
         (d.consent_given && !consentOk);
       if (shouldLock) {
         localStorage.setItem("enrollment_locked", "true");
-        if (gaOut || d.screening_status === "Screen Failure") {
+        if (d.exclusion_present && !gaOut) {
+          localStorage.setItem("enrollment_lock_reason",
+            d.consent_given === "Yes" ? EXCLUSION_AFTER_CONSENT_LOCK : "exclusion");
+        } else if (gaOut || d.screening_status === "Screen Failure") {
           localStorage.setItem(
             "enrollment_lock_reason",
             (d.gestation_known === "No" && d.ga_source === "Neither") ? "ga_unknown" : "ga_out_of_range"
           );
-        } else if (d.exclusion_present) {
-          localStorage.setItem("enrollment_lock_reason", "exclusion");
         } else {
           localStorage.setItem("enrollment_lock_reason", "consent");
         }
@@ -775,6 +783,8 @@ export default function ScreeningForm() {
   const gestationPathComplete = formData.best_ga_weeks !== "" && formData.best_ga_weeks != null;
   const anyExclusionYes = ["exclusion_anomaly","fetal_hydrops","decision_forego_resus","iufd","insufficient_time"]
     .some(k => formData[k] === "Yes");
+  /* Exclusion Yes after consent: the consent is no longer valid and A5 is locked */
+  const consentLocked = formHasExclusionAfterConsent(formData);
   const allExclusionAnswered = ["exclusion_anomaly","fetal_hydrops","decision_forego_resus","iufd","insufficient_time"]
     .every(k => formData[k] === "Yes" || formData[k] === "No");
   const displayWeeks = formData.best_ga_weeks;
@@ -793,6 +803,13 @@ export default function ScreeningForm() {
   const handleChange = e => {
     const { name, value } = e.target;
     const newErrors = { ...errors };
+
+    /* A5 is locked while an exclusion is Yes after consent */
+    if (consentLocked && CONSENT_FIELDS.includes(name)) return;
+
+    /* An exclusion answered Yes after consent: say what this changes (consent no longer valid) */
+    const exclPrompt = exclusionAfterConsentPrompt(name, value, formData);
+    if (exclPrompt) setExclAfterConsent(exclPrompt);
 
     /* Name fields: allow letters (any language), spaces, apostrophe, hyphen, period.
        The old /[^a-zA-Z ]/ filter stripped Indian-script and accented names to "" —
@@ -1375,6 +1392,15 @@ export default function ScreeningForm() {
     }
     const ok = await saveForm();
     if (!ok) return;
+    if (formHasExclusionAfterConsent(formData)) {
+      /* Consent no longer valid; the baby is excluded, Form B onwards stays locked */
+      localStorage.setItem("enrollment_locked", "true");
+      localStorage.setItem("enrollment_lock_reason", EXCLUSION_AFTER_CONSENT_LOCK);
+      window.dispatchEvent(new Event("storage"));
+      setConsentMessage(exclusionAfterConsentMessage(exclusionsInWords(formData), formData.consent_datetime));
+      setShowConsentModal(true);
+      return;
+    }
     if (formData.consent_given !== "Yes") {
       localStorage.setItem("enrollment_locked","true");
       localStorage.setItem("enrollment_lock_reason", "consent");
@@ -1893,7 +1919,12 @@ export default function ScreeningForm() {
                   <YesNoToggle label="19. IUFD"
                     name="iufd" value={formData.iufd} onChange={handleChange} disabled={!isFieldEditable} eligibleWhen="No"/>
 
-                  {anyExclusionYes && (
+                  {anyExclusionYes && formHasExclusionAfterConsent(formData) && (
+                    <div className="alert-danger" style={{marginTop:16}} data-testid="exclusion-after-consent-note">
+                      {exclusionAfterConsentMessage(exclusionsInWords(formData), formData.consent_datetime)}
+                    </div>
+                  )}
+                  {anyExclusionYes && !formHasExclusionAfterConsent(formData) && (
                     <div className="alert-danger" style={{marginTop:16}}>
                       ❌ Exclusion criteria present — participant is not fit for consent. End participation.
                     </div>
@@ -1931,8 +1962,20 @@ export default function ScreeningForm() {
                       <CheckSquare size={15} className="section-header-icon"/>
                       <h3>A5 · Consent Process</h3>
                     </div>
+                    {consentLocked && (
+                      <span className="badge-not-eligible" style={{fontSize:12, padding:"4px 10px"}}>
+                        🔒 Consent locked
+                      </span>
+                    )}
                   </div>
                   <div className="form-section-body">
+                    {consentLocked && (
+                      <div className="alert-danger" style={{marginBottom:16}} data-testid="consent-locked-note">
+                        🔒 Consent locked: an exclusion criterion was recorded after consent was taken, so the consent is
+                        no longer valid and cannot be changed.
+                      </div>
+                    )}
+                    <fieldset disabled={consentLocked} style={{border:0, padding:0, margin:0, minWidth:0}}>
 
                     {/* 20. Consent — half width */}
                     <div className="form-grid-2">
@@ -2088,7 +2131,7 @@ export default function ScreeningForm() {
                         </p>
                         <SignaturePad
                           value={formData.consent_signature_image}
-                          disabled={!isFieldEditable}
+                          disabled={!isFieldEditable || consentLocked}
                           onChange={(dataUrl) => set({
                             consent_signature_image: dataUrl || "",
                             consent_signature_captured_at: dataUrl ? toDateTimeLocalValue(new Date()) : "",   // IST wall clock, not UTC
@@ -2143,6 +2186,7 @@ export default function ScreeningForm() {
                       </div>
                     )}
 
+                    </fieldset>
                   </div>
                 </div>
               )}
@@ -2313,6 +2357,30 @@ export default function ScreeningForm() {
               </button>
             </div>
 
+          </div>
+        </div>
+      )}
+
+      {/* Exclusion answered Yes after consent: what changed and why */}
+      {exclAfterConsent && (
+        <div className="consent-overlay" role="dialog" aria-modal="true" aria-labelledby="excl-after-consent-title">
+          <div className="consent-modal">
+            <h2 id="excl-after-consent-title">{exclAfterConsent.title}</h2>
+            <p>{exclAfterConsent.message}</p>
+            <p>Save Form A to record it. If it was chosen by mistake, undo it.</p>
+            <div style={{display:"flex", gap:10, justifyContent:"center"}}>
+              <button type="button" className="consent-btn" style={{background:"#f1f5f9", color:"#374151"}}
+                onClick={() => {
+                  const { name, previous } = exclAfterConsent;
+                  setExclAfterConsent(null);
+                  handleChange({ target: { name, value: previous } });
+                }}>
+                Undo
+              </button>
+              <button type="button" className="consent-btn" onClick={() => setExclAfterConsent(null)}>
+                Keep the exclusion
+              </button>
+            </div>
           </div>
         </div>
       )}
