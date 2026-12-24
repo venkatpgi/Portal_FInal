@@ -38,7 +38,7 @@ import {
 import ModernTimeInput from "./components/ModernTimeInput";
 import FieldLogicBadge, { FieldLogicLegend } from "./components/FieldLogicBadge";
 import { withClearedFields } from "./utils/formBClearedFields";
-import { clampBeforeBirth, cordClampMessage, ppvTotalNote, spo2TimeNote } from "./utils/formBTimeChecks";
+import { clampBeforeBirth, cordClampMessage, deferredClampNote, ppvTotalNote, spo2TimeNote } from "./utils/formBTimeChecks";
 
 /* ── Safe localStorage helpers ──
    localStorage.setItem coerces its value with String(), so
@@ -692,31 +692,41 @@ export default function BirthResuscitationForm() {
     const match = String(value).match(/^(\d{1,3}):([0-5]\d)$/);
     return match ? Number(match[1]) * 60 + Number(match[2]) : null;
   };
-  /** Field 45 (seconds) must not exceed field 57 (MM:SS APGAR timer). */
+  /** 45. Total time for resuscitation: whole seconds (user 2026-12-24, was
+   *  MM:SS); an old MM:SS value is still read. */
+  const resusSeconds = value => {
+    const s = String(value ?? "").trim();
+    if (/^\d{1,4}$/.test(s)) return Number(s);
+    return durationToSeconds(s);
+  };
+  /** 36 (seconds) must not exceed 45 (seconds). */
   const spontaneousExceedsApgar = (resp, total) => {
     if (isResusFailureNa(resp) || isResusFailureNa(total)) return false;
     const r = optionalNum(resp);
-    const t = durationToSeconds(formatDurationMs(total));
+    const t = resusSeconds(total);
     return r != null && t != null && r > t;
   };
-  /** Field 28 (PPV duration, sec) must not be shorter than field 36 (time to
-   *  spontaneous respiratory efforts, sec): PI 2026-12-08. */
-  const ppvShorterThanEfforts = (ppv, resp) => {
+  /** Field 36 (time to spontaneous respiratory efforts, sec) must be equal to
+   *  or more than field 28 (PPV duration, sec): user 2026-12-18 (was the other
+   *  way round, PI 2026-12-08). */
+  const ppvLongerThanEfforts = (ppv, resp) => {
     if (isResusFailureNa(resp)) return false;
     const p = optionalNum(ppv);
     const r = optionalNum(resp);
-    return p != null && r != null && p < r;
+    return p != null && r != null && p > r;
   };
   /** 36 holds a real time (not N/A): the baby responded, so 43.
    *  Resuscitation failure = Yes would be a mismatch (PI 2026-12-08). */
   const babyMadeEfforts =
     !isResusFailureNa(formData.time_to_respiration)
     && optionalNum(formData.time_to_respiration) != null;
-  const PPV_EFFORTS_MSG = "28. Duration of PPV must be ≥ 36. Time to spontaneous respiratory efforts";
+  const PPV_EFFORTS_MSG = "28. Duration of PPV must be ≤ 36. Time to spontaneous respiratory efforts";
   // B5 (user 2026-12-12): warnings, Save asks once (utils/formBTimeChecks.js)
   const spo2TimeText = spo2TimeNote(formData.spo2_5min, formatDurationMs(formData.time_to_spo2_80));
-  const ppvTotalText = ppvTotalNote(formData.ppv_duration, formData.total_resus_time === RESUS_FAILURE_NA
-    ? RESUS_FAILURE_NA : formatDurationMs(formData.total_resus_time));
+  const ppvTotalText = ppvTotalNote(formData.ppv_duration, formData.total_resus_time);
+  // User 2026-12-18: Deferred clamping with the cord clamped under 30 sec after birth
+  const deferredClampText = formData.placental_transfusion === "Yes"
+    ? deferredClampNote(formData.transfusion_method, formData.cord_clamp_time) : "";
 
   useEffect(() => {
     if (siteName === "IOG" && formData.baby_admission_no !== formData.baby_uid) {
@@ -1068,8 +1078,8 @@ export default function BirthResuscitationForm() {
       spo2_exit_trial_gas: optionalNumInRange(fd.spo2_exit_trial_gas, 1, 100),
       total_resus_time:    (() => {
         if (isResusFailureNa(fd.total_resus_time)) return RESUS_FAILURE_NA;
-        const formatted = formatDurationMs(fd.total_resus_time);
-        return formatted || null;
+        const sec = resusSeconds(fd.total_resus_time);
+        return sec == null ? null : String(sec);
       })(),
       reason_exit_trial_gas: fd.reason_exit_trial_gas==="Other"
         ? fd.reason_exit_trial_gas_other : fd.reason_exit_trial_gas,
@@ -1261,15 +1271,15 @@ export default function BirthResuscitationForm() {
         if(formData.time_to_respiration && optionalNum(formData.time_to_respiration)===null)
           add("B4. Time to Respiratory Efforts must be a whole number of seconds", "time_to_respiration");
         if(spontaneousExceedsApgar(formData.time_to_respiration, formData.total_resus_time))
-          add("B4. Time to spontaneous respiratory efforts must be ≤ 45. Total time from APGAR timer", "time_to_respiration");
-        if(formData.randomised!=="No" && ppvShorterThanEfforts(formData.ppv_duration, formData.time_to_respiration))
+          add("B4. Time to spontaneous respiratory efforts must be ≤ 45. Total time for resuscitation", "time_to_respiration");
+        if(formData.randomised!=="No" && ppvLongerThanEfforts(formData.ppv_duration, formData.time_to_respiration))
           add("B4. " + PPV_EFFORTS_MSG, "ppv_duration");
       }
       if(formData.time_to_spo2_80 && durationToSeconds(formatDurationMs(formData.time_to_spo2_80))===null)
         add("B4. Time to SpO2 >80% must be MM:SS", "time_to_spo2_80");
       if (formData.resus_failure !== "Yes") {
-        if(formData.total_resus_time && durationToSeconds(formatDurationMs(formData.total_resus_time))===null)
-          add("B6. Total time from APGAR timer must be MM:SS", "total_resus_time");
+        if(formData.total_resus_time && resusSeconds(formData.total_resus_time)===null)
+          add("B6. Total time for resuscitation must be a whole number of seconds", "total_resus_time");
       }
       if(!formData.cord_blood_done) add("B6. Cord Blood Analysis",     "cord_blood_done");
       if(formData.cord_blood_done==="No" && !formData.cord_blood_within_1hr)
@@ -1337,7 +1347,7 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
     }
     // B5 (user 2026-12-12): SpO2 vs time to SpO2 > 80%, PPV vs total time.
     // Save asks once for the same answers; a data query follows if saved.
-    const timeNotes = [spo2TimeText, ppvTotalText].filter(Boolean);
+    const timeNotes = [spo2TimeText, ppvTotalText, deferredClampText].filter(Boolean);
     if (timeNotes.length && timeCheckedRef.current !== timeNotes.join("|")) {
       if (!window.confirm(`${timeNotes.join("\n")}\n\nOK = save as it is (a data query will be raised), Cancel = go back and check.`)) {
         document.querySelector(".cross-check-warn")?.scrollIntoView({ block: "center" });
@@ -1763,15 +1773,15 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
             ? RESUS_FAILURE_NA
             : (d.time_to_respiration != null ? String(d.time_to_respiration) : ""),
           time_to_spo2_80:     secondsToDuration(d.time_to_spo2_80),
-          // Field 57: MM:SS string (legacy integer minutes → "MM:00")
+          // 45: whole seconds (user 2026-12-24); an old MM:SS value is shown in seconds
           total_resus_time: (() => {
             if (d.resus_failure === true) return RESUS_FAILURE_NA;
             const v = d.total_resus_time;
             if (v == null || v === "") return p.total_resus_time || "";
             const s = String(v).trim();
             if (isResusFailureNa(s)) return RESUS_FAILURE_NA;
-            if (/^\d{1,3}$/.test(s)) return formatDurationMs(`${Number(s)}:00`);
-            return formatDurationMs(s);
+            const sec = resusSeconds(s);
+            return sec == null ? s : String(sec);
           })(),
           blender_stopped: d.resus_failure === true
             ? RESUS_FAILURE_NA
@@ -2836,13 +2846,13 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
                         </select>
                       </div>
                       <div className="form-group">
-                        <label>28. Duration of PPV (sec){requiredMark} <span className="field-note">from APGAR timer</span> <FieldLogicBadge type="validated" title="Must be ≥ 36. Time to spontaneous respiratory efforts (PI 2026-12-08)" /></label>
+                        <label>28. Duration of PPV (sec){requiredMark} <FieldLogicBadge type="validated" title="Must be ≤ 36. Time to spontaneous respiratory efforts (user 2026-12-18)" /></label>
                         <input type="text" name="ppv_duration" value={formData.ppv_duration||""}
                           inputMode="numeric" maxLength={4} placeholder="seconds" readOnly={!isFieldEditable}
-                          className={ppvShorterThanEfforts(formData.ppv_duration, formData.time_to_respiration) ? "input-error" : ""}
+                          className={ppvLongerThanEfforts(formData.ppv_duration, formData.time_to_respiration) ? "input-error" : ""}
                           onChange={e=>{if(/^\d{0,4}$/.test(e.target.value))set({ppv_duration:e.target.value});}}/>
-                        {ppvShorterThanEfforts(formData.ppv_duration, formData.time_to_respiration) && (
-                          <div className="field-error">Must be ≥ 36. Time to spontaneous respiratory efforts ({formData.time_to_respiration} sec)</div>
+                        {ppvLongerThanEfforts(formData.ppv_duration, formData.time_to_respiration) && (
+                          <div className="field-error">Must be ≤ 36. Time to spontaneous respiratory efforts ({formData.time_to_respiration} sec)</div>
                         )}
                         {ppvTotalText && <div className="cross-check-warn" role="alert">{ppvTotalText}</div>}
                       </div>
@@ -2863,7 +2873,7 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
                     <div className="followup-box">
                       <div className="form-grid-2">
                         <div className="form-group">
-                          <label>30 (<span className="crf-subnum">a</span>). Duration of CC (sec){requiredMark} <span className="field-note">from APGAR timer</span></label>
+                          <label>30 (<span className="crf-subnum">a</span>). Duration of CC (sec){requiredMark}</label>
                           <input type="text" name="cc_duration" value={formData.cc_duration||""}
                             inputMode="numeric" maxLength={4} placeholder="seconds" readOnly={!isFieldEditable}
                             onChange={e=>{if(/^\d{0,4}$/.test(e.target.value))set({cc_duration:e.target.value});}}/>
@@ -2976,6 +2986,7 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
                         readOnly tabIndex={-1}
                         className={`readonly-input${errors.cord_clamp_time ? " input-error" : ""}`}/>
                       {errors.cord_clamp_time&&<div className="field-error">{errors.cord_clamp_time}</div>}
+                      {deferredClampText && <div className="cross-check-warn" role="alert">{deferredClampText}</div>}
                       {!formData.time_of_birth && (formData.cord_clamp_timestamp || formData.cord_clamp_time) && (
                         <div className="field-error">Enter 11. Time of Birth first to auto-calculate.</div>
                       )}
@@ -2986,11 +2997,11 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
                   {/* Timings 36–38 */}
                   <div className="form-grid-2" style={{marginTop:16}}>
                     <div className="form-group">
-                      <label>36. Time to spontaneous respiratory efforts <span className="field-note">(fill from Stop watch / Apgar timer)</span> <FieldLogicBadge type="validated" title="Must be ≤ 45. Total time from APGAR timer, and ≤ 28. Duration of PPV" /></label>
+                      <label>36. Time to spontaneous respiratory efforts <span className="field-note">(fill from Stop watch / Apgar timer)</span> <FieldLogicBadge type="validated" title="Must be ≤ 45. Total time for resuscitation, and ≥ 28. Duration of PPV" /></label>
                       <input type="text" name="time_to_respiration" value={formData.time_to_respiration||""}
                         inputMode="numeric" maxLength={4} placeholder="Enter seconds"
                         readOnly={!isFieldEditable || formData.resus_failure === "Yes"}
-                        className={(errors.time_to_respiration || spontaneousExceedsApgar(formData.time_to_respiration, formData.total_resus_time) || ppvShorterThanEfforts(formData.ppv_duration, formData.time_to_respiration)) ? "input-error" : ""}
+                        className={(errors.time_to_respiration || spontaneousExceedsApgar(formData.time_to_respiration, formData.total_resus_time) || ppvLongerThanEfforts(formData.ppv_duration, formData.time_to_respiration)) ? "input-error" : ""}
                         onChange={e => {
                           const v = e.target.value;
                           if (v !== "" && !/^\d{1,4}$/.test(v)) return;
@@ -2998,13 +3009,13 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
                           setErrors(p => ({
                             ...p,
                             time_to_respiration: spontaneousExceedsApgar(v, formData.total_resus_time)
-                              ? "Must be ≤ 45. Total time from APGAR timer"
+                              ? "Must be ≤ 45. Total time for resuscitation"
                               : "",
                           }));
                         }}/>
                       {errors.time_to_respiration && <div className="field-error">{errors.time_to_respiration}</div>}
-                      {ppvShorterThanEfforts(formData.ppv_duration, formData.time_to_respiration) && (
-                        <div className="field-error">Must be ≤ 28. Duration of PPV ({formData.ppv_duration} sec)</div>
+                      {ppvLongerThanEfforts(formData.ppv_duration, formData.time_to_respiration) && (
+                        <div className="field-error">Must be ≥ 28. Duration of PPV ({formData.ppv_duration} sec)</div>
                       )}
                     </div>
                     <div className="form-group">
@@ -3242,18 +3253,20 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
                         }}/>
                     </div>
                     <div className="form-group">
-                      <label>45. Total time for Resuscitation (in seconds) <FieldLogicBadge type="validated" title="Cross-checked against field B4 (Time to spontaneous respiratory efforts) — must be ≥ that value" /> <span className="field-note">(note from Apgar timer)</span></label>
-                      <DurationField mode="ms" name="total_resus_time"
-                        value={formData.total_resus_time}
-                        disabled={!isFieldEditable || formData.resus_failure === "Yes"}
-                        placeholder="MM:SS" maxLength={6}
-                        hasError={!!errors.total_resus_time}
-                        onChange={v => {
+                      <label>45. Total time for Resuscitation (sec) <FieldLogicBadge type="validated" title="Must be ≥ 36. Time to spontaneous respiratory efforts" /></label>
+                      <input type="text" name="total_resus_time"
+                        value={formData.total_resus_time || ""}
+                        inputMode="numeric" maxLength={4} placeholder="Enter seconds"
+                        readOnly={!isFieldEditable || formData.resus_failure === "Yes"}
+                        className={errors.total_resus_time ? "input-error" : ""}
+                        onChange={e => {
+                          const v = e.target.value;
+                          if (v !== "" && !/^\d{1,4}$/.test(v)) return;
                           set({ total_resus_time: v });
                           setErrors(p => ({
                             ...p,
                             time_to_respiration: spontaneousExceedsApgar(formData.time_to_respiration, v)
-                              ? "Must be ≤ 45. Total time from APGAR timer"
+                              ? "Must be ≤ 45. Total time for resuscitation"
                               : "",
                           }));
                         }}/>
@@ -3446,10 +3459,10 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
               ))}
             </div>
             {/* B5 time checks Save asks about once the fields are filled (user 2026-12-12) */}
-            {(spo2TimeText || ppvTotalText) && (
+            {(spo2TimeText || ppvTotalText || deferredClampText) && (
               <div className="mf-also" role="note">
                 <div className="mf-also-title">Also check (can be saved as it is)</div>
-                {[spo2TimeText, ppvTotalText].filter(Boolean).map((t, i) => <div key={i} className="mf-also-item">{t}</div>)}
+                {[spo2TimeText, ppvTotalText, deferredClampText].filter(Boolean).map((t, i) => <div key={i} className="mf-also-item">{t}</div>)}
               </div>
             )}
             <div className="mf-modal-footer">

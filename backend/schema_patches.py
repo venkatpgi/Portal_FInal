@@ -1255,6 +1255,21 @@ BIRTH_RESUSCITATION_TOTAL_RESUS_TIME_MMSS_PATCHES = [
     """,
 ]
 
+# 45. Total time for resuscitation: stored as whole seconds from 2026-12-24
+# (user), was MM:SS. Turns each saved "MM:SS" into seconds, once (a converted
+# value has no colon, so a rerun changes nothing). Runs after the MMSS group
+# above (groups run in name order). chr(58) is ":" (see the note above).
+BIRTH_RESUSCITATION_TOTAL_RESUS_TIME_SECONDS_PATCHES = [
+    """
+    UPDATE birth_resuscitation
+       SET total_resus_time = (
+             split_part(total_resus_time, chr(58), 1)::int * 60
+             + split_part(total_resus_time, chr(58), 2)::int
+           )::text
+     WHERE total_resus_time ~ ('^[0-9]{1,3}' || chr(58) || '[0-5][0-9]$')
+    """,
+]
+
 # Form E HFOV mode: Amplitude + Frequency, shown only when the respiratory
 # mode (transport or in-NICU) is set to HFOV.
 NICU_ADMISSION_HFOV_PATCHES = [

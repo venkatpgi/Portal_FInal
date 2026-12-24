@@ -1,5 +1,6 @@
 ﻿from pydantic import BaseModel, Field, field_validator, field_serializer, model_validator
 
+import re
 from mobile_numbers import mobile_pair_errors
 from typing import ClassVar, Optional, List, Dict
 from datetime import datetime, date, time, timezone
@@ -649,7 +650,7 @@ class BirthResuscitationCreate(BaseModel):
     interventions: Optional[Dict[str, Dict[str, str]]] = None
     reason_exit_trial_gas: Optional[str] = None
     spo2_exit_trial_gas: Optional[float] = None
-    total_resus_time: Optional[str] = None  # MM:SS from APGAR timer
+    total_resus_time: Optional[str] = None  # whole seconds as text, or "NA" (user 2026-12-24; was MM:SS)
     blender_stopped: Optional[bool] = None
     blender_interrupt_reasons: Optional[str] = None
     blender_stopped_description: Optional[str] = None
@@ -704,17 +705,22 @@ class BirthResuscitationCreate(BaseModel):
 
     @field_validator("total_resus_time", mode="before")
     @classmethod
-    def coerce_total_resus_time_mmss(cls, v):
-        """Accept MM:SS strings; coerce legacy integer minutes → 'MM:00'."""
+    def coerce_total_resus_time_seconds(cls, v):
+        """45. Total time for resuscitation is stored as whole seconds (user
+        2026-12-24). MM:SS from an older app is turned into seconds; "NA"
+        (resuscitation failure) is kept."""
         if v is None or v == "":
             return None
         if isinstance(v, (int, float)):
-            return f"{int(v)}:00"
+            return str(int(v))
         s = str(v).strip()
         if not s:
             return None
         if s.isdigit():
-            return f"{int(s)}:00"
+            return str(int(s))
+        m = re.match(r"^(\d{1,3}):([0-5]\d)$", s)
+        if m:
+            return str(int(m.group(1)) * 60 + int(m.group(2)))
         return s
 
     @field_validator("baby_uid")

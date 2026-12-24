@@ -1,4 +1,4 @@
-import { clampBeforeBirth, cordClampMessage, mmssToSeconds, ppvTotalNote, spo2TimeNote } from "./formBTimeChecks";
+import { clampBeforeBirth, cordClampMessage, deferredClampNote, mmssToSeconds, ppvTotalNote, spo2TimeNote } from "./formBTimeChecks";
 
 test("MM:SS to seconds", () => {
   expect(mmssToSeconds("01:00")).toBe(60);
@@ -17,8 +17,9 @@ test("SpO2 85% at 5 minutes but 8 minutes to SpO2 > 80%", () => {
 });
 
 test("PPV longer than total resuscitation time", () => {
-  expect(ppvTotalNote("120", "01:00")).toContain("(01:00 = 60 sec)");
-  expect(ppvTotalNote("60", "01:00")).toBe("");
+  expect(ppvTotalNote("120", "60")).toContain("(60 sec)");
+  expect(ppvTotalNote("120", "01:00")).toContain("(60 sec)"); // old MM:SS value
+  expect(ppvTotalNote("60", "60")).toBe("");
   expect(ppvTotalNote("120", "NA")).toBe("");
   expect(ppvTotalNote("120", "")).toBe("");
 });
@@ -26,14 +27,28 @@ test("PPV longer than total resuscitation time", () => {
 test("cord clamped before birth says so", () => {
   expect(cordClampMessage(60)).toBe("");
   expect(cordClampMessage(300)).toBe("");
-  expect(cordClampMessage(400)).toContain("≤ 300 sec");
-  const before = cordClampMessage(86400 - 120);
-  expect(before).toContain("120 sec before");
-  expect(before).not.toContain("≤ 300");
+  expect(cordClampMessage(400)).toBe(
+    "Must be 300 sec (5 min) or less. Cord clamped at (34) is 400 sec (6 min 40 sec) after Time of Birth (11). Check both times.");
+  expect(cordClampMessage(86400 - 360)).toBe(
+    "Cord clamped at (34) is 6 min earlier than Time of Birth (11). "
+    + "The cord can only be clamped after birth, so one of these times is wrong. Check both.");
+  expect(cordClampMessage(86400 - 45)).toContain("is 45 sec earlier");
+  expect(cordClampMessage(86400 - 375)).toContain("is 6 min 15 sec earlier");
 });
 
 test("clamp before birth", () => {
   expect(clampBeforeBirth(86400 - 120)).toBe(true);
   expect(clampBeforeBirth(400)).toBe(false);
   expect(clampBeforeBirth(null)).toBe(false);
+});
+
+test("deferred clamping needs at least 30 sec (user 2026-12-18)", () => {
+  expect(deferredClampNote("Deferred clamping", 0)).toBe(
+    "Deferred clamping (33 a) means the cord is clamped at least 30 sec after birth, "
+    + "but Cord clamped at (34) is the same as Time of Birth (11). Check the times or the method.");
+  expect(deferredClampNote("Deferred clamping", "20")).toContain("is only 20 sec after");
+  expect(deferredClampNote("Deferred clamping", 30)).toBe("");
+  expect(deferredClampNote("Deferred clamping", "")).toBe("");
+  expect(deferredClampNote("Intact cord milking", 0)).toBe("");
+  expect(deferredClampNote("", 0)).toBe("");
 });
