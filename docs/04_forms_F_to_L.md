@@ -195,8 +195,29 @@ at home): README "Follow-up due" (`followup_due.py`, PI 2026-11-17).
   ranges: chapter 10.
 
 ## Form L — MRI brain (`mri_brain_assessments`)
-- Selected for MRI subset (25%); if Yes, MRI date + domain findings + overall
-  Normal / Abnormal. Feeds Form I "abnormal MRI at TEA" (40 wk) and Form M 12b.
+- Item 1 "Selected for MRI subset" is **set by the portal, never typed**
+  (PI 2026-12-22; protocol amendment draft v1.4, `mri_allocation.py`):
+  - who: every randomised baby (not randomised in error) alive on the day they
+    reach 34+0 weeks PMA (date of birth + 34 weeks − gestation at birth, as the
+    Form I checkpoints). A death on or before that day: not allocated. A baby at
+    home with no death reported: allocated;
+  - how: stratified by site; permuted blocks of 4 or 8 (size random), one in four
+    selected per block; a block is drawn (`secrets.SystemRandom`) only when the
+    site's previous one is used up, so no future allocation exists; blocks
+    (`mri_allocation_blocks`) are never shown by any API, report or export. The
+    arm is not known to the portal and not used;
+  - when: in the data checks run (after saves and hourly); babies due the same day
+    in order of birth date, then ID; babies already past 34 weeks when it started
+    in the order they reached 34 weeks;
+  - record: `mri_allocations` (one row per baby, never edited), Form L item 1 set
+    (row created if none), audit action `MRI_ALLOCATION`. A save of Form L never
+    changes item 1 (before allocation it stays empty). `GET /mri-allocation/{id}`
+    gives what Form L shows (allocated YES / NO with date and PMA, or the date it
+    will be allocated, or why not);
+  - a YES is emailed once to the site's Site PI and Site Scientists (IDs only,
+    08:00–20:00 IST) to book the MRI between 40+0 and 44+0 weeks PMA.
+- If Yes: MRI date + domain findings + overall Normal / Abnormal. Feeds Form I
+  "abnormal MRI at TEA" (40 wk) and Form M 12b.
 
 ## Form M — Blender data & summary (`blender_study_summaries`)
 - L.2 initial / exit / max first-hour FiO₂ + per-minute FiO₂ (filled after

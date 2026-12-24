@@ -272,3 +272,10 @@
   display: block;
   width: 100%;
 }
+
+/* Form L item 1: MRI subset allocation, read only (PI 2026-12-22) */
+.fk-alloc { flex: 1; font-size: 13px; color: #334155; background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px 12px; line-height: 1.5; }
+.fk-alloc strong { font-size: 15px; }
+.fk-alloc-yes { background: #ecfdf5; border-color: #6ee7b7; }
+.fk-alloc-yes strong { color: #047857; }
+.fk-alloc-no strong { color: #475569; }
