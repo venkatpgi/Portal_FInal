@@ -325,6 +325,7 @@ export default function FormF() {
     completedBy: "", designation: "", completionDate: "",
   });
   const [roster, setRoster] = useState([]);
+  const [rosterReady, setRosterReady] = useState(false);
   const setCompletionField = (k, v) => setCompletion(p => ({ ...p, [k]: v }));
   const handleCompletedByChange = (e) => {
     const name = nameWithoutDr(e.target.value);
@@ -342,6 +343,7 @@ export default function FormF() {
         if (cancelled) return;
         const rows = Array.isArray(res.data) ? res.data.filter((r) => r && r.full_name) : [];
         setRoster(rows);
+        setRosterReady(true);
       })
       .catch(() => {
         if (!cancelled) setRoster([]);
@@ -1073,6 +1075,11 @@ export default function FormF() {
                   <option value="">Select…</option>
                   {completedByOptions.map(n => <option key={n} value={n}>{n}</option>)}
                 </select>
+                {rosterReady && roster.length === 0 && (
+                  <div className="field-note" style={{ marginTop: 4 }}>
+                    No staff found for your site — contact your admin
+                  </div>
+                )}
               </div>
               <div className="cu-field">
                 <label className="cu-label">Designation</label>
