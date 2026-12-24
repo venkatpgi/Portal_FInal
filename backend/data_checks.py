@@ -784,13 +784,15 @@ def check_sae_death_grade(ctx):
 
 def check_formb_time_conflict(ctx):
     """Form B saved with SpO2 at 5 min above 80% but time to SpO2 > 80% after
-    05:00, or PPV longer than the total resuscitation time (formb_time_checks.py;
+    05:00, PPV longer than the total resuscitation time, or Deferred clamping
+    with the cord clamped under 30 sec after birth (formb_time_checks.py;
     gap list 2026-12-11, B5). The form warns and asks once on Save. Only once
     Form B has been saved with the Save button (explicitly_saved): autosave
     while typing never raises it (user 2026-12-12)."""
     from formb_time_checks import problems
     rows = ctx["db"].execute(text(
         "SELECT b.enrollment_id, b.spo2_5min, b.time_to_spo2_80, b.ppv_duration, b.total_resus_time, "
+        "b.placental_transfusion, b.transfusion_method, b.cord_clamp_time, "
         "s.site_name FROM birth_resuscitation b LEFT JOIN screenings s ON s.screening_id = b.screening_id "
         "WHERE b.enrollment_id IS NOT NULL AND b.explicitly_saved IS TRUE")).mappings()
     out = []
@@ -805,12 +807,14 @@ def check_formb_time_conflict(ctx):
 
 
 def check_formc_indication_conflict(ctx):
-    """Form B 18. Indication for delivery lists pPROM / preterm labour / APH but
-    Form C answers it No (formc_indication_check.py; gap list 2026-12-11, B6).
+    """Form B 18. Indication for delivery lists pPROM / preterm labour / APH /
+    placenta previa / PIH / pre-eclampsia but Form C answers it No (or gives
+    another type) (formc_indication_check.py; gap list 2026-12-11, B6).
     The form warns and asks once on Save; only Form C saved with Save."""
     from formc_indication_check import conflicts
     rows = ctx["db"].execute(text(
-        "SELECT m.enrollment_id, m.pprom, m.preterm_labor, m.aph, b.indication_for_delivery, s.site_name "
+        "SELECT m.enrollment_id, m.pprom, m.preterm_labor, m.aph, m.aph_type, m.hdp, m.hdp_type, "
+        "m.placental_abnormality, m.placental_type, b.indication_for_delivery, s.site_name "
         "FROM maternal_details m JOIN birth_resuscitation b ON b.enrollment_id = m.enrollment_id "
         "LEFT JOIN screenings s ON s.screening_id = b.screening_id "
         "WHERE m.explicitly_saved IS TRUE AND b.indication_for_delivery IS NOT NULL")).mappings()
@@ -914,7 +918,7 @@ CHECKS = [
     Check("SAE_DEATH_GRADE_OUTCOME", "Safety", "SAE report: a death not Grade 5 or not Fatal, or Grade 5 without a death",
           check_sae_death_grade),
     Check("FORMC_INDICATION_CONFLICT", "Clinical consistency", "Form C pPROM / preterm labour / APH is No while Form B lists it as the indication for delivery", check_formc_indication_conflict),
-    Check("FORMB_TIME_CONFLICT", "Clinical consistency", "Form B: SpO2 at 5 min vs time to SpO2 > 80%, or PPV longer than the total resuscitation time", check_formb_time_conflict),
+    Check("FORMB_TIME_CONFLICT", "Clinical consistency", "Form B: SpO2 at 5 min vs time to SpO2 > 80%, PPV longer than the total resuscitation time, or Deferred clamping under 30 sec", check_formb_time_conflict),
     Check("DEATH_NOT_CARRIED", "Safety", "Death or discharge from the daily sheet not carried into Helper 4, Form H, I, K or the SAE report",
           check_death_not_carried),
     Check("LOG_AFTER_STAY_END", "Clinical consistency", "DMS or Helper entries after death or discharge", check_entries_after_stay_end),

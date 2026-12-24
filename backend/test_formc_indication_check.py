@@ -37,3 +37,16 @@ def test_query_only_after_form_c_save():
     db.commit()
     found = data_checks.check_formc_indication_conflict({"db": db, "now": datetime(2026, 12, 12), "site_of_eid": {}})
     assert [f["record_key"] for f in found] == ["01-A-002/formc/indication"]
+
+
+def test_previa_pih_pe_user_2026_12_18():
+    all3 = "Placenta Previa, Pregnancy-Induced Hypertension (PIH), Preeclampsia / Imminent Eclampsia (PE)"
+    c = conflicts(all3, {"placental_abnormality": "No", "hdp": "No"})
+    assert [f for f, _ in c] == ["placental_abnormality", "hdp", "hdp"]
+    assert c[0][1] == "Form B (18. Indication for delivery) lists placenta previa, but 26. Placental abnormality is No."
+    assert "but 26 (a) Type is Accreta" in conflicts("Placenta Previa", {"placental_abnormality": "Yes", "placental_type": "Accreta"})[0][1]
+    assert conflicts("Placenta Previa", {"placental_abnormality": "Yes", "placental_type": "Previa"}) == []
+    assert conflicts("Placenta Previa", {"placental_abnormality": "Yes", "placental_type": "Accreta", "aph_type": "Previa"}) == []
+    assert "21 (a) Type is Gestational hypertension" in conflicts("PE/Imminent Eclampsia", {"hdp": "Yes", "hdp_type": "Gest HTN"})[0][1]
+    assert conflicts("Pregnancy-Induced Hypertension (PIH)", {"hdp": "Yes", "hdp_type": "Gest HTN"}) == []
+    assert conflicts("Preterm Premature Rupture of Membranes (pPROM)", {"hdp": "No"}) == []

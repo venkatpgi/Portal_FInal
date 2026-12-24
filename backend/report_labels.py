@@ -119,7 +119,7 @@ OVERRIDES = {
     "B.resus_failure": "Resuscitation failure",
     "B.reason_exit_trial_gas": "Reason for leaving trial gas",
     "B.spo2_exit_trial_gas": "SpO2 when leaving trial gas",
-    "B.total_resus_time": "Total resuscitation time",
+    "B.total_resus_time": "Total resuscitation time (sec)",
     "B.cord_clamp_time": "Time to cord clamping",
     "B.cord_clamp_timestamp": "Cord clamping time",
     # Form C

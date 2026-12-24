@@ -28,19 +28,38 @@ export function spo2TimeNote(spo2At5, timeToSpo280) {
     + "Check both.";
 }
 
-/** 28. Duration of PPV (sec) longer than 45. Total time for resuscitation (MM:SS). */
+/** 28. Duration of PPV (sec) longer than 45. Total time for resuscitation
+ *  (sec; user 2026-12-24, was MM:SS: an old MM:SS value is still read). */
 export function ppvTotalNote(ppvSeconds, totalResus) {
   if (String(totalResus ?? "").trim() === NA) return "";
   const p = num(ppvSeconds);
-  const t = mmssToSeconds(totalResus);
+  const t = num(totalResus) ?? mmssToSeconds(totalResus);
   if (p == null || t == null || p <= t) return "";
   return `28. Duration of PPV (${p} sec) is longer than 45. Total time for resuscitation `
-    + `(${mmss(t)} = ${t} sec). Check both.`;
+    + `(${t} sec). Check both.`;
 }
 
 /** Seconds from birth to clamp, counted forward past midnight: over 12 hours
  *  means 34. Cord clamped at is before 11. Time of Birth (35 stays blank). */
 export const clampBeforeBirth = (elapsed) => elapsed != null && elapsed > 43200;
+
+/** "6 min", "6 min 15 sec" or "45 sec". */
+const minSec = (sec) => {
+  const m = Math.floor(sec / 60), r = sec % 60;
+  if (m === 0) return `${r} sec`;
+  return r === 0 ? `${m} min` : `${m} min ${r} sec`;
+};
+
+/** 33 (a) Deferred clamping but 35. Cord clamping time from birth under 30 sec
+ *  (user 2026-12-18: warn, Save asks once, a data query follows). */
+export const DEFERRED_MIN_SEC = 30;
+export function deferredClampNote(method, cordClampSec) {
+  const sec = num(cordClampSec);
+  if (method !== "Deferred clamping" || sec == null || sec >= DEFERRED_MIN_SEC) return "";
+  const when = sec === 0 ? "is the same as Time of Birth (11)" : `is only ${sec} sec after Time of Birth (11)`;
+  return `Deferred clamping (33 a) means the cord is clamped at least ${DEFERRED_MIN_SEC} sec after birth, `
+    + `but Cord clamped at (34) ${when}. Check the times or the method.`;
+}
 
 /** Message for 35. Cord clamping time from birth, or "" when 0-300 sec.
  *  elapsed: seconds from 11. Time of Birth to 34. Cord clamped at, counted
@@ -48,8 +67,10 @@ export const clampBeforeBirth = (elapsed) => elapsed != null && elapsed > 43200;
 export function cordClampMessage(elapsed) {
   if (elapsed == null || (elapsed >= 0 && elapsed <= 300)) return "";
   if (clampBeforeBirth(elapsed)) {
-    return `34. Cord clamped at is ${86400 - elapsed} sec before 11. Time of Birth: the cord is clamped after birth. `
-      + "Check both times.";
+    const gap = 86400 - elapsed;
+    return `Cord clamped at (34) is ${minSec(gap)} earlier than Time of Birth (11). `
+      + "The cord can only be clamped after birth, so one of these times is wrong. Check both.";
   }
-  return `Must be ≤ 300 sec: 34. Cord clamped at is ${elapsed} sec after 11. Time of Birth. Check both times.`;
+  return `Must be 300 sec (5 min) or less. Cord clamped at (34) is ${elapsed} sec (${minSec(elapsed)}) `
+    + "after Time of Birth (11). Check both times.";
 }

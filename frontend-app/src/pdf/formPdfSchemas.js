@@ -125,7 +125,7 @@ export const FORM_PDF_SCHEMAS = {
     ["f","cord_pco2","42 (e). pCO₂"],
     ["f","resus_failure","43. Resuscitation failure"],
     ["f","spo2_exit_trial_gas","44. SpO₂ (%) at EXIT from TRIAL BLENDER"],
-    ["f","total_resus_time","45. Total time for Resuscitation (in seconds)"],
+    ["f","total_resus_time","45. Total time for Resuscitation (sec)"],
     ["f","reason_exit_trial_gas","46. Reason for resuscitation exit",["Responded to resuscitation","Required override to 100% O2 or CC","Other"]],
     ["f","reason_exit_trial_gas_other",""],
     ["f","blender_stopped","47. Was the TRIAL blender interrupted before 30 minutes from BIRTH?"],
