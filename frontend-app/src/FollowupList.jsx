@@ -8,7 +8,7 @@
 // overdue" shows only overdue lines; "at discharge" and done lines are left
 // out), and a Calendar view: tasks under their date, grouped by baby.
 import React, { useEffect, useMemo, useState } from "react";
-import { CalendarClock, ChevronLeft, ChevronRight } from "lucide-react";
+import { AlertCircle, BedDouble, CalendarClock, CalendarDays, ChevronLeft, ChevronRight, CircleSlash, Home } from "lucide-react";
 import { Link } from "react-router-dom";
 import api from "./api/axios";
 import { useAuth } from "./context/AuthContext";
@@ -37,6 +37,42 @@ function visibleItems(items, show, hideDone) {
   if (show === "overdue") return items.filter((i) => i.status === "overdue");
   if (show === "soon") return items.filter((i) => i.soon);
   return hideDone ? items.filter((i) => i.status !== "done" && i.status !== "na") : items;
+}
+
+/** Card colour: the most urgent open line left in view. */
+function worst(c) {
+  let top = "none";
+  for (const r of c.rows) for (const it of r.items) {
+    if (RANK[it.status] !== undefined && (top === "none" || RANK[it.status] < RANK[top])) top = it.status;
+  }
+  return top;
+}
+
+/** Gestation, birth date, day of life and PMA as label / value pairs. */
+function babyFacts(c) {
+  const out = [];
+  if (c.ga) out.push(["Gestation at birth", `${c.ga} weeks`]);
+  if (c.dob_text) out.push(["Born", c.dob_text]);
+  for (const part of String(c.now || "").split(" · ")) {
+    if (part.startsWith("DOL ")) out.push(["Day of life", part.slice(4)]);
+    else if (part.startsWith("PMA ")) out.push(["Postmenstrual age", `${part.slice(4)} weeks`]);
+    else if (part.startsWith("Died ")) out.push(["Died", part.slice(5)]);
+    else if (part) out.push(["Now", part]);
+  }
+  return out;
+}
+
+/** Where the baby is now: admitted, discharged or died. */
+function StayPill({ status }) {
+  const s = String(status || "");
+  const [Icon, tone] = s.startsWith("Admitted") ? [BedDouble, "blue"]
+    : s.startsWith("Discharged") ? [Home, "green"]
+    : s.startsWith("Died") ? [CircleSlash, "grey"] : [null, "grey"];
+  return (
+    <span className={`flist-pill flist-pill--${tone}`}>
+      {Icon && <Icon size={14} aria-hidden="true" />}{s}
+    </span>
+  );
 }
 
 function BabyLine({ c, global, site }) {
@@ -206,6 +242,21 @@ export default function FollowupList() {
     .map((c) => ({ ...c, rows: c.rows.map((r) => ({ ...r, items: visibleItems(r.items, show, hideDone) })) }))
     .filter((c) => show === "all" || c.rows.some((r) => r.items.length)), [found, show, hideDone]);
 
+  // Tiles count every line of the babies found (not only the current filter).
+  const summary = useMemo(() => {
+    let overdue = 0, soon = 0, dueNow = 0, overdueBabies = 0;
+    for (const c of found) {
+      let late = false;
+      for (const r of c.rows) for (const it of r.items) {
+        if (it.status === "overdue") { overdue += 1; late = true; }
+        else if (it.soon) soon += 1;
+        if (it.status === "due_now") dueNow += 1;
+      }
+      if (late) overdueBabies += 1;
+    }
+    return { overdue, soon, dueNow, overdueBabies, babies: found.length };
+  }, [found]);
+
   if (!allowed) {
     return (
       <DashboardWorkspaceLayout pageTitle="Follow-up list">
@@ -218,27 +269,51 @@ export default function FollowupList() {
   return (
     <DashboardWorkspaceLayout pageTitle="Follow-up list">
       <div className="ss-root">
-        <div className="ss-hero">
+        <div className="ss-hero flist-hero">
           <div className="ss-hero-icon" aria-hidden="true"><CalendarClock size={20} /></div>
           <div>
             <h1>Follow-up list</h1>
-            <p>
-              Baby by baby: what has to be documented and when, worked out from the date of birth, gestation and
-              PMA: day 3, day 7 and day 28 (cranial USG, early outcomes), the baby's ID numbers on Form B by day 7,
-              the first ROP screen by DOL 30, Form I at 36, 40 and 44 weeks PMA, MRI at term (subset) and discharge
-              (including designated gender when sex at birth is DSD).
-              Each line clears itself when the form is filled. Tap a line to open the form. The Calendar shows the
-              same tasks under their dates.
-            </p>
+            <p>What each randomised baby still needs, and by when. Tap a line to open its form; the line clears
+              itself once the form is filled.</p>
+            <details className="flist-how">
+              <summary>How the dates are worked out</summary>
+              <p>From the date of birth, gestation at birth and PMA:</p>
+              <ul>
+                <li>Day 3, day 7 and day 28: cranial ultrasound and early outcomes</li>
+                <li>Day 7: the baby's ID numbers on Form B</li>
+                <li>Day of life 30: the first ROP screen</li>
+                <li>36, 40 and 44 weeks PMA: Form I</li>
+                <li>Term: MRI (subset only)</li>
+                <li>Discharge, including designated gender when sex at birth is DSD</li>
+              </ul>
+              <p>The Calendar shows the same tasks under their dates.</p>
+            </details>
           </div>
         </div>
-        <div className="flist-views" role="tablist" aria-label="View">
-          <button type="button" role="tab" aria-selected={view === "babies"} className={`flist-view${view === "babies" ? " is-on" : ""}`}
-            onClick={() => setView("babies")}>Baby by baby</button>
-          <button type="button" role="tab" aria-selected={view === "calendar"} className={`flist-view${view === "calendar" ? " is-on" : ""}`}
-            onClick={() => setView("calendar")}>Calendar</button>
-        </div>
-        <div className="ss-bar">
+
+        {data && (
+          <div className="flist-tiles" role="group" aria-label="Summary">
+            {[
+              ["overdue", "flist-red", summary.overdue, `overdue task${summary.overdue !== 1 ? "s" : ""}`,
+                `${summary.overdueBabies} ${summary.overdueBabies === 1 ? "baby" : "babies"}`],
+              ["soon", "flist-amber", summary.soon, "due in the next 14 days",
+                `${summary.dueNow} with the window open now`],
+              ["all", "flist-blue", summary.babies, summary.babies === 1 ? "baby" : "babies", "randomised: show everything"],
+            ].map(([key, tone, n, label, sub]) => {
+              const on = view === "babies" && show === key;
+              return (
+                <button type="button" key={key} className={`flist-tile ${tone}${on ? " is-on" : ""}`} aria-pressed={on}
+                  onClick={() => { setView("babies"); setShow(key); }}>
+                  <span className="flist-tile-n">{n}</span>
+                  <span className="flist-tile-label">{label}</span>
+                  <span className="flist-tile-sub">{sub}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="ss-bar flist-bar">
           {global ? (
             <label className="ss-field">
               <span>Site</span>
@@ -248,7 +323,10 @@ export default function FollowupList() {
               </select>
             </label>
           ) : (
-            <span className="ss-note">Site: {formatSiteName(user?.site_name)}</span>
+            <div className="ss-field">
+              <span>Site</span>
+              <span className="flist-site">{formatSiteName(user?.site_name)}</span>
+            </div>
           )}
           {view === "babies" && (
             <label className="ss-field">
@@ -269,6 +347,12 @@ export default function FollowupList() {
               <input type="checkbox" checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} /> Hide done lines
             </label>
           )}
+          <div className="flist-views" role="tablist" aria-label="View">
+            <button type="button" role="tab" aria-selected={view === "babies"} className={`flist-view${view === "babies" ? " is-on" : ""}`}
+              onClick={() => setView("babies")}>Baby by baby</button>
+            <button type="button" role="tab" aria-selected={view === "calendar"} className={`flist-view${view === "calendar" ? " is-on" : ""}`}
+              onClick={() => setView("calendar")}>Calendar</button>
+          </div>
         </div>
 
         {error && <p className="ss-none">{error}</p>}
@@ -278,24 +362,42 @@ export default function FollowupList() {
 
         {data && view === "babies" && (
           <>
-            <p className="flist-count">{cards.length} of {total} babies shown
-              {show !== "all" ? " · only the lines in this view (done and at-discharge lines are left out)" : ""}</p>
+            <p className="flist-count">
+              {cards.length} of {total} {total === 1 ? "baby" : "babies"} shown
+              {show === "overdue" ? " · overdue lines only" : show === "soon" ? " · lines due in 14 days or overdue" : ""}
+              {show !== "all" ? <span className="flist-muted"> (done lines and lines for discharge are hidden)</span> : null}
+            </p>
             {cards.length === 0 && <p className="ss-none">No baby in this view.</p>}
             {cards.map((c) => (
-              <section key={c.enrollment_id} className="flist-card">
+              <section key={c.enrollment_id} className={`flist-card flist-card--${worst(c)}`}>
                 <header className="flist-card-head">
-                  <div>
-                    <BabyLine c={c} global={global} site={site} />
-                    <span className="flist-meta"> · GA {c.ga} · born {c.dob_text}</span>
+                  <div className="flist-card-top">
+                    <div className="flist-card-who">
+                      <span className="flist-id">{c.enrollment_id}</span>
+                      {c.name && <span className="flist-card-name" title={c.name}>{c.name}</span>}
+                      {global && !site ? <span className="flist-card-site">{formatSiteName(c.site)}</span> : null}
+                    </div>
+                    <div className="flist-card-side">
+                      {c.counts.overdue > 0 && (
+                        <span className="flist-pill flist-pill--red"><AlertCircle size={14} aria-hidden="true" />{c.counts.overdue} overdue</span>
+                      )}
+                      <StayPill status={c.status} />
+                    </div>
                   </div>
-                  <div className="flist-meta">Now: {c.now} · {c.status}</div>
-                  <div className="flist-next">
-                    {c.counts.overdue > 0 && <span className="flist-badge flist-b-overdue">{c.counts.overdue} overdue</span>}
-                    {c.next ? <span>Next: <strong>{c.next.text}</strong></span> : <span>Nothing left to schedule</span>}
-                  </div>
+                  <dl className="flist-facts">
+                    {babyFacts(c).map(([label, value]) => (
+                      <div key={label} className="flist-fact"><dt>{label}</dt><dd>{value}</dd></div>
+                    ))}
+                  </dl>
                 </header>
+                <div className={`flist-nextbar${c.next ? "" : " is-none"}`}>
+                  <CalendarDays size={15} aria-hidden="true" />
+                  {c.next ? <span>Next: <strong>{c.next.text}</strong></span> : <span>Nothing left to schedule</span>}
+                </div>
+                <div className="flist-tl-wrap">
                 <table className="flist-tl">
-                  <thead><tr><th>Time point</th><th>Date / window</th><th>To document</th><th>Status</th></tr></thead>
+                  <colgroup><col className="flist-col-tp" /><col className="flist-col-date" /><col /><col className="flist-col-st" /></colgroup>
+                  <thead><tr><th>Time point</th><th>Date or window</th><th>To document</th><th>Status</th></tr></thead>
                   <tbody>
                     {c.rows.map((r) => {
                       if (!r.items.length) return null;
@@ -315,6 +417,7 @@ export default function FollowupList() {
                     })}
                   </tbody>
                 </table>
+                </div>
               </section>
             ))}
           </>

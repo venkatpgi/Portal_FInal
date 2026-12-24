@@ -117,10 +117,6 @@ button.ss-tile:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 2px; 
 .ss-card { scroll-margin-top: 16px; }
 
 /* Follow-up list (FollowupList.jsx) */
-.flist-tiles { display: flex; gap: 10px; flex-wrap: wrap; margin: 12px 0; }
-.flist-tile { border: 1px solid #e2e8f0; background: #fff; border-radius: 10px; padding: 10px 14px; font-size: 13px; cursor: pointer; color: #334155; }
-.flist-tile strong { font-size: 20px; margin-right: 4px; }
-.flist-red strong { color: #b91c1c; } .flist-amber strong { color: #b45309; } .flist-blue strong { color: #1d4ed8; }
 .flist-views { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 12px; }
 .flist-view { border: 1px solid #cbd5e1; background: #fff; border-radius: 999px; padding: 5px 12px; font-size: 13px; cursor: pointer; }
 .flist-view.is-on { background: #00132c; border-color: #00132c; color: #fff; }
@@ -161,7 +157,7 @@ button.ss-tile:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 2px; 
 .omx-detected { border: 1.5px dashed currentColor; }
 
 /* Follow-up list, baby by baby (PI 2026-11-26) */
-.flist-card { border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; margin: 0 0 14px; overflow: hidden; }
+.flist-card { border: 1px solid #e2e8f0; border-radius: 14px; background: #fff; margin: 0 0 16px; overflow: hidden; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 14px rgba(15, 23, 42, 0.05); }
 .flist-card-head { padding: 10px 12px; background: #f8fafc; border-bottom: 1px solid #e2e8f0; display: grid; gap: 3px; }
 .flist-name { font-weight: 600; color: #0f172a; }
 .flist-meta { font-size: 13px; color: #475569; }
@@ -214,4 +210,82 @@ button.ss-tile:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 2px; 
   .fcal-day { min-height: 48px; }
   .fcal-chips { display: none; }
   .fcal-day.has-tasks .fcal-count { display: inline-block; }
+}
+
+/* Follow-up list layout (2026-12-24): short intro with the rules folded away,
+   summary tiles that set the filter, one aligned filter row, cards coloured by
+   their most urgent line. The global "td { max-width: 120px; overflow: hidden }"
+   (ScreeningForm.css) cut off status text: lifted for this table. */
+.flist-hero p { max-width: 90ch; }
+.flist-how { margin-top: 6px; font-size: 13px; color: #475569; }
+.flist-how > summary { cursor: pointer; color: #1d4ed8; font-weight: 600; width: max-content; }
+.flist-how ul { margin: 4px 0 6px; padding-left: 20px; line-height: 1.6; }
+.flist-how p { margin: 6px 0 0; }
+.flist-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin: 16px 0 14px; }
+.flist-tile { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: baseline; text-align: left;
+  border: 1px solid #e2e8f0; border-left-width: 4px; background: #fff; border-radius: 10px; padding: 10px 14px; cursor: pointer; color: #334155; font: inherit; }
+.flist-tile:hover { background: #f8fafc; }
+.flist-tile.is-on { box-shadow: 0 0 0 2px #00132c; }
+.flist-tile-n { grid-row: span 2; font-size: 26px; font-weight: 700; line-height: 1; }
+.flist-tile-label { font-size: 13.5px; font-weight: 600; color: #0f172a; }
+.flist-tile-sub { font-size: 12px; color: #64748b; }
+.flist-red { border-left-color: #dc2626; } .flist-red .flist-tile-n { color: #b91c1c; }
+.flist-amber { border-left-color: #d97706; } .flist-amber .flist-tile-n { color: #b45309; }
+.flist-blue { border-left-color: #2563eb; } .flist-blue .flist-tile-n { color: #1d4ed8; }
+.flist-bar { align-items: flex-end; margin-bottom: 4px; }
+.flist-bar .flist-views { margin: 0 0 0 auto; align-self: flex-end; padding-bottom: 2px; }
+.flist-site { display: inline-flex; align-items: center; min-height: 36px; padding: 0 12px; border: 1px solid #e2e8f0; border-radius: 8px;
+  background: #f8fafc; font-size: 13.5px; color: #0f172a; font-weight: 600; }
+.flist-muted { color: #94a3b8; }
+.flist-card { border-left: 4px solid #cbd5e1; }
+.flist-card--overdue { border-left-color: #dc2626; }
+.flist-card--due_now { border-left-color: #d97706; }
+.flist-card--booked { border-left-color: #2563eb; }
+.flist-tl-wrap { overflow-x: auto; }
+.flist-tl { table-layout: fixed; min-width: 640px; }
+.flist-tl td, .flist-tl th { max-width: none; overflow: visible; }
+.flist-col-tp { width: 130px; }
+.flist-col-date { width: 175px; }
+.flist-col-st { width: 240px; }
+.flist-tl td { padding: 7px 10px; }
+.flist-tl .flist-badge { white-space: normal; line-height: 1.35; }
+@media (max-width: 720px) {
+  .flist-tl { min-width: 0; table-layout: auto; }
+  .flist-tl colgroup, .flist-tl thead { display: none; }
+  .flist-tl, .flist-tl tbody, .flist-tl tr, .flist-tl td { display: block; width: auto; }
+  .flist-tl tr { padding: 6px 14px; border-top: 1px solid #f1f5f9; }
+  .flist-tl tr.flist-tp-first { border-top: 1px solid #e2e8f0; padding-top: 10px; }
+  .flist-tl tr.flist-tp-first td { border-top: 0; }
+  .flist-tl td { padding: 2px 0; border-bottom: 0; }
+  .flist-tl td.flist-tp, .flist-tl td.flist-date { display: inline-block; vertical-align: baseline; margin-right: 8px; }
+  .flist-tl td.flist-date .flist-window { display: inline; margin-left: 4px; }
+}
+/* Baby card header (2026-12-24): ID tag + name on one line, status pills,
+   facts as label / value, "Next" in its own strip. */
+.flist-card .flist-card-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 14px 16px 12px; background: #fff; border-bottom: 0; }
+.flist-card-top { min-width: 0; display: flex; justify-content: space-between; align-items: center; gap: 10px 16px; flex-wrap: wrap; }
+.flist-card-who { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 280px; }
+.flist-id { flex: none; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; font-weight: 700;
+  letter-spacing: 0.02em; color: #00132c; background: #eef2f7; border: 1px solid #dbe3ee; border-radius: 8px; padding: 4px 9px; }
+.flist-card-name { min-width: 0; font-size: 16px; font-weight: 650; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.flist-card-site { flex: none; font-size: 12px; color: #64748b; }
+.flist-card-side { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.flist-pill { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; border-radius: 999px; padding: 4px 10px;
+  font-size: 12.5px; font-weight: 600; border: 1px solid transparent; }
+.flist-pill--red { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
+.flist-pill--blue { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+.flist-pill--green { background: #f0fdf4; color: #15803d; border-color: #bbf7d0; }
+.flist-pill--grey { background: #f8fafc; color: #475569; border-color: #e2e8f0; }
+.flist-facts { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+.flist-fact { background: #f8fafc; border: 1px solid #eef2f7; border-radius: 10px; padding: 6px 12px; min-width: 110px; }
+.flist-fact dt { font-size: 11px; font-weight: 600; color: #64748b; margin: 0; }
+.flist-fact dd { font-size: 14px; font-weight: 650; color: #0f172a; margin: 1px 0 0; font-variant-numeric: tabular-nums; }
+.flist-nextbar { display: flex; align-items: center; gap: 8px; padding: 9px 16px; font-size: 13.5px; color: #1e3a8a;
+  background: linear-gradient(90deg, #eff6ff, #f8fafc); border-top: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; }
+.flist-nextbar strong { color: #00132c; }
+.flist-nextbar.is-none { color: #64748b; background: #f8fafc; }
+@media (max-width: 720px) {
+  .flist-card-name { white-space: normal; overflow-wrap: anywhere; }
+  .flist-card-side { justify-content: flex-start; }
+  .flist-fact { min-width: 0; flex: 1 1 40%; }
 }

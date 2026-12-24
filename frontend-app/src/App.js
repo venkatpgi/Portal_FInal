@@ -97,7 +97,9 @@ function AppContent() {
     location.pathname === "/data-queries" ||
     location.pathname === "/reports" ||
     location.pathname === "/site-summary" ||
-    location.pathname === "/shift-report";
+    location.pathname === "/shift-report" ||
+    location.pathname === "/follow-up" ||
+    location.pathname === "/outcome-matrix";
   const usesDashboardLayout = isDashboardPage || isWorkspaceDest;
 
   const isFormPage =
