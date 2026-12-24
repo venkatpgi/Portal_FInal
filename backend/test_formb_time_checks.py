@@ -1,5 +1,5 @@
 """Form B time cross-checks (gap list B5, user 2026-12-12)."""
-from formb_time_checks import mmss_to_seconds, ppv_total_note, problems, spo2_time_note
+from formb_time_checks import deferred_clamp_note, mmss_to_seconds, ppv_total_note, problems, spo2_time_note
 
 
 def test_mmss():
@@ -23,23 +23,25 @@ def test_spo2_no_note_when_fits():
 
 
 def test_ppv_longer_than_total():
-    n = ppv_total_note(120, "01:00")
-    assert "120 sec" in n and "01:00 = 60 sec" in n
+    n = ppv_total_note(120, "60")
+    assert "120 sec" in n and "(60 sec)" in n
+    # an old MM:SS value is still read
+    assert "(60 sec)" in ppv_total_note(120, "01:00")
 
 
 def test_ppv_no_note_when_fits_or_na():
-    assert ppv_total_note(60, "01:00") == ""
-    assert ppv_total_note(30, "01:00") == ""
+    assert ppv_total_note(60, "60") == ""
+    assert ppv_total_note(30, "60") == ""
     assert ppv_total_note(120, "NA") == ""
     assert ppv_total_note(None, "01:00") == "" and ppv_total_note(120, None) == ""
 
 
 def test_problems_from_row():
-    row = {"spo2_5min": 85, "time_to_spo2_80": 480, "ppv_duration": 120, "total_resus_time": "01:00"}
+    row = {"spo2_5min": 85, "time_to_spo2_80": 480, "ppv_duration": 120, "total_resus_time": "60"}
     assert len(problems(row)) == 2
 
     class R:
-        spo2_5min, time_to_spo2_80, ppv_duration, total_resus_time = 90, 120, 30, "02:00"
+        spo2_5min, time_to_spo2_80, ppv_duration, total_resus_time = 90, 120, 30, "120"
     assert problems(R()) == []
 
 
@@ -53,9 +55,31 @@ def test_query_only_after_explicit_save():
     eng = create_engine("sqlite://")
     Base.metadata.create_all(eng, tables=[BirthResuscitation.__table__, Screening.__table__])
     db = sessionmaker(bind=eng)()
-    bad = dict(spo2_5min=85, time_to_spo2_80=480, ppv_duration=120, total_resus_time="01:00")
+    bad = dict(spo2_5min=85, time_to_spo2_80=480, ppv_duration=120, total_resus_time="60")
     db.add(BirthResuscitation(enrollment_id="01-A-001", screening_id="S1", **bad))
     db.add(BirthResuscitation(enrollment_id="01-A-002", screening_id="S2", explicitly_saved=True, **bad))
     db.commit()
     found = data_checks.check_formb_time_conflict({"db": db, "now": datetime(2026, 12, 12), "site_of_eid": {}})
     assert [f["record_key"] for f in found] == ["01-A-002/formb/times"]
+
+
+def test_deferred_clamping_under_30_sec():
+    """User 2026-12-18: Deferred clamping needs 35 to be at least 30 sec."""
+    assert "is the same as Time of Birth (11)" in deferred_clamp_note("Deferred clamping", 0)
+    assert "is only 20 sec after" in deferred_clamp_note("Deferred clamping", 20)
+    assert deferred_clamp_note("Deferred clamping", 30) == ""
+    assert deferred_clamp_note("Deferred clamping", None) == ""
+    assert deferred_clamp_note("Intact cord milking", 0) == ""
+    row = {"placental_transfusion": "Yes", "transfusion_method": "Deferred clamping", "cord_clamp_time": 0}
+    assert len(problems(row)) == 1
+    assert len(problems({**row, "placental_transfusion": True})) == 1
+    assert problems({**row, "placental_transfusion": "No"}) == []
+    assert problems({**row, "placental_transfusion": False}) == []
+
+
+def test_schema_stores_total_resus_time_in_seconds():
+    from schemas import BirthResuscitationCreate as B
+    f = B.coerce_total_resus_time_seconds
+    assert f("150") == "150" and f(150) == "150"
+    assert f("02:30") == "150"          # older app sends MM:SS
+    assert f("NA") == "NA" and f("") is None and f(None) is None

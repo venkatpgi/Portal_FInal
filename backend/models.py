@@ -315,7 +315,7 @@ class BirthResuscitation(Base):
     interventions = Column(JSON, nullable=True)
     reason_exit_trial_gas = Column(String, nullable=True)
     spo2_exit_trial_gas = Column(Float)
-    total_resus_time = Column(String, nullable=True)  # MM:SS from APGAR timer (was Integer minutes)
+    total_resus_time = Column(String, nullable=True)  # whole seconds as text, or "NA" (user 2026-12-24; was MM:SS, before that minutes)
     blender_stopped = Column(Boolean, nullable=True)
     blender_interrupt_reasons = Column(String, nullable=True)
     blender_stopped_description = Column(String, nullable=True)

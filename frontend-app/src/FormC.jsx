@@ -457,12 +457,13 @@ export default function FormC() {
   const indicationCheckedRef = useRef("");
   // 33 vs 47 confirmed for this pair of answers ("Yes|No"), so Save asks once.
   const fetalTachyCheckedRef = useRef("");
-  // Note under 28 / 30 / 31 when Form B lists that reason but this is No (B6)
+  // Note under 21 / 26 / 28 / 30 / 31 when Form B lists that reason but this
+  // does not match (B6; 21 and 26 added user 2026-12-18)
   const indicationNote = (field, style) => {
-    const c = indicationConflicts(formBIndication, formData).find(x => x.field === field);
-    return c ? (
+    const cs = indicationConflicts(formBIndication, formData).filter(x => x.field === field);
+    return cs.length ? (
       <div className="sequence-warn" data-indication-warn={field} style={style}>
-        Check: {c.text} Correct one of them, or Save will ask you to confirm.
+        Check: {cs.map(c => c.text).join(" ")} Correct one of them, or Save will ask you to confirm.
       </div>
     ) : null;
   };
@@ -2354,6 +2355,7 @@ export default function FormC() {
                       <label>21. Hypertensive Disorders of Pregnancy (HDP)<span className="required">*</span></label>
                       <Toggle name="hdp" value={formData.hdp} options={["Yes","No","Not known"]}
                         onChange={handleToggle} disabled={!isFieldEditable} error={E("hdp")}/>
+                      {indicationNote("hdp")}
                     </div>
                     {formData.hdp==="Yes" && (
                       <div className="form-group">
@@ -2464,6 +2466,7 @@ export default function FormC() {
                       <Toggle name="placental_abnormality" value={formData.placental_abnormality}
                         options={["Yes","No","Not known"]}
                         onChange={handleToggle} disabled={!isFieldEditable} error={E("placental_abnormality")}/>
+                      {indicationNote("placental_abnormality")}
                     </div>
                     {formData.placental_abnormality==="Yes" && (
                       <div className="form-group">
