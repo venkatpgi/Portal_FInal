@@ -6,7 +6,7 @@ def test_audience_by_role():
     assert audience_for("nurse") == AUDIENCE_NURSE
     assert audience_for("deo") == AUDIENCE_NURSE
     assert audience_for("site_scientist") == AUDIENCE_SCIENTIST
-    assert audience_for("project_scientist") == AUDIENCE_SCIENTIST
+    assert audience_for("project_scientist") == AUDIENCE_PI   # Global PI rights (PI 2026-12-26)
     assert audience_for("site_pi") == AUDIENCE_PI
     assert audience_for("superadmin") == AUDIENCE_PI
     assert audience_for("tech_support") is None

@@ -106,7 +106,7 @@ from pydantic import BaseModel
 from typing import Optional, List
 from row_version import StaleFormSave, base_row_version, merge_stale_save, prune_snapshots, row_version, stamp, versioned
 from deps import (
-    get_current_user, is_superadmin, is_global, is_oversight, require_superadmin, ensure_same_site,
+    get_current_user, is_superadmin, is_global, is_global_pi_account, is_oversight, require_superadmin, ensure_same_site,
     ALL_ROLES, ROLE_SUPERADMIN, ROLE_SITE_PI, ROLE_SITE_SCIENTIST,
 )
 from routers import enrollment
@@ -1071,6 +1071,8 @@ def remove_user(
     target = db.query(User).filter(User.id == user_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="User not found")
+    if (target.role or "").lower() == ROLE_SUPERADMIN and not is_global_pi_account(current_user):
+        raise HTTPException(status_code=403, detail="Only the Global PI can change the Global PI account.")
 
     deactivate_dropdowns_for_user(db, target)
     if hard_delete:
@@ -1093,7 +1095,7 @@ def create_user(
     role = (user.role or "").lower()
     if role not in ALL_ROLES:
         raise HTTPException(status_code=400, detail=f"Unknown role '{user.role}'")
-    if role == ROLE_SUPERADMIN and not is_superadmin(current_user):
+    if role == ROLE_SUPERADMIN and not is_global_pi_account(current_user):
         raise HTTPException(status_code=403, detail="Cannot create a superadmin user")
 
     existing = db.query(User).filter(User.username == user.username).first()
@@ -1142,6 +1144,8 @@ def update_user(
     target = db.query(User).filter(User.id == user_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="User not found")
+    if (target.role or "").lower() == ROLE_SUPERADMIN and not is_global_pi_account(current_user):
+        raise HTTPException(status_code=403, detail="Only the Global PI can change the Global PI account.")
 
     payload = data.model_dump(exclude_unset=True)
     if "email" in payload and payload["email"]:
@@ -1186,6 +1190,8 @@ def admin_reset_password(
     target = db.query(User).filter(User.id == user_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="User not found")
+    if (target.role or "").lower() == ROLE_SUPERADMIN and not is_global_pi_account(current_user):
+        raise HTTPException(status_code=403, detail="Only the Global PI can change the Global PI account.")
 
     temp_password = generate_temp_password()
     target.hashed_password = hash_password(temp_password)
@@ -1645,7 +1651,7 @@ def update_screening(
             _consent_err = consent_change_error(
                 entry.consent_given, update_data.get("consent_given"),
                 bool(entry.explicitly_saved),
-                (current_user.role or "").lower() in {ROLE_SUPERADMIN, ROLE_SITE_PI},
+                is_superadmin(current_user) or (current_user.role or "").lower() == ROLE_SITE_PI,
                 ga_today_days(entry.gestation_weeks, entry.gestation_days,
                               _screened_on.date() if _screened_on else None, date.today()),
             )
@@ -1760,8 +1766,9 @@ def delete_screening(
 ):
     # Deleting is for the Global PI, Site PIs and Site Scientists only
     # (access hierarchy SOP change 4); nurses enter data but cannot delete.
-    if (current_user.role or "").lower() not in {ROLE_SUPERADMIN, ROLE_SITE_PI, ROLE_SITE_SCIENTIST}:
-        raise HTTPException(status_code=403, detail="Only the Site PI, Site Scientist or Global PI can delete a record.")
+    if not (is_superadmin(current_user) or (current_user.role or "").lower() in {ROLE_SITE_PI, ROLE_SITE_SCIENTIST}):
+        raise HTTPException(status_code=403, detail=("Only the Site PI, Site Scientist, Project Scientist or "
+                                                     "Global PI can delete a record."))
     entry = get_accessible_screening_query(db, current_user).filter(Screening.id == id).first()
     if not entry:
         raise HTTPException(status_code=404, detail="Screening entry not found")
@@ -7404,7 +7411,7 @@ def withdraw_sae_report(
     role = (current_user.role or "").lower()
     if data.get("restore"):
         if not is_superadmin(current_user):
-            raise HTTPException(status_code=403, detail="Only the Global PI can restore a withdrawn SAE report.")
+            raise HTTPException(status_code=403, detail="Only the Global PI or the Project Scientist can restore a withdrawn SAE report.")
         record.withdrawn_at = record.withdrawn_by = record.withdrawn_reason = None
     else:
         if not (is_superadmin(current_user) or role == "site_pi" or is_oversight(current_user)):

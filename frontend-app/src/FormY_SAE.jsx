@@ -724,7 +724,7 @@ export default function FormY_SAE() {
   // Project Scientist (PI 2026-11-26) or Global PI. Restore: Global PI only.
   const { user } = useAuth() || {};
   const userRole = (user?.role || "").toLowerCase();
-  const isGlobalPi = userRole === "superadmin";
+  const isGlobalPi = ["superadmin", "project_scientist"].includes(userRole);   // PI 2026-12-26
   const canWithdraw = isGlobalPi || ["site_pi", "project_scientist", "global_scientist"].includes(userRole);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [withdrawReason, setWithdrawReason] = useState("");

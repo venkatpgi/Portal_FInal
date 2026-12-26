@@ -59,7 +59,7 @@ export default function DashboardWorkspaceLayout({
       sidebarOpen={sidebarOpen}
       onSidebarOpen={() => setSidebarOpen(true)}
       onSidebarClose={() => setSidebarOpen(false)}
-      isSuperadmin={user?.role === "superadmin"}
+      isSuperadmin={["superadmin", "project_scientist"].includes(user?.role)}
       headerProps={{
         search,
         onSearchChange,

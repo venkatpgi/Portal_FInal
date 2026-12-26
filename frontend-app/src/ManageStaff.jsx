@@ -12,7 +12,7 @@ import "./ManageStaff.css";
 
 const ROLES = [
   { value: "superadmin",        label: "Superadmin (Global PI)",                          short: "Global PI",         tone: "purple" },
-  { value: "project_scientist", label: "Project Scientist (PRS3-M) — all sites, oversight, no form entry", short: "Project Scientist", tone: "sky" },
+  { value: "project_scientist", label: "Project Scientist (PRS3-M) — all sites, every Global PI right", short: "Project Scientist", tone: "sky" },
   { value: "site_pi",           label: "Site PI",                                         short: "Site PI",           tone: "teal" },
   { value: "site_scientist",    label: "Site scientist",                                  short: "Site scientist",    tone: "blue" },
   { value: "nurse",             label: "Nurse",                                           short: "Nurse",             tone: "green" },
@@ -132,7 +132,7 @@ export default function ManageStaff() {
     return ordered;
   }, [filtered]);
 
-  if (user && user.role !== "superadmin") {
+  if (user && !["superadmin", "project_scientist"].includes(user.role)) {   // PI 2026-12-26
     return <Navigate to="/dashboard" replace />;
   }
 
@@ -417,7 +417,7 @@ export default function ManageStaff() {
             <label className="ms-field">
               <span>Role <em>*</em></span>
               <select name="role" value={newUser.role} onChange={handleNewUserChange}>
-                {ROLES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+                {ROLES.filter((r) => r.value !== "superadmin" || user?.role === "superadmin").map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
               </select>
             </label>
             <label className="ms-field">
@@ -537,6 +537,8 @@ export default function ManageStaff() {
                   {siteUsers.map((u) => {
                     const meta = ROLE_MAP[u.role];
                     const isSelf = u.username === user?.username;
+                    // Only the Global PI changes the Global PI account (PI 2026-12-26).
+                    const isLockedGlobalPi = u.role === "superadmin" && user?.role !== "superadmin";
                     return (
                       <div key={u.id} className={`ms-dir-row${!u.is_active ? " ms-dir-row--inactive" : ""}`}>
                         <div className="ms-person">
@@ -566,6 +568,9 @@ export default function ManageStaff() {
                           )}
                         </div>
                         <div className="ms-actions">
+                          {isLockedGlobalPi ? (
+                            <span className="ms-muted">Global PI account</span>
+                          ) : (<>
                           <button
                             type="button"
                             className="ms-btn-ghost"
@@ -614,6 +619,7 @@ export default function ManageStaff() {
                           ) : (
                             <span className="ms-muted">—</span>
                           )}
+                          </>)}
                         </div>
                       </div>
                     );

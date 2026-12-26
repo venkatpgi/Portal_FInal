@@ -454,7 +454,6 @@ def test_save_decision_rules():
     assert status(pi, decision="maybe") == 422
     assert status(pi, enrollment_id="01-A-999") == 404
     assert status(NS(id=2, role="site_pi", site_name="GMCH", full_name="x", username="x")) == 403   # other site
-    assert status(NS(id=3, role="project_scientist", site_name=None, full_name="x", username="x")) == 403
     assert status(NS(id=4, role="nurse", site_name="PGIMER", full_name="x", username="x")) == 403
     gpi = NS(id=5, role="superadmin", site_name=None, full_name="Global PI", username="g")
     assert main.save_spurious_ae_decision(body, db=db, current_user=gpi)["decision"]["by"] == "Global PI"

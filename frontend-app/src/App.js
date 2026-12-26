@@ -215,7 +215,7 @@ function AppContent() {
                 <ClipboardList size={16} /> <span>View Entries</span>
               </NavLink>
 
-              {user?.role === "superadmin" && (
+              {["superadmin", "project_scientist"].includes(user?.role) && (
                 <NavLink
                   to="/manage-staff"
                   className={({ isActive }) => `nav-btn ${isActive ? "active" : ""}`}

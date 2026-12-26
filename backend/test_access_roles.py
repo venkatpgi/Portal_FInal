@@ -25,13 +25,18 @@ def refused(method, path, u):
         return True
 
 
-def test_project_scientist_is_all_sites_and_view_only():
+def test_project_scientist_has_every_global_pi_right():
+    """PI 2026-12-26: the Project Scientist has all the rights of the Global PI
+    (was view-only from 2026-10-15)."""
     ps = user("project_scientist")
-    assert deps.is_global(ps) and deps.is_read_only(ps) and deps.is_central_analytics(ps)
+    assert deps.is_global(ps) and not deps.is_read_only(ps) and deps.is_central_analytics(ps)
+    assert deps.is_superadmin(ps) and not deps.is_global_pi_account(ps)
+    assert deps.is_global_pi_account(user("superadmin"))
     assert not refused("GET", "/screenings/", ps)
-    assert refused("POST", "/screenings/", ps)
-    assert refused("PUT", "/birth-resuscitation/01-A-001", ps)
-    assert refused("DELETE", "/screenings/5", ps)
+    for method, path in [("POST", "/screenings/"), ("PUT", "/birth-resuscitation/01-A-001"),
+                         ("DELETE", "/screenings/5"), ("PUT", "/form-h/01-A-004"), ("POST", "/users/"),
+                         ("POST", "/users/7/reset-password"), ("POST", "/admin/site-staff")]:
+        assert not refused(method, path, ps), path
     assert not refused("POST", "/dashboard/ai-insights", ps)
     assert not refused("POST", "/pii/batch", ps)
     assert not refused("POST", "/auth/change-password", ps)
@@ -77,9 +82,10 @@ def test_helper_day_override_global_pi_project_scientist_and_site_pi():
     assert allowed == {"superadmin", "site_pi", "project_scientist", "global_scientist"}
 
 
-def test_project_scientist_oversight_writes_only():
-    """PI 2026-11-26: oversight actions pass the view-only gate; form entry,
-    Manage Staff and everything else stay refused. Not for PTS3."""
+def test_oversight_writes_only_for_global_scientist():
+    """PI 2026-11-26: oversight actions pass the view-only gate for the legacy
+    global_scientist (the Project Scientist now has every right, 2026-12-26);
+    form entry, Manage Staff and everything else stay refused. Not for PTS3."""
     ps, ts = user("project_scientist"), user("tech_support")
     oversight = [
         ("PATCH", "/resp-cv-neuro/01-A-001/3/override-unlock"),
@@ -94,8 +100,32 @@ def test_project_scientist_oversight_writes_only():
         assert not refused(method, path, ps), path
         assert not refused(method, path, user("global_scientist")), path
         assert refused(method, path, ts), path
+    ps = user("global_scientist")
     for method, path in [("PUT", "/resp-cv-neuro/01-A-001/3"), ("POST", "/sae-report/"),
                          ("PUT", "/adverse-events/01-A-001"), ("POST", "/users"),
                          ("PUT", "/followup-bookings/01-A-001"),
                          ("PATCH", "/resp-cv-neuro/01-A-001/3/override-unlock/extra")]:
         assert refused(method, path, ps), path
+
+
+def test_only_the_global_pi_changes_the_global_pi_account(monkeypatch):
+    """PI 2026-12-26: the Project Scientist manages staff, but cannot create,
+    change, reset or remove a Global PI (superadmin) account."""
+    import pytest
+    import main
+    from models import User
+    from db import SessionLocal, engine
+    from models import Base
+    Base.metadata.create_all(bind=engine)
+    db = SessionLocal()
+    gpi = User(username="gpi_t", role="superadmin", hashed_password="x", is_active=True, full_name="Global PI")
+    ps = User(username="ps_t", role="project_scientist", hashed_password="x", is_active=True, full_name="PS")
+    db.add_all([gpi, ps]); db.commit()
+    for call in (lambda: main.admin_reset_password(gpi.id, db=db, current_user=ps),
+                 lambda: main.remove_user(gpi.id, db=db, current_user=ps)):
+        with pytest.raises(HTTPException) as e:
+            call()
+        assert e.value.status_code == 403
+    db.refresh(gpi)
+    assert gpi.is_active and gpi.hashed_password == "x"
+    db.close()
