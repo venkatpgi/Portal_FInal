@@ -36,7 +36,7 @@ def _site_of(db, eid: str, user: User) -> str:
 def _clinic_out(c, site) -> dict:
     return {"site_name": site, "place": c.place if c else None, "days_times": c.days_times if c else None,
             "phone": c.phone if c else None,
-            "weekdays": [fb.WEEKDAYS[i] for i in fb.parse_weekdays(c.weekdays if c else None)]}
+            "weekdays": [fb.WEEKDAYS[i] for i in fb.site_weekdays(c, site)]}
 
 
 @router.get("/clinic/{site}")

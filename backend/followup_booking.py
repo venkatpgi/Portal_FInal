@@ -56,6 +56,17 @@ REASONS = (
 )
 REMIND_DAYS = 2
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")   # date.weekday() order
+# Each site's follow-up clinic days (user 2026-12-26), used until the site
+# saves its own in the calendar's clinic details. GMCH = GMCH Sector 32,
+# Chandigarh; GMCH-A = GMCH Aurangabad. A site not listed: Wed / Fri.
+SITE_CLINIC_WEEKDAYS = {
+    "PGIMER": "Wed,Fri",
+    "AMC": "Thu,Fri",
+    "GMCH-A": "Wed,Fri",
+    "IOG": "Wed,Sat",
+    "GMCH": "Tue",
+}
+DEFAULT_CLINIC_WEEKDAYS = "Wed,Fri"
 NOTICE_TABLE = "followup_booking_notice"
 REMIND_TABLE = "followup_booking_reminder"
 MISSED_TABLE = "followup_booking_missed"
@@ -93,6 +104,12 @@ def parse_weekdays(text: str | None) -> list[int]:
         if name in WEEKDAYS and WEEKDAYS.index(name) not in out:
             out.append(WEEKDAYS.index(name))
     return sorted(out)
+
+
+def site_weekdays(clinic, site: str | None) -> list[int]:
+    """The clinic days for a site: what it saved, else its default."""
+    return (parse_weekdays(clinic.weekdays if clinic else None)
+            or parse_weekdays(SITE_CLINIC_WEEKDAYS.get(site or "", DEFAULT_CLINIC_WEEKDAYS)))
 
 
 def clinic_days(earliest: date | None, latest: date | None, weekdays: list[int]) -> list[date]:
@@ -242,7 +259,7 @@ def calendar(db, enrollment_id: str, today: date) -> dict:
                 "why": "The follow-up calendar opens once Form H is saved with the baby leaving alive.", "rows": []}
     from models import FollowupClinic
     clinic = db.get(FollowupClinic, baby["site"])
-    weekdays = parse_weekdays(clinic.weekdays if clinic else None) or [2, 4]  # Wed / Fri default
+    weekdays = site_weekdays(clinic, baby["site"])
     rows = checkpoints(baby, _left_on(baby), today, bookings_by_key(db, [enrollment_id]), weekdays)
     return {"enrollment_id": enrollment_id, "site": baby["site"], "applies": True, "outcome": outcome,
             "left_on": _left_on(baby), "dob": baby["dob"], "rows": rows, "complete": is_complete(rows),
