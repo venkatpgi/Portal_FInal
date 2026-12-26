@@ -78,3 +78,18 @@ def problems(row) -> list:
     return [n for n in (spo2_time_note(g("spo2_5min"), g("time_to_spo2_80")),
                         ppv_total_note(g("ppv_duration"), g("total_resus_time")),
                         deferred_clamp_note(method, g("cord_clamp_time"))) if n]
+
+
+def initial_steps_note(poor_resp, poor_tone, hr_above_100, initial_steps, not_done) -> str:
+    """22. Initial steps Not required although 19, 20 or 21 shows the baby was
+    not normal at birth (user 2026-12-26: warn, Save asks once, data query
+    FORMB_INITIAL_STEPS_CONFLICT). Same rule as the web initialStepsNote."""
+    if initial_steps is not False or not_done is True:
+        return ""
+    abnormal = [t for ok, t in ((poor_resp is True, "19. Respiratory effort is Absent/poor"),
+                                (poor_tone is True, "20. Muscle tone is Limp/poor"),
+                                (hr_above_100 is False, "21. HR < 100 is Yes")) if ok]
+    if not abnormal:
+        return ""
+    return (f"22. Initial steps is Not required, but {', '.join(abnormal)}. "
+            "A baby like this needs initial steps. Check the data.")

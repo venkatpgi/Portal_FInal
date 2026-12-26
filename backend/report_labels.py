@@ -98,8 +98,8 @@ OVERRIDES = {
     # Form B
     "B.baby_admission_no": "Baby admission number",
     "B.baby_annual_no": "Baby annual number",
-    "B.gestation_rand_weeks": "Gestation at randomisation (weeks)",
-    "B.gestation_rand_days": "Gestation at randomisation (+ days)",
+    "B.gestation_rand_weeks": "Gestation at delivery (weeks)",
+    "B.gestation_rand_days": "Gestation at delivery (+ days)",
     "B.intrauterine_centile": "Intrauterine growth centile",
     "B.designated_gender": "Designated gender",
     "B.poor_resp_efforts": "Poor respiratory effort at birth",

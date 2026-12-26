@@ -592,6 +592,9 @@ class BirthResuscitationCreate(BaseModel):
     hr_above_100: Optional[bool] = None
     required_resuscitation: Optional[bool] = None
     initial_steps: Optional[bool] = None
+    initial_steps_not_done: Optional[bool] = None          # 22 "Not done" (user 2026-12-26)
+    initial_steps_not_done_reason: Optional[str] = None    # 22 (a)
+    initial_steps_not_done_other: Optional[str] = None     # 22 (a) Other, specify
     strata: Optional[str] = None
     blender_letter: Optional[str] = None
     enrollment_reason_not_randomized: Optional[str] = None

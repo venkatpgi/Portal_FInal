@@ -143,7 +143,7 @@ function PrintReportB({ formData = {}, preparedByName = "", piName = "" }) {
               <R label="Date of Birth" value={fmtDate(formData.date_of_birth)} />
               <R label="Time of Birth" value={fmtClock(formData.time_of_birth)} />
               <R label="GA at Screening" value={gaScreen} />
-              <R label="GA at Randomisation" value={gaRand} />
+              <R label="Gestation at Delivery" value={gaRand} />
               <R label="Birth Weight (g)" value={formData.birth_weight} />
               <R label="Intrauterine Centile" value={formData.intrauterine_centile} />
               <R label="Gender" value={formData.gender} />
@@ -170,6 +170,14 @@ function PrintReportB({ formData = {}, preparedByName = "", piName = "" }) {
                 <E label="Poor Muscle Tone" value={formData.poor_muscle_tone} />
                 <E label="HR &lt; 100" value={formData.hr_below_100} />
                 <E label="Initial Steps Done" value={formData.initial_steps} />
+                {formData.initial_steps === "NotDone" && (
+                  <tr>
+                    <td className="pr-exc-label">Initial steps not done: reason</td>
+                    <td className="pr-exc-yn">{formData.initial_steps_not_done_reason === "Other"
+                      ? `Other: ${formData.initial_steps_not_done_other || ""}`
+                      : (formData.initial_steps_not_done_reason || "—")}</td>
+                  </tr>
+                )}
                 <E label="Requires Ventilation (PPV)" value={formData.required_resuscitation} />
               </tbody>
             </table>
