@@ -83,3 +83,13 @@ def test_schema_stores_total_resus_time_in_seconds():
     assert f("150") == "150" and f(150) == "150"
     assert f("02:30") == "150"          # older app sends MM:SS
     assert f("NA") == "NA" and f("") is None and f(None) is None
+
+
+def test_initial_steps_not_required_but_baby_not_normal():
+    from formb_time_checks import initial_steps_note
+    n = initial_steps_note(True, False, True, False, None)
+    assert "19. Respiratory effort is Absent/poor" in n and "Check the data" in n
+    assert "21. HR < 100 is Yes" in initial_steps_note(False, False, False, False, False)
+    assert initial_steps_note(False, False, True, False, None) == ""     # all normal
+    assert initial_steps_note(True, True, False, True, False) == ""      # Required
+    assert initial_steps_note(True, True, False, False, True) == ""      # Not done

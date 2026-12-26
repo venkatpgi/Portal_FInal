@@ -1,4 +1,4 @@
-import { clampBeforeBirth, cordClampMessage, deferredClampNote, mmssToSeconds, ppvTotalNote, spo2TimeNote } from "./formBTimeChecks";
+import { clampBeforeBirth, cordClampMessage, deferredClampNote, initialStepsNote, mmssToSeconds, ppvTotalNote, spo2TimeNote } from "./formBTimeChecks";
 
 test("MM:SS to seconds", () => {
   expect(mmssToSeconds("01:00")).toBe(60);
@@ -51,4 +51,13 @@ test("deferred clamping needs at least 30 sec (user 2026-12-18)", () => {
   expect(deferredClampNote("Deferred clamping", "")).toBe("");
   expect(deferredClampNote("Intact cord milking", 0)).toBe("");
   expect(deferredClampNote("", 0)).toBe("");
+});
+
+test("initial steps Not required although 19-21 not normal", () => {
+  const n = initialStepsNote("Yes", "No", "Yes", "No");
+  expect(n).toContain("19. Respiratory effort is Absent/poor");
+  expect(n).toContain("21. HR < 100 is Yes");
+  expect(initialStepsNote("No", "No", "No", "No")).toBe("");
+  expect(initialStepsNote("Yes", "Yes", "Yes", "Yes")).toBe("");
+  expect(initialStepsNote("Yes", "Yes", "Yes", "NotDone")).toBe("");
 });

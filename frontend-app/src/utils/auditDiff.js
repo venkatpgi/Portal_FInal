@@ -72,8 +72,8 @@ const ACRONYMS = {
 const FIELD_LABELS = {
   gestation_weeks: "Gestation (weeks)",
   gestation_days: "Gestation (days)",
-  gestation_rand_weeks: "Gestation at randomization (weeks)",
-  gestation_rand_days: "Gestation at randomization (days)",
+  gestation_rand_weeks: "Gestation at delivery (weeks)",
+  gestation_rand_days: "Gestation at delivery (days)",
   ga_method: "GA method",
   screening_datetime: "Screening date & time",
   date_of_birth: "Date of birth",
