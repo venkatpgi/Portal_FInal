@@ -38,7 +38,7 @@ REASONS = (
 LABEL = "Randomised in error (did not need PPV)"
 ALERT_TABLE = "randomised_in_error_alert"
 ENROLLMENT_ID_RE = re.compile(r"^\d{2}-([A-D])-\d{3}$", re.IGNORECASE)
-RECLASSIFY_ROLES = ("superadmin", "site_pi")
+RECLASSIFY_ROLES = ("superadmin", "project_scientist", "site_pi")
 PORTAL_URL = "https://portaltrial.in/data-queries"
 
 

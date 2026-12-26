@@ -1,7 +1,15 @@
 /** Mirror backend/deps.py role sets for UI gating (not authoritative; the
  * server enforces). Access hierarchy SOP 1 Oct 2026 + PI 2026-10-15. */
 const GLOBAL_ROLES = new Set(["superadmin", "project_scientist", "global_scientist", "tech_support"]);
-const READ_ONLY_ROLES = new Set(["project_scientist", "global_scientist", "tech_support"]);
+// Project Scientist left the view-only list 2026-12-26 (PI: every Global PI right).
+const READ_ONLY_ROLES = new Set(["global_scientist", "tech_support"]);
+const GLOBAL_PI_ROLES = new Set(["superadmin", "project_scientist"]);
+
+/** Global PI rights (Manage Staff, restore SAE report, ...): the Global PI and
+ *  the Project Scientist (PI 2026-12-26). Mirrors deps.GLOBAL_PI_ROLES. */
+export function hasGlobalPiRights(user) {
+  return GLOBAL_PI_ROLES.has((user?.role || "").toLowerCase());
+}
 const CENTRAL_ANALYTICS_ROLES = new Set(["superadmin", "project_scientist", "global_scientist"]);
 
 const CENTRAL_REVIEWER_ROLES = new Set(["superadmin", "project_scientist", "global_scientist"]);
