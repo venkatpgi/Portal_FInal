@@ -74,3 +74,25 @@ export function cordClampMessage(elapsed) {
   return `Must be 300 sec (5 min) or less. Cord clamped at (34) is ${elapsed} sec (${minSec(elapsed)}) `
     + "after Time of Birth (11). Check both times.";
 }
+
+/** 22. Initial steps "Not required" although 19, 20 or 21 shows the baby was
+ *  not normal at birth (user 2026-12-26: warn, Save asks once, data query
+ *  FORMB_INITIAL_STEPS_CONFLICT). Answers are "Yes" / "No"; initialSteps is
+ *  "Yes" (Required), "No" (Not required) or "NotDone". */
+export function initialStepsNote(poorResp, poorTone, hrBelow100, initialSteps) {
+  if (initialSteps !== "No") return "";
+  const abnormal = [
+    poorResp === "Yes" && "19. Respiratory effort is Absent/poor",
+    poorTone === "Yes" && "20. Muscle tone is Limp/poor",
+    hrBelow100 === "Yes" && "21. HR < 100 is Yes",
+  ].filter(Boolean);
+  if (!abnormal.length) return "";
+  return `22. Initial steps is Not required, but ${abnormal.join(", ")}. `
+    + "A baby like this needs initial steps. Check the data.";
+}
+
+export const NOT_DONE_REASONS = [
+  "Declared stillbirth by obstetrician",
+  "Decision to forego resuscitation",
+  "Other",
+];

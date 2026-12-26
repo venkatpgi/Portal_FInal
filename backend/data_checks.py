@@ -806,6 +806,29 @@ def check_formb_time_conflict(ctx):
     return out
 
 
+def check_formb_initial_steps_conflict(ctx):
+    """Form B 22. Initial steps saved as Not required although 19. Respiratory
+    effort, 20. Muscle tone or 21. HR < 100 shows the baby was not normal at
+    birth (formb_time_checks.initial_steps_note; user 2026-12-26). The form
+    warns and asks once on Save; only Form B saved with Save."""
+    from formb_time_checks import initial_steps_note
+    rows = ctx["db"].execute(text(
+        "SELECT b.enrollment_id, b.poor_resp_efforts, b.poor_muscle_tone, b.hr_above_100, b.initial_steps, "
+        "b.initial_steps_not_done, s.site_name FROM birth_resuscitation b "
+        "LEFT JOIN screenings s ON s.screening_id = b.screening_id "
+        "WHERE b.enrollment_id IS NOT NULL AND b.explicitly_saved IS TRUE AND b.initial_steps IS FALSE")).mappings()
+    out = []
+    for r in rows:
+        note = initial_steps_note(r["poor_resp_efforts"], r["poor_muscle_tone"], r["hr_above_100"],
+                                  r["initial_steps"], r["initial_steps_not_done"])
+        if note:
+            eid = r["enrollment_id"]
+            out.append(finding(r["site_name"] or ctx["site_of_eid"].get(eid), "enrollment", f"{eid}/formb/initial-steps",
+                               "Form B: initial steps Not required for a baby not normal at birth",
+                               f"{eid}: {note}", {"note": note}, ctx["now"]))
+    return out
+
+
 def check_formc_indication_conflict(ctx):
     """Form B 18. Indication for delivery lists pPROM / preterm labour / APH /
     placenta previa / PIH / pre-eclampsia but Form C answers it No (or gives
@@ -918,6 +941,7 @@ CHECKS = [
     Check("SAE_DEATH_GRADE_OUTCOME", "Safety", "SAE report: a death not Grade 5 or not Fatal, or Grade 5 without a death",
           check_sae_death_grade),
     Check("FORMC_INDICATION_CONFLICT", "Clinical consistency", "Form C pPROM / preterm labour / APH is No while Form B lists it as the indication for delivery", check_formc_indication_conflict),
+    Check("FORMB_INITIAL_STEPS_CONFLICT", "Clinical consistency", "Form B: 22. Initial steps Not required although 19, 20 or 21 is not normal", check_formb_initial_steps_conflict),
     Check("FORMB_TIME_CONFLICT", "Clinical consistency", "Form B: SpO2 at 5 min vs time to SpO2 > 80%, PPV longer than the total resuscitation time, or Deferred clamping under 30 sec", check_formb_time_conflict),
     Check("DEATH_NOT_CARRIED", "Safety", "Death or discharge from the daily sheet not carried into Helper 4, Form H, I, K or the SAE report",
           check_death_not_carried),

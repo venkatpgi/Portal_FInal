@@ -248,6 +248,11 @@ class BirthResuscitation(Base):
 
     required_resuscitation = Column(Boolean)
     initial_steps = Column(Boolean)
+    # 22. Initial steps "Not done" (user 2026-12-26): initial_steps stays False,
+    # and 22 (a) gives the reason (initial_steps_check.NOT_DONE_REASONS).
+    initial_steps_not_done = Column(Boolean, nullable=True)
+    initial_steps_not_done_reason = Column(String, nullable=True)
+    initial_steps_not_done_other = Column(String, nullable=True)
     strata = Column(String, nullable=True)
     # Which of the 4 site blenders (A/B/C/D) was used for this birth — not an
     # unblinding risk: each blender runs its own independent 30/60/90%

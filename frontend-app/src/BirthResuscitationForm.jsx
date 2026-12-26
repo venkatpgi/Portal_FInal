@@ -33,12 +33,12 @@ import {
 } from "./utils/clinicalDateBounds";
 import {
   ArrowLeft, ArrowRight, Save, Home, User, Baby, Pencil,
-  Heart, Activity, BarChart2, Droplets, AlertTriangle, Shuffle,
+  Heart, Activity, BarChart2, Droplets, AlertTriangle, Shuffle, Ban, Check,
 } from "lucide-react";
 import ModernTimeInput from "./components/ModernTimeInput";
 import FieldLogicBadge, { FieldLogicLegend } from "./components/FieldLogicBadge";
 import { withClearedFields } from "./utils/formBClearedFields";
-import { clampBeforeBirth, cordClampMessage, deferredClampNote, ppvTotalNote, spo2TimeNote } from "./utils/formBTimeChecks";
+import { clampBeforeBirth, cordClampMessage, deferredClampNote, initialStepsNote, NOT_DONE_REASONS, ppvTotalNote, spo2TimeNote } from "./utils/formBTimeChecks";
 
 /* ── Safe localStorage helpers ──
    localStorage.setItem coerces its value with String(), so
@@ -119,18 +119,19 @@ function LetterToggle({
 function YesNoToggle({
   label, name, value, onChange, disabled = false,
   yesLabel = "Yes", noLabel = "No", yesDisabled = false, yesTitle,
+  thirdValue, thirdLabel,
 }) {
   const fire = (val) => {
     if (disabled || (val === "Yes" && yesDisabled)) return;
     onChange({ target: { name, value: val } });
   };
-  // 0 = neither selected yet (no slide position), 1 = Yes, 2 = No
-  const pos = value === "Yes" ? 1 : value === "No" ? 2 : 0;
+  // 0 = neither selected yet (no slide position), 1 = Yes, 2 = No, 3 = third button
+  const pos = value === "Yes" ? 1 : value === "No" ? 2 : (thirdLabel && value === thirdValue) ? 3 : 0;
   const wide = yesLabel !== "Yes" || noLabel !== "No";
   return (
     <div className={`yes-no-toggle${disabled ? " yn-disabled" : ""}`}>
       <span className="yes-no-label">{label}</span>
-      <div className={`yes-no-buttons yn-pos-${pos}${wide ? " yn-wide" : ""}`}>
+      <div className={`yes-no-buttons yn-pos-${pos}${wide ? " yn-wide" : ""}${thirdLabel ? " yn-three" : ""}`}>
         <div className="yn-thumb" aria-hidden="true" />
         <button type="button"
           className={`yn-btn yn-yes${value === "Yes" ? " yn-active" : ""}`}
@@ -140,6 +141,11 @@ function YesNoToggle({
         <button type="button"
           className={`yn-btn yn-no${value === "No" ? " yn-active" : ""}`}
           onClick={() => fire("No")} disabled={disabled}>{noLabel}</button>
+        {thirdLabel && (
+          <button type="button"
+            className={`yn-btn yn-third${value === thirdValue ? " yn-active" : ""}`}
+            onClick={() => fire(thirdValue)} disabled={disabled}>{thirdLabel}</button>
+        )}
       </div>
     </div>
   );
@@ -464,7 +470,7 @@ export default function BirthResuscitationForm() {
     maternal_complication:"",
     /* B3 — hr_below_100 is CRF Q21 (HR < 100); stored inverted as hr_above_100 */
     poor_resp_efforts:"", poor_muscle_tone:"", hr_below_100:"",
-    initial_steps:"", required_resuscitation:"",
+    initial_steps:"", initial_steps_not_done_reason:"", initial_steps_not_done_other:"", required_resuscitation:"",
     randomised:"", randomisation_date:"", strata:"", blender_letter:"",
     enrollment_reason_not_randomized:"", enrollment_reason_not_randomized_other:"",
     /* Randomised in error (backend randomised_in_error.py, PI 2026-11-11) */
@@ -565,9 +571,10 @@ export default function BirthResuscitationForm() {
       return Object.keys(patch).length ? { ...prev, ...patch } : prev;
     });
   };
-  const applyInitialStepsNotRequired = () => {
+  const applyInitialStepsNotRequired = (value = "No") => {
     set({
-      initial_steps: "No",
+      initial_steps: value,
+      ...(value === "NotDone" ? {} : { initial_steps_not_done_reason: "", initial_steps_not_done_other: "" }),
       required_resuscitation: "No",
       randomised: "",
       randomisation_date: "",
@@ -724,6 +731,9 @@ export default function BirthResuscitationForm() {
   // B5 (user 2026-12-12): warnings, Save asks once (utils/formBTimeChecks.js)
   const spo2TimeText = spo2TimeNote(formData.spo2_5min, formatDurationMs(formData.time_to_spo2_80));
   const ppvTotalText = ppvTotalNote(formData.ppv_duration, formData.total_resus_time);
+  // User 2026-12-26: 19/20/21 not normal but 22 Not required
+  const initialStepsText = initialStepsNote(formData.poor_resp_efforts, formData.poor_muscle_tone,
+    formData.hr_below_100, formData.initial_steps);
   // User 2026-12-18: Deferred clamping with the cord clamped under 30 sec after birth
   const deferredClampText = formData.placental_transfusion === "Yes"
     ? deferredClampNote(formData.transfusion_method, formData.cord_clamp_time) : "";
@@ -1020,7 +1030,13 @@ export default function BirthResuscitationForm() {
       hr_above_100:        fd.hr_below_100 === "Yes" ? false
                           : fd.hr_below_100 === "No" ? true
                           : null,
-      initial_steps:       yn(fd.initial_steps),
+      // 22: "NotDone" (user 2026-12-26) is stored as initial_steps false + initial_steps_not_done
+      initial_steps:       fd.initial_steps === "NotDone" ? false : yn(fd.initial_steps),
+      initial_steps_not_done: fd.initial_steps === "NotDone" ? true
+                          : (fd.initial_steps === "Yes" || fd.initial_steps === "No") ? false : null,
+      initial_steps_not_done_reason: fd.initial_steps === "NotDone" ? (fd.initial_steps_not_done_reason || null) : null,
+      initial_steps_not_done_other: fd.initial_steps === "NotDone" && fd.initial_steps_not_done_reason === "Other"
+                          ? (fd.initial_steps_not_done_other || "").trim() || null : null,
       required_resuscitation: yn(fd.required_resuscitation),
       /* Q23 Required implies PPV (Q29 details) — store as true on that path */
       ppv_required:        fd.required_resuscitation === "Yes" ? true : yn(fd.ppv_required),
@@ -1180,6 +1196,12 @@ export default function BirthResuscitationForm() {
     if(!formData.hr_below_100)       add("B3. HR < 100",              "hr_below_100");
     if(!birthConditionAllNormal && !formData.initial_steps)
       add("B3. Initial Steps",         "initial_steps");
+    if(!birthConditionAllNormal && formData.initial_steps==="NotDone") {
+      if(!formData.initial_steps_not_done_reason)
+        add("B3. 22 (a). Reason for not performing initial steps", "initial_steps_not_done_reason");
+      else if(formData.initial_steps_not_done_reason==="Other" && !(formData.initial_steps_not_done_other||"").trim())
+        add("B3. 22 (a). Other reason", "initial_steps_not_done_other");
+    }
     // Q23 only when initial steps = Required
     if(!birthConditionAllNormal && formData.initial_steps==="Yes" && !formData.required_resuscitation)
       add("B3. Does baby require ventilation (PPV)?", "required_resuscitation");
@@ -1347,7 +1369,7 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
     }
     // B5 (user 2026-12-12): SpO2 vs time to SpO2 > 80%, PPV vs total time.
     // Save asks once for the same answers; a data query follows if saved.
-    const timeNotes = [spo2TimeText, ppvTotalText, deferredClampText].filter(Boolean);
+    const timeNotes = [initialStepsText, spo2TimeText, ppvTotalText, deferredClampText].filter(Boolean);
     if (timeNotes.length && timeCheckedRef.current !== timeNotes.join("|")) {
       if (!window.confirm(`${timeNotes.join("\n")}\n\nOK = save as it is (a data query will be raised), Cancel = go back and check.`)) {
         document.querySelector(".cross-check-warn")?.scrollIntoView({ block: "center" });
@@ -1728,7 +1750,9 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
           poor_muscle_tone:  d.poor_muscle_tone===true?"Yes":d.poor_muscle_tone===false?"No":"",
           /* Invert: DB hr_above_100 ↔ CRF "HR < 100" */
           hr_below_100:      d.hr_above_100===true?"No":d.hr_above_100===false?"Yes":"",
-          initial_steps:     d.initial_steps===true?"Yes":d.initial_steps===false?"No":"",
+          initial_steps:     d.initial_steps_not_done===true?"NotDone":d.initial_steps===true?"Yes":d.initial_steps===false?"No":"",
+          initial_steps_not_done_reason: d.initial_steps_not_done_reason || "",
+          initial_steps_not_done_other: d.initial_steps_not_done_other || "",
           required_resuscitation: d.required_resuscitation===true?"Yes":d.required_resuscitation===false?"No":"",
           ppv_required:      d.ppv_required===true?"Yes":d.ppv_required===false?"No":"",
           intubation:        d.intubation===true?"Yes":d.intubation===false?"No":"",
@@ -2359,7 +2383,7 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
                       value={formData.gestation_weeks ? `${formData.gestation_weeks}w ${formData.gestation_days??0}d` : "—"} placeholder="From Form A"/>
                   </div>
                   <div className="form-group">
-                    <label>14. Gestation at Randomization <FieldLogicBadge type="auto" title="Auto from Form A gestational age and date of birth" /></label>
+                    <label>14. Gestation at Delivery <FieldLogicBadge type="auto" title="Auto from Form A gestational age and date of birth" /></label>
                     <input readOnly className="readonly-input"
                       value={formData.gestation_rand_weeks !== "" ? `${formData.gestation_rand_weeks}w ${formData.gestation_rand_days||0}d` : "—"}
                       placeholder="Auto from DOB"/>
@@ -2385,7 +2409,7 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
 
                 <div className="form-grid-3">
                   <div className="form-group">
-                    <label>16. Intrauterine Growth Status (centile) <FieldLogicBadge type="auto" title="Auto-calculated from birth weight, GA at randomization and gender — INTERGROWTH-21st Very Preterm" /></label>
+                    <label>16. Intrauterine Growth Status (centile) <FieldLogicBadge type="auto" title="Auto-calculated from birth weight, 14. Gestation at Delivery and gender — INTERGROWTH-21st Very Preterm" /></label>
                     <input type="text" name="intrauterine_centile"
                       value={formData.intrauterine_centile||""}
                       inputMode="decimal" placeholder="0–100"
@@ -2483,6 +2507,7 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
                 <YesNoToggle label={<>22. Initial steps{requiredMark}</>}
                   name="initial_steps" value={formData.initial_steps}
                   yesLabel="Required" noLabel="Not required"
+                  thirdValue="NotDone" thirdLabel="Not done"
                   onChange={e=>{
                     handleChange(e);
                     // Q23 only when initial steps are required
@@ -2493,11 +2518,55 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
                         localStorage.removeItem("enrollment_lock_reason");
                         window.dispatchEvent(new Event("storage"));
                       }
-                    } else if (e.target.value === "No") {
-                      applyInitialStepsNotRequired();
+                    } else if (e.target.value === "No" || e.target.value === "NotDone") {
+                      applyInitialStepsNotRequired(e.target.value);
                     }
                   }}
                   disabled={!isFieldEditable}/>
+                )}
+                {initialStepsText && <div className="cross-check-warn" role="alert">{initialStepsText}</div>}
+                {!birthConditionAllNormal && formData.initial_steps === "NotDone" && (
+                  <div className={`nd-panel${errors.initial_steps_not_done_reason ? " nd-panel-error" : ""}`}
+                    role="radiogroup" aria-labelledby="nd-title">
+                    <div className="nd-head">
+                      <span className="nd-icon" aria-hidden="true"><Ban size={16}/></span>
+                      <div>
+                        <div id="nd-title" className="nd-title">
+                          <span className="nd-num">22 (a)</span> Reason for not performing initial steps{requiredMark}
+                        </div>
+                        <div className="nd-sub">Select one</div>
+                      </div>
+                    </div>
+                    <div className="nd-options">
+                      {NOT_DONE_REASONS.map(r => {
+                        const on = formData.initial_steps_not_done_reason === r;
+                        return (
+                          <button key={r} type="button" role="radio" aria-checked={on}
+                            className={`nd-option${on ? " is-on" : ""}`}
+                            disabled={!isFieldEditable}
+                            onClick={() => set({
+                              initial_steps_not_done_reason: r,
+                              ...(r === "Other" ? {} : { initial_steps_not_done_other: "" }),
+                            })}>
+                            <span className="nd-radio" aria-hidden="true">{on && <Check size={12} strokeWidth={3}/>}</span>
+                            <span className="nd-label">{r}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {formData.initial_steps_not_done_reason === "Other" && (
+                      <div className="nd-other">
+                        <label htmlFor="nd-other-input">Other reason, specify{requiredMark}</label>
+                        <input id="nd-other-input" type="text" name="initial_steps_not_done_other"
+                          value={formData.initial_steps_not_done_other || ""}
+                          maxLength={200} placeholder="Describe the reason"
+                          readOnly={!isFieldEditable}
+                          className={errors.initial_steps_not_done_other ? "input-error" : ""}
+                          onChange={e => set({ initial_steps_not_done_other: e.target.value })}/>
+                        <span className="nd-count">{(formData.initial_steps_not_done_other || "").length}/200</span>
+                      </div>
+                    )}
+                  </div>
                 )}
                 {!birthConditionAllNormal && formData.initial_steps === "Yes" && (
                 <YesNoToggle label={<>23. Did baby require respiratory support for resuscitation (T-piece CPAP or PPV)?{requiredMark}</>}
@@ -2715,7 +2784,7 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
                     {formData.randomised==="Yes" && (
                       <div className="form-grid-2">
                         <div className="form-group">
-                          <label>24 (<span className="crf-subnum">c</span>). Strata <FieldLogicBadge type="auto" title="Auto from Gestation at Randomization" /></label>
+                          <label>24 (<span className="crf-subnum">c</span>). Strata <FieldLogicBadge type="auto" title="Auto from 14. Gestation at Delivery" /></label>
                           <input value={formData.strata||""} readOnly className="readonly-input" placeholder="—"/>
                         </div>
                         <div/>

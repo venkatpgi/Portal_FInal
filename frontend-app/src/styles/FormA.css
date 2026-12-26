@@ -1805,3 +1805,69 @@
   background: #fef2f2; border: 1px solid #fca5a5; border-left: 4px solid #dc2626; }
 .mf-also-title { font-weight: 700; font-size: 13px; color: #991b1b; margin-bottom: 4px; }
 .mf-also-item { font-size: 13px; color: #991b1b; line-height: 1.45; margin-top: 4px; }
+
+/* Three-button toggle (Form B 22. Initial steps: Required / Not required / Not done; user 2026-12-26) */
+.yes-no-buttons.yn-wide.yn-three { width: auto; min-width: 270px; }
+.yes-no-buttons.yn-wide.yn-three .yn-btn { flex: 1 1 0; width: auto; min-width: 90px; }
+.yes-no-buttons.yn-wide.yn-three .yn-thumb { width: calc(100% / 3); }
+.yes-no-buttons.yn-wide.yn-three.yn-pos-1 .yn-thumb { transform: translateX(0); }
+.yes-no-buttons.yn-wide.yn-three.yn-pos-2 .yn-thumb { transform: translateX(100%); }
+.yes-no-buttons.yn-wide.yn-three.yn-pos-3 .yn-thumb { transform: translateX(200%); background: #6b7280; }
+.yes-no-buttons.yn-wide.yn-three .yn-btn.yn-no { border-right: 1.5px solid #d1d5db; }
+
+/* Form B 22 (a). Reason for not performing initial steps (user 2026-12-26) */
+.nd-panel {
+  margin: 4px 0 18px;
+  padding: 16px 18px 18px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-left: 4px solid #64748b;
+  border-radius: 10px;
+}
+.nd-panel.nd-panel-error { border-color: #fca5a5; border-left-color: #ef4444; background: #fef2f2; }
+.nd-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
+.nd-icon {
+  flex: 0 0 32px; width: 32px; height: 32px; border-radius: 8px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: #e2e8f0; color: #475569;
+}
+.nd-title { font-size: 14px; font-weight: 600; color: #0f172a; line-height: 1.35; }
+.nd-num {
+  display: inline-block; margin-right: 6px; padding: 1px 7px; border-radius: 999px;
+  background: #1e3a5f; color: #fff; font-size: 11px; font-weight: 700; letter-spacing: 0.02em;
+  vertical-align: 1px;
+}
+.nd-sub { margin-top: 2px; font-size: 12px; color: #64748b; }
+.nd-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.nd-option {
+  display: flex; align-items: center; gap: 10px; min-height: 52px;
+  padding: 10px 14px; text-align: left;
+  background: #fff; border: 1.5px solid #e2e8f0; border-radius: 10px;
+  font: inherit; font-size: 13px; font-weight: 500; color: #334155;
+  cursor: pointer; transition: border-color .15s, box-shadow .15s, background-color .15s;
+}
+.nd-option:hover:not(:disabled):not(.is-on) { border-color: #94a3b8; }
+.nd-option:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(37, 99, 235, .25); }
+.nd-option.is-on {
+  border-color: #1e3a5f; background: #eef2f7; color: #0f172a; font-weight: 600;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .08);
+}
+.nd-option:disabled { cursor: not-allowed; opacity: .7; }
+.nd-radio {
+  flex: 0 0 18px; width: 18px; height: 18px; border-radius: 50%;
+  border: 2px solid #cbd5e1; background: #fff; color: #fff;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.nd-option.is-on .nd-radio { border-color: #1e3a5f; background: #1e3a5f; }
+.nd-label { line-height: 1.3; }
+.nd-other { position: relative; margin-top: 14px; display: flex; flex-direction: column; gap: 6px; }
+.nd-other label { font-size: 12px; font-weight: 600; color: #334155; }
+.nd-other input {
+  height: 40px; padding: 0 56px 0 12px; border: 1.5px solid #e2e8f0; border-radius: 8px;
+  background: #fff; font-size: 13px; color: #0f172a;
+}
+.nd-other input:focus { outline: none; border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, .15); }
+.nd-count { position: absolute; right: 12px; bottom: 12px; font-size: 11px; color: #94a3b8; }
+@media (max-width: 720px) {
+  .nd-options { grid-template-columns: 1fr; }
+}

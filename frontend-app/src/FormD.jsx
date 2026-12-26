@@ -1339,11 +1339,11 @@ export default function FormD() {
                     {formData.ga_method && formData.ga_method !== "NBS" && (
                       <div className="form-grid-2 ga-weeks-days-row" style={{ marginTop: 8 }}>
                         <div className="form-group">
-                          <label>{withCrfSubnum("5 (a) Weeks")} <FieldLogicBadge type="carried" title="From Form B — postnatal day 1 / gestation at randomization" /></label>
+                          <label>{withCrfSubnum("5 (a) Weeks")} <FieldLogicBadge type="carried" title="From Form B — postnatal day 1 / 14. Gestation at Delivery" /></label>
                           <input value={formData.gestation_weeks || ""} readOnly className="readonly-input" />
                         </div>
                         <div className="form-group">
-                          <label>{withCrfSubnum("5 (b) Days")} <FieldLogicBadge type="carried" title="From Form B — postnatal day 1 / gestation at randomization" /></label>
+                          <label>{withCrfSubnum("5 (b) Days")} <FieldLogicBadge type="carried" title="From Form B — postnatal day 1 / 14. Gestation at Delivery" /></label>
                           <input value={formData.gestation_days || ""} readOnly className="readonly-input" />
                         </div>
                       </div>
