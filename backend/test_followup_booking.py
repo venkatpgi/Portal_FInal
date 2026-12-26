@@ -306,3 +306,15 @@ def test_parent_slip_says_clinic_visit_or_telephone(db):
         except Exception:
             pass
     assert b"CLINIC VISIT" in text and b"TELEPHONE CALL" in text
+
+
+def test_site_clinic_days_default_per_site():
+    from types import SimpleNamespace as NS
+    assert fb.site_weekdays(None, "PGIMER") == [2, 4]       # Wed, Fri
+    assert fb.site_weekdays(None, "AMC") == [3, 4]          # Thu, Fri
+    assert fb.site_weekdays(None, "GMCH-A") == [2, 4]       # Wed, Fri
+    assert fb.site_weekdays(None, "IOG") == [2, 5]          # Wed, Sat
+    assert fb.site_weekdays(None, "GMCH") == [1]            # Tue
+    assert fb.site_weekdays(None, "AFMC") == [2, 4]         # not given: Wed, Fri
+    assert fb.site_weekdays(NS(weekdays="Mon"), "IOG") == [0]   # a saved choice wins
+    assert fb.site_weekdays(NS(weekdays=None), "IOG") == [2, 5]
