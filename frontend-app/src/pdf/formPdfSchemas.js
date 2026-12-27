@@ -30,6 +30,7 @@ export const FORM_PDF_SCHEMAS = {
     ["s","A4 · Exclusion Criteria"],
     ["f","exclusion_anomaly","15. Major structural anomalies or genetic abnormality (suspected/proven)"],
     ["f","exclusion_anomaly_details","15 (a). If yes, specify"],
+    ["f","anomaly_known_before_birth","15 (b). Anomaly known before birth (recorded after consent)"],
     ["f","fetal_hydrops","16. Fetal Hydrops"],
     ["f","fetal_hydrops_type","16 (a). If yes"],
     ["f","decision_forego_resus","17. Decision to forego resuscitation"],

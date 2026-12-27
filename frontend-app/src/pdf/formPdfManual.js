@@ -756,6 +756,7 @@ const FORM_A = {
       expected_delivery_date: "",
       exclusion_anomaly: excl("Structural anomaly"),
       exclusion_anomaly_details: data.exclusion_anomaly_details || data.major_structural_anomalies_if_yes || "",
+      anomaly_known_before_birth: data.anomaly_known_before_birth || "",
       major_structural_anomalies_if_yes: "",
       fetal_hydrops: excl("Fetal hydrops"),
       fetal_hydrops_type: data.fetal_hydrops_type || data.fetal_hydrops || "",
