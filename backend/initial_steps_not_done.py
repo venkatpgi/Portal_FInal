@@ -62,3 +62,46 @@ def consent_invalid_note(db, screening_id: str | None) -> str | None:
     if not screening_id:
         return None
     return CONSENT_INVALID_NOTE if screening_id in forego_mothers(db) else None
+
+
+# ---- Two stillbirth routes that agree (PI 2026-12-27) ----------------------
+# 1. Recognised before the delivery team opens Form B: Form A pregnancy
+#    outcome "Stillbirth", no Form B (PI 2026-12-01).
+# 2. Recognised at birth with Form B open: Form B 22 Not done, Declared
+#    stillbirth by obstetrician. Form A's pregnancy outcome is then filled in
+#    as Stillbirth (every baby of hers stillborn), and Form A accepts
+#    "Stillbirth" with such a Form B.
+# Both count on one CONSORT line "Stillbirth" (consented, not randomised);
+# the data query STILLBIRTH_FORMS_DISAGREE follows any disagreement. A baby
+# resuscitated with the blender was randomised: a randomised baby who died,
+# never a stillbirth here.
+
+def is_stillbirth_form_b(row) -> bool:
+    get = (lambda k: row.get(k)) if isinstance(row, dict) else (lambda k: getattr(row, k, None))
+    return get("initial_steps_not_done") is True and get("initial_steps_not_done_reason") == STILLBIRTH
+
+
+def form_b_rows(db, screening_id) -> list:
+    from models import BirthResuscitation
+    if not screening_id:
+        return []
+    return db.query(BirthResuscitation).filter(BirthResuscitation.screening_id == screening_id).all()
+
+
+def all_babies_stillborn(db, screening_id) -> bool:
+    """She has a Form B and every Form B of hers records a declared stillbirth."""
+    rows = form_b_rows(db, screening_id)
+    return bool(rows) and all(is_stillbirth_form_b(r) for r in rows)
+
+
+def stillbirth_outcome_update(screening, rows) -> dict | None:
+    """Form A fields to set once every baby is a declared stillbirth on Form B:
+    {"pregnancy_outcome": "Stillbirth", "pregnancy_outcome_date": dob}, or
+    None. Only an empty outcome or "Delivered here" is changed (anything
+    else is left for the data query)."""
+    if not rows or not all(is_stillbirth_form_b(r) for r in rows):
+        return None
+    if (getattr(screening, "pregnancy_outcome", None) or "") not in ("", "Delivered here"):
+        return None
+    dobs = [r.date_of_birth for r in rows if getattr(r, "date_of_birth", None)]
+    return {"pregnancy_outcome": "Stillbirth", "pregnancy_outcome_date": min(dobs) if dobs else None}

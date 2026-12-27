@@ -130,6 +130,17 @@ def sub(rows: list, n: int, label_start: str, sites=None) -> int:
     return 0
 
 
+def sub2(rows: list, n: int, parent_start: str, child_start: str, sites=None) -> int:
+    """A sub-row of a sub-row of CONSORT box n (e.g. 7 / Stillbirth / Recorded on Form A)."""
+    r = next((r for r in rows if r.get("box") == n), None)
+    for x in (r or {}).get("sub_rows") or []:
+        if str(x.get("label") or "").startswith(parent_start):
+            for y in x.get("sub_rows") or []:
+                if str(y.get("label") or "").startswith(child_start):
+                    return sum(v for s, v in (y.get("by_site") or {}).items() if sites is None or s in sites)
+    return 0
+
+
 def monthly_cumulative(dobs: list[date], start: date, end: date) -> list[int]:
     """Cumulative babies randomised at the end of trial months 1, 2, ... up to
     the month holding `end` (that month counted to `end`)."""
@@ -561,7 +572,11 @@ def flow_section(d: dict) -> dict:
     consented = lambda ss: box(cons, 5, ss) - box(cons, 6, ss)  # noqa: E731  as the CONSORT
     # eligible consented mothers not yet delivered: consented - mothers with a Form B. A mother with an
     # exclusion recorded after her consent (exclusion_after_consent.py) is under Excluded, never here.
-    awaiting = lambda ss: max(0, consented(ss) - fbc("mothers")(ss))  # noqa: E731
+    # Stillbirths (PI 2026-12-27): recorded on Form A with no Form B (mothers, not awaiting delivery any
+    # more) and declared at delivery on Form B (babies, among the babies born)
+    st_a = lambda ss: sub2(cons, 7, "Stillbirth", "Recorded on Form A", ss)  # noqa: E731
+    st_b = lambda ss: sub2(cons, 7, "Stillbirth", "Declared by obstetrician", ss)  # noqa: E731
+    awaiting = lambda ss: max(0, consented(ss) - fbc("mothers")(ss) - st_a(ss))  # noqa: E731
     # Approached (box 1) = not included + missed + in range, not yet screened + screened (box 3).
     # Births known only from the Log of All Births ('Never checked') are NOT in box 1: shown apart.
     # GA outside found on a filled Form A is a screened woman: under Excluded (box 4), never here.
@@ -603,10 +618,12 @@ def flow_section(d: dict) -> dict:
         [f"    reasons (a mother may give more than one): {reasons_text(refusal)}", ""] + blank,
         line("Consented mothers", consented, eligible),
         line("    delivered", fbc("mothers")),
+    ] + ([line("    stillbirth recorded on Form A (no Form B)", st_a)] if T(st_a) else []) + [
         line("    awaiting delivery", awaiting),
         line("Babies born to consented mothers", born),
         [f"    from {T(fbc('mothers'))} mothers; extra babies from twins / triplets: "
          f"{T(born) - T(fbc('mothers'))}", ""] + blank,
+    ] + ([line("    of these, stillbirth declared by obstetrician at delivery", st_b)] if T(st_b) else []) + [
         line("Needed PPV at birth", ppv, born),
         line("Randomised (babies)", rand, ppv),
     ] + ([line("    of these, found ineligible after randomisation", inelig)] if T(inelig) else []) + [

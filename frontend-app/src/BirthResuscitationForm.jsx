@@ -2108,9 +2108,10 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
 
       {stillbirthOnFormA && (
         <div className="alert-danger" role="alert" style={{ margin: "12px 0" }}>
-          <strong>No Form B for this woman.</strong> Form A pregnancy follow-up records a stillbirth
-          ({stillbirthOnFormA}). A stillbirth is not entered on Form B and the portal will not save one.
-          If the stillbirth was recorded by mistake, correct the pregnancy outcome on Form A first.
+          <strong>Form A records a stillbirth</strong> ({stillbirthOnFormA}). A Form B is saved for her only as
+          22. Initial steps <strong>Not done</strong>, 22 (a) <strong>Declared stillbirth by obstetrician</strong>
+          (when the team opened Form B at the delivery); any other Form B is refused. If the stillbirth was
+          recorded by mistake, correct the pregnancy outcome on Form A first.
         </div>
       )}
       <form className={`screening-form${isSaved&&!isEditing?" readonly":""}`} onSubmit={e=>e.preventDefault()}>

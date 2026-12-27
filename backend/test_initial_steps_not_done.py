@@ -10,9 +10,9 @@ import initial_steps_not_done as nd
 def db():
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
-    from models import Base, Screening, BirthResuscitation
+    from models import Base, Screening, BirthResuscitation, AuditLog
     eng = create_engine("sqlite://")
-    Base.metadata.create_all(eng, tables=[Screening.__table__, BirthResuscitation.__table__])
+    Base.metadata.create_all(eng, tables=[Screening.__table__, BirthResuscitation.__table__, AuditLog.__table__])
     return sessionmaker(bind=eng)()
 
 
@@ -85,3 +85,62 @@ def test_initial_steps_query_is_prospective(db, monkeypatch):
     found = data_checks.check_formb_initial_steps_conflict({"db": db, "now": datetime(2026, 12, 29),
                                                             "site_of_eid": {}})
     assert [f["record_key"] for f in found] == ["NR-01-1102/formb/initial-steps"]
+
+
+# ---- two stillbirth routes (PI 2026-12-27) ---------------------------------
+
+def test_form_a_outcome_follows_a_declared_stillbirth():
+    from types import SimpleNamespace as NS
+    sb = NS(initial_steps_not_done=True, initial_steps_not_done_reason=nd.STILLBIRTH, date_of_birth=date(2026, 12, 20))
+    live = NS(initial_steps_not_done=False, initial_steps_not_done_reason=None, date_of_birth=date(2026, 12, 20))
+    assert nd.stillbirth_outcome_update(NS(pregnancy_outcome=None), [sb]) == {
+        "pregnancy_outcome": "Stillbirth", "pregnancy_outcome_date": date(2026, 12, 20)}
+    assert nd.stillbirth_outcome_update(NS(pregnancy_outcome="Delivered here"), [sb])["pregnancy_outcome"] == "Stillbirth"
+    assert nd.stillbirth_outcome_update(NS(pregnancy_outcome=None), [sb, live]) is None      # twin born alive
+    assert nd.stillbirth_outcome_update(NS(pregnancy_outcome="Lost to follow-up"), [sb]) is None  # left to the query
+    assert nd.stillbirth_outcome_update(NS(pregnancy_outcome=None), []) is None
+
+
+def test_form_b_accepted_for_a_stillbirth_on_form_a(db):
+    from fastapi import HTTPException
+    from main import require_eligible_screening_for_form_b
+    _mother(db, "01-1201", pregnancy_outcome="Stillbirth", pregnancy_outcome_date=date(2026, 12, 20))
+    db.commit()
+    with pytest.raises(HTTPException):
+        require_eligible_screening_for_form_b(db, "01-1201")                      # an ordinary Form B
+    require_eligible_screening_for_form_b(db, "01-1201", stillbirth_form_b=True)  # 22 Not done, stillbirth
+    _baby(db, "01-1201", initial_steps_not_done=True, initial_steps_not_done_reason=nd.STILLBIRTH)
+    db.commit()
+    require_eligible_screening_for_form_b(db, "01-1201")                          # editing that Form B
+
+
+def test_stillbirth_query_when_forms_disagree(db):
+    import data_checks
+    _mother(db, "01-1301")                                    # Form B stillbirth, Form A silent
+    _baby(db, "01-1301", initial_steps_not_done=True, initial_steps_not_done_reason=nd.STILLBIRTH)
+    _mother(db, "01-1302", pregnancy_outcome="Stillbirth")     # Form A stillbirth, Form B live baby
+    _baby(db, "01-1302", initial_steps_not_done=False)
+    _mother(db, "01-1303", pregnancy_outcome="Stillbirth")     # agree
+    _baby(db, "01-1303", initial_steps_not_done=True, initial_steps_not_done_reason=nd.STILLBIRTH)
+    _mother(db, "01-1304", pregnancy_outcome="Delivered here")  # twins, one stillborn: agree
+    _baby(db, "01-1304", 1, initial_steps_not_done=False)
+    _baby(db, "01-1304", 2, initial_steps_not_done=True, initial_steps_not_done_reason=nd.STILLBIRTH)
+    db.commit()
+    found = data_checks.check_stillbirth_forms_disagree({"db": db, "now": datetime(2026, 12, 28)})
+    assert [f["record_key"] for f in found] == ["01-1301", "01-1302"]
+    assert "STILLBIRTH_FORMS_DISAGREE" in {c.check_id for c in data_checks.CHECKS}
+
+
+def test_tsc_flow_stillbirth_lines():
+    import tsc_report as t
+    from test_tsc_report import FLOW_CONSORT, _data
+    cons = [dict(r) for r in FLOW_CONSORT]
+    i = next(i for i, r in enumerate(cons) if r["box"] == 7)
+    cons[i] = {**cons[i], "sub_rows": (cons[i].get("sub_rows") or []) + [
+        {"label": "Stillbirth", "by_site": {"PGIMER": 3}, "sub_rows": [
+            {"label": "Recorded on Form A (no Form B)", "by_site": {"PGIMER": 2}},
+            {"label": "Declared by obstetrician at delivery (Form B)", "by_site": {"PGIMER": 1}}]}]}
+    sec = t.flow_section(_data(consort=cons, formb=t.formb_counts([]), cols=["PGIMER"]))
+    rows = {r[0].strip(): r[1:] for r in sec["rows"]}
+    assert rows["stillbirth recorded on Form A (no Form B)"][0] == "2"
+    assert rows["of these, stillbirth declared by obstetrician at delivery"][0] == "1"

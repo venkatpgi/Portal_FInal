@@ -48,7 +48,8 @@ def consent_change_error(old, new, already_saved: bool, can_correct: bool, ga_no
     return None
 
 
-def followup_errors(p: dict, consent_given, screened_on: date | None, has_form_b: bool, today: date):
+def followup_errors(p: dict, consent_given, screened_on: date | None, has_form_b: bool, today: date,
+                    formb_all_stillborn: bool = False):
     """p: pregnancy_episodes [{discharged, readmitted}], pregnancy_outcome,
     pregnancy_outcome_date, consent_withdrawn, consent_withdrawn_date.
     Returns a list of messages (empty = valid)."""
@@ -83,9 +84,17 @@ def followup_errors(p: dict, consent_given, screened_on: date | None, has_form_b
             errs.append("Give the date of the pregnancy outcome.")
         elif _bad(p["pregnancy_outcome_date"]):
             errs.append("Pregnancy outcome date must be after screening and not in the future.")
-        if has_form_b and outcome == "Stillbirth":
-            errs.append("A Form B exists for her. A stillbirth has no Form B: ask the Global PI to remove "
-                        "that Form B first, then record the stillbirth.")
+        # Form B recording a declared stillbirth for every baby (22 Not done, PI 2026-12-27):
+        # the outcome is Stillbirth, as Form B says.
+        if formb_all_stillborn:
+            if outcome != "Stillbirth":
+                errs.append("Form B records a stillbirth (22. Initial steps Not done, Declared stillbirth by "
+                            "obstetrician), so the pregnancy outcome is Stillbirth. If the baby was born alive, "
+                            "correct Form B first.")
+        elif has_form_b and outcome == "Stillbirth":
+            errs.append("A Form B exists for her and it does not record a stillbirth. If the baby was stillborn, "
+                        "record it on Form B (22. Initial steps Not done, Declared stillbirth by obstetrician); "
+                        "the pregnancy outcome then follows.")
         elif has_form_b and outcome != "Delivered here":
             errs.append("Form B exists, so she delivered here.")
     if p.get("consent_withdrawn"):

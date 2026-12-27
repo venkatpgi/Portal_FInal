@@ -833,19 +833,21 @@ def _build_rows(ga_counts_by_site, never_checked_by_site, never_checked_reasons_
         source="Form B \u2014 \"Ventilation required (PPV)\" answered No (vigorous at birth). "
                "Never appears in the Reason Not Randomized dropdown itself, so counted separately."))
     box7_nd_stillbirth, box7_nd_forego = m("box7_nd_stillbirth"), m("box7_nd_forego")
-    if _sum_sites(box7_nd_stillbirth, sites):
-        delivered_sub_rows.append(_row(None, "Stillbirth declared by obstetrician at delivery", box7_nd_stillbirth, sites,
-            source="Form B 22. Initial steps Not done, 22 (a) Declared stillbirth by obstetrician."))
     if _sum_sites(box7_nd_forego, sites):
         delivered_sub_rows.append(_row(None, "Decision to forego resuscitation (twin of a randomised baby)",
             box7_nd_forego, sites,
             source="Form B 22. Initial steps Not done, 22 (a) Decision to forego resuscitation, for a baby whose "
                    "twin was randomised: the mother's consent stays valid for that baby."))
-    box7_no_form_b = m("box7_no_form_b")
-    box7_delivered = {s: m("box7").get(s, 0) - box7_no_form_b.get(s, 0) for s in ALL_SITES}
+    # Stillbirth, both routes on one line (PI 2026-12-27): Form A pregnancy outcome
+    # with no Form B (mothers), and Form B 22 Not done, Declared stillbirth (babies).
+    box7_st_a = m("box7_stillbirth")
+    box7_stillbirths = {s: box7_st_a.get(s, 0) + box7_nd_stillbirth.get(s, 0) for s in ALL_SITES}
+    box7_no_form_b = {s: m("box7_no_form_b").get(s, 0) - box7_st_a.get(s, 0) for s in ALL_SITES}
+    box7_delivered = {s: m("box7").get(s, 0) - m("box7_no_form_b").get(s, 0) - box7_nd_stillbirth.get(s, 0)
+                      for s in ALL_SITES}
     box7_no_reason = {
         s: box7_delivered[s] - box7_vigorous.get(s, 0)
-           - box7_nd_stillbirth.get(s, 0) - box7_nd_forego.get(s, 0)
+           - box7_nd_forego.get(s, 0)
            - sum(not_randomised_reasons_by_site.get(s, {}).values())
         for s in ALL_SITES
     }
@@ -854,10 +856,15 @@ def _build_rows(ga_counts_by_site, never_checked_by_site, never_checked_reasons_
             source="Form B saved, not randomised, PPV not answered No, and no reason chosen."))
     box7_sub_rows = [
         _row(None, "No Form B yet (awaiting delivery, or Form B not entered)", box7_no_form_b, sites,
-             source="Consent Yes and no Form B. These women are still in the trial's flow, not lost from it.",
-             sub_rows=([_row(None, "Stillbirth", m("box7_stillbirth"), sites,
-                             source="Form A pregnancy follow-up outcome Stillbirth (no Form B).")]
-                       if _sum_sites(m("box7_stillbirth"), sites) else None)),
+             source="Consent Yes, no Form B, and no stillbirth recorded on Form A. These women are still in the "
+                    "trial's flow, not lost from it."),
+        _row(None, "Stillbirth", box7_stillbirths, sites,
+             source="Both routes (PI 2026-12-27): Form A pregnancy outcome Stillbirth with no Form B (mothers), "
+                    "and Form B 22. Initial steps Not done, Declared stillbirth by obstetrician (babies).",
+             sub_rows=[_row(None, "Recorded on Form A (no Form B)", box7_st_a, sites,
+                            source="Form A pregnancy follow-up outcome Stillbirth, no Form B."),
+                       _row(None, "Declared by obstetrician at delivery (Form B)", box7_nd_stillbirth, sites,
+                            source="Form B 22. Initial steps Not done, 22 (a) Declared stillbirth by obstetrician.")]),
         _row(None, "Form B saved, not randomised", box7_delivered, sites, sub_rows=delivered_sub_rows,
              source="Consent Yes and a Form B with randomised not Yes. Counts babies."),
     ]

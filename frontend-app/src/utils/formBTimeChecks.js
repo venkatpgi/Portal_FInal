@@ -101,4 +101,6 @@ export const ND_FOREGO_NOTE =
   + "(it is not erased), but the mother is no longer counted as consented: the CONSORT shows her under "
   + "Excluded after screening. If a twin of hers was randomised, her consent stays valid for that baby.";
 export const ND_STILLBIRTH_NOTE =
-  "Stillbirth: the baby is not randomised and is shown in the CONSORT as a stillbirth, not as a vigorous baby.";
+  "Stillbirth: the baby is not randomised and is shown in the CONSORT as a stillbirth, not as a vigorous baby. "
+  + "The mother stays consented. When every baby of hers is a declared stillbirth, Form A's pregnancy outcome "
+  + "is set to Stillbirth.";

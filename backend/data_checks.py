@@ -360,6 +360,39 @@ def check_exclusion_after_randomisation(ctx):
     return out
 
 
+def check_stillbirth_forms_disagree(ctx):
+    """Form A pregnancy outcome and Form B disagree about a stillbirth (two
+    routes, PI 2026-12-27; initial_steps_not_done.py): every Form B of hers
+    is a declared stillbirth but Form A does not say Stillbirth, or Form A
+    says Stillbirth and a Form B of hers is not a declared stillbirth."""
+    from initial_steps_not_done import is_stillbirth_form_b
+    rows = ctx["db"].execute(text(
+        "SELECT s.screening_id, s.site_name, s.pregnancy_outcome, b.enrollment_id, b.initial_steps_not_done, "
+        "b.initial_steps_not_done_reason, b.randomised FROM screenings s "
+        "JOIN birth_resuscitation b ON b.screening_id = s.screening_id "
+        "WHERE s.is_deleted IS NOT TRUE AND s.consent_given = 'Yes'")).mappings()
+    by_mother = {}
+    for r in rows:
+        by_mother.setdefault(r["screening_id"], []).append(r)
+    out = []
+    for sid, babies in sorted(by_mother.items()):
+        still = [bool(is_stillbirth_form_b(dict(b, initial_steps_not_done=bool(b["initial_steps_not_done"])
+                                                   if b["initial_steps_not_done"] is not None else None)))
+                 for b in babies]
+        outcome = babies[0]["pregnancy_outcome"] or ""
+        if all(still) and outcome != "Stillbirth":
+            why = (f"Form B records a declared stillbirth (22. Initial steps Not done) but Form A pregnancy outcome "
+                   f"is {outcome or 'not given'}.")
+        elif outcome == "Stillbirth" and not all(still):
+            live = ", ".join(b["enrollment_id"] or "?" for b, st in zip(babies, still) if not st)
+            why = (f"Form A pregnancy outcome is Stillbirth but Form B {live} does not record a declared stillbirth.")
+        else:
+            continue
+        out.append(finding(babies[0]["site_name"], "screening", sid, "Stillbirth: Form A and Form B disagree",
+                           f"Form A {sid}: {why} Correct whichever is wrong.", {"outcome": outcome}, ctx["now"]))
+    return out
+
+
 def _when(v):
     """A timestamp from raw SQL (a string on SQLite) as a datetime."""
     if isinstance(v, str):
@@ -950,6 +983,8 @@ CHECKS = [
           check_randomised_in_error, second_signoff=True),
     Check("EXCLUSION_AFTER_CONSENT", "Consent / eligibility", "Form A exclusion criterion recorded after consent was taken",
           check_exclusion_after_consent),
+    Check("STILLBIRTH_FORMS_DISAGREE", "Consent / eligibility", "Stillbirth: Form A pregnancy outcome and Form B disagree",
+          check_stillbirth_forms_disagree),
     Check("EXCLUSION_AFTER_RANDOMISATION", "Consent / eligibility",
           "Form A exclusion recorded after consent for a randomised baby (found ineligible after randomisation)",
           check_exclusion_after_randomisation, second_signoff=True),
