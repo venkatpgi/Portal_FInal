@@ -437,6 +437,9 @@ class ScreeningClinicalOut(BaseModel):
 
     id: int
     screening_id: str
+    # Form B 22 Not done with a decision to forego resuscitation (computed,
+    # initial_steps_not_done.py): the consent is invalid, kept on record
+    consent_invalid_note: Optional[str] = None
 
     enrollment_id: Optional[str] = None
     site_name: Optional[str] = None
@@ -705,6 +708,19 @@ class BirthResuscitationCreate(BaseModel):
         if v == "" or v is None:
             return None
         return v
+
+    @field_validator("initial_steps_not_done_reason", mode="before")
+    @classmethod
+    def only_stillbirth_or_forego(cls, v):
+        """22 (a): Not done is reserved for a declared stillbirth or a decision
+        to forego resuscitation (PI 2026-12-27; no "Other")."""
+        if v is None or str(v).strip() == "":
+            return None
+        from initial_steps_not_done import REASONS
+        s = str(v).strip()
+        if s not in REASONS:
+            raise ValueError("22 (a): choose Declared stillbirth by obstetrician or Decision to forego resuscitation")
+        return s
 
     @field_validator("total_resus_time", mode="before")
     @classmethod

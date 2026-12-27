@@ -319,6 +319,14 @@ def _ga_log_in_period_entries(db: Session, as_of=None) -> list:
                         "found_iufd": g.found_iufd, "eligible": g.eligible})
     return entries
 
+# Form B 22 Initial steps Not done with a decision to forego resuscitation
+# (initial_steps_not_done.py, PI 2026-12-27): the consent is invalid and the
+# mother counts as excluded after consent, like a Form A exclusion.
+from initial_steps_not_done import forego_sql as _forego_sql, STILLBIRTH as ND_STILLBIRTH, FOREGO as ND_FOREGO  # noqa: E402
+_FOREGO_SQL = _forego_sql("s", _BIRTHS_AS_OF_SQL)
+_EXCL_SQL = f"(s.exclusion_present = TRUE OR {_FOREGO_SQL})"
+_NOT_EXCL_SQL = f"(COALESCE(s.exclusion_present, FALSE) = FALSE AND NOT {_FOREGO_SQL})"
+
 SCREENING_QUERY = text(f"""
     SELECT
         s.site_name AS site_name,
@@ -331,7 +339,7 @@ SCREENING_QUERY = text(f"""
 
         -- Box 4a: screened, no exclusion flag, but GA unknown or outside
         -- the 25w0d–31w6d inclusion window.
-        SUM(CASE WHEN COALESCE(br.baby_rank, 1) = 1 AND COALESCE(s.exclusion_present, FALSE) = FALSE
+        SUM(CASE WHEN COALESCE(br.baby_rank, 1) = 1 AND {_NOT_EXCL_SQL}
                  AND {_GA_OUT_OR_UNKNOWN_SQL}
             THEN 1 ELSE 0 END) AS box4a,
 
@@ -340,15 +348,17 @@ SCREENING_QUERY = text(f"""
         -- consent are the "Met exclusion criteria" sub-reasons; the IUFD
         -- line here is legacy-only (pre-2026-09-24 records where IUFD was
         -- still a Form A exclusion, not a Gestation Log outcome).
-        SUM(CASE WHEN COALESCE(br.baby_rank, 1) = 1 AND s.exclusion_present = TRUE THEN 1 ELSE 0 END) AS box4b,
+        SUM(CASE WHEN COALESCE(br.baby_rank, 1) = 1 AND {_EXCL_SQL} THEN 1 ELSE 0 END) AS box4b,
         SUM(CASE WHEN COALESCE(br.baby_rank, 1) = 1 AND s.exclusion_present = TRUE
                  AND s.exclusion_reasons LIKE '%Structural anomaly%'
             THEN 1 ELSE 0 END) AS box4b_anomaly,
         SUM(CASE WHEN COALESCE(br.baby_rank, 1) = 1 AND s.exclusion_present = TRUE
                  AND s.exclusion_reasons LIKE '%Fetal hydrops%'
             THEN 1 ELSE 0 END) AS box4b_hydrops,
-        SUM(CASE WHEN COALESCE(br.baby_rank, 1) = 1 AND s.exclusion_present = TRUE
-                 AND s.exclusion_reasons LIKE '%Forego resuscitation%'
+        -- Form A exclusion, or decided at delivery (Form B 22 Not done, initial_steps_not_done.py)
+        SUM(CASE WHEN COALESCE(br.baby_rank, 1) = 1
+                 AND ((s.exclusion_present = TRUE AND s.exclusion_reasons LIKE '%Forego resuscitation%')
+                      OR {_FOREGO_SQL})
             THEN 1 ELSE 0 END) AS box4b_forgo_resus,
         SUM(CASE WHEN COALESCE(br.baby_rank, 1) = 1 AND s.exclusion_present = TRUE
                  AND s.exclusion_reasons LIKE '%Insufficient time%'
@@ -358,18 +368,19 @@ SCREENING_QUERY = text(f"""
             THEN 1 ELSE 0 END) AS box4b_iufd_legacy,
         -- Exclusion found after consent was taken (exclusion_after_consent.py):
         -- the consent is no longer valid; the mother is counted here, not under Box 7.
-        SUM(CASE WHEN COALESCE(br.baby_rank, 1) = 1 AND s.exclusion_present = TRUE
-                 AND s.consent_asof = 'Yes'
+        -- and a decision to forego resuscitation recorded on Form B (consent invalid).
+        SUM(CASE WHEN COALESCE(br.baby_rank, 1) = 1
+                 AND ((s.exclusion_present = TRUE AND s.consent_asof = 'Yes') OR {_FOREGO_SQL})
             THEN 1 ELSE 0 END) AS box4b_after_consent,
 
         -- Box 5: screened, no exclusion flag, GA known and within window.
-        SUM(CASE WHEN COALESCE(br.baby_rank, 1) = 1 AND COALESCE(s.exclusion_present, FALSE) = FALSE
+        SUM(CASE WHEN COALESCE(br.baby_rank, 1) = 1 AND {_NOT_EXCL_SQL}
                  AND {_GA_IN_WINDOW_SQL}
             THEN 1 ELSE 0 END) AS box5,
 
         -- Box 6: eligible (= Box 5 condition), consent not given/refused,
         -- and no Form B record exists at all.
-        SUM(CASE WHEN COALESCE(br.baby_rank, 1) = 1 AND COALESCE(s.exclusion_present, FALSE) = FALSE
+        SUM(CASE WHEN COALESCE(br.baby_rank, 1) = 1 AND {_NOT_EXCL_SQL}
                  AND {_GA_IN_WINDOW_SQL}
                  AND (s.consent_asof IS NULL OR s.consent_asof != 'Yes')
                  AND br.enrollment_id IS NULL
@@ -384,18 +395,27 @@ SCREENING_QUERY = text(f"""
         -- Randomised in error (randomised_in_error.py: blender activated, PPV
         -- not needed) is left out of Box 7 and shown under Box 8 instead.
         -- An exclusion found after consent (Box 4b) is not counted here.
-        SUM(CASE WHEN s.consent_asof = 'Yes' AND COALESCE(s.exclusion_present, FALSE) = FALSE
+        SUM(CASE WHEN s.consent_asof = 'Yes' AND {_NOT_EXCL_SQL}
                  AND COALESCE(br.randomised, FALSE) = FALSE AND NOT {_IN_ERROR_SQL}
             THEN 1 ELSE 0 END) AS box7,
-        SUM(CASE WHEN s.consent_asof = 'Yes' AND COALESCE(s.exclusion_present, FALSE) = FALSE
+        SUM(CASE WHEN s.consent_asof = 'Yes' AND {_NOT_EXCL_SQL}
                  AND COALESCE(br.randomised, FALSE) = FALSE
                  AND br.required_resuscitation = FALSE AND NOT {_IN_ERROR_SQL}
+                 AND br.initial_steps_not_done IS NOT TRUE
             THEN 1 ELSE 0 END) AS box7_vigorous,
-        SUM(CASE WHEN s.consent_asof = 'Yes' AND COALESCE(s.exclusion_present, FALSE) = FALSE AND br.id IS NULL THEN 1 ELSE 0 END) AS box7_no_form_b,
+        -- Form B 22 Initial steps Not done (initial_steps_not_done.py): a stillbirth, or a decision to
+        -- forego resuscitation for a twin of a randomised baby (otherwise the mother is under Box 4b)
+        SUM(CASE WHEN s.consent_asof = 'Yes' AND {_NOT_EXCL_SQL} AND COALESCE(br.randomised, FALSE) = FALSE
+                 AND br.initial_steps_not_done IS TRUE AND br.initial_steps_not_done_reason = '{ND_STILLBIRTH}'
+            THEN 1 ELSE 0 END) AS box7_nd_stillbirth,
+        SUM(CASE WHEN s.consent_asof = 'Yes' AND {_NOT_EXCL_SQL} AND COALESCE(br.randomised, FALSE) = FALSE
+                 AND br.initial_steps_not_done IS TRUE AND br.initial_steps_not_done_reason = '{ND_FOREGO}'
+            THEN 1 ELSE 0 END) AS box7_nd_forego,
+        SUM(CASE WHEN s.consent_asof = 'Yes' AND {_NOT_EXCL_SQL} AND br.id IS NULL THEN 1 ELSE 0 END) AS box7_no_form_b,
         -- Consented, Form A pregnancy follow-up says stillbirth (PI 2026-12-01)
-        SUM(CASE WHEN s.consent_asof = 'Yes' AND COALESCE(s.exclusion_present, FALSE) = FALSE AND br.id IS NULL AND s.pregnancy_outcome = 'Stillbirth'
+        SUM(CASE WHEN s.consent_asof = 'Yes' AND {_NOT_EXCL_SQL} AND br.id IS NULL AND s.pregnancy_outcome = 'Stillbirth'
             THEN 1 ELSE 0 END) AS box7_stillbirth,
-        COUNT(DISTINCT CASE WHEN s.consent_asof = 'Yes' AND COALESCE(s.exclusion_present, FALSE) = FALSE AND COALESCE(br.randomised, FALSE) = FALSE
+        COUNT(DISTINCT CASE WHEN s.consent_asof = 'Yes' AND {_NOT_EXCL_SQL} AND COALESCE(br.randomised, FALSE) = FALSE
                                  AND NOT {_IN_ERROR_SQL}
                             THEN s.screening_id END) AS box7_mothers,
         SUM(CASE WHEN COALESCE(br.randomised, FALSE) = FALSE AND {_IN_ERROR_SQL}
@@ -430,7 +450,7 @@ NOT_RANDOMISED_REASON_QUERY = text(f"""
            COUNT(*) AS n
     FROM {_BIRTHS_AS_OF_SQL} br
     JOIN {_SCREENINGS_AS_OF_SQL} s ON s.screening_id = br.screening_id
-    WHERE s.consent_asof = 'Yes' AND COALESCE(s.exclusion_present, FALSE) = FALSE
+    WHERE s.consent_asof = 'Yes' AND {_NOT_EXCL_SQL}
       AND COALESCE(br.randomised, FALSE) = FALSE
       AND br.required_resuscitation IS DISTINCT FROM FALSE
       AND s.is_deleted = FALSE
@@ -524,7 +544,7 @@ def _blank_screening_counts():
         "box3": 0,
         "box4a": 0, "box4b": 0, "box4b_anomaly": 0, "box4b_hydrops": 0,
         "box4b_forgo_resus": 0, "box4b_insufficient_time": 0, "box4b_iufd_legacy": 0, "box4b_after_consent": 0,
-        "box5": 0, "box6": 0, "box7": 0, "box7_vigorous": 0, "box8_in_error": 0, "box7_no_form_b": 0, "box7_stillbirth": 0, "box7_mothers": 0,
+        "box5": 0, "box6": 0, "box7": 0, "box7_vigorous": 0, "box7_nd_stillbirth": 0, "box7_nd_forego": 0, "box8_in_error": 0, "box7_no_form_b": 0, "box7_stillbirth": 0, "box7_mothers": 0,
         "box8": 0, "box8_mothers": 0,
     }
 
@@ -803,10 +823,20 @@ def _build_rows(ga_counts_by_site, never_checked_by_site, never_checked_reasons_
     delivered_sub_rows.append(_row(None, "Vigorous, no PPV needed", box7_vigorous, sites,
         source="Form B \u2014 \"Ventilation required (PPV)\" answered No (vigorous at birth). "
                "Never appears in the Reason Not Randomized dropdown itself, so counted separately."))
+    box7_nd_stillbirth, box7_nd_forego = m("box7_nd_stillbirth"), m("box7_nd_forego")
+    if _sum_sites(box7_nd_stillbirth, sites):
+        delivered_sub_rows.append(_row(None, "Stillbirth declared by obstetrician at delivery", box7_nd_stillbirth, sites,
+            source="Form B 22. Initial steps Not done, 22 (a) Declared stillbirth by obstetrician."))
+    if _sum_sites(box7_nd_forego, sites):
+        delivered_sub_rows.append(_row(None, "Decision to forego resuscitation (twin of a randomised baby)",
+            box7_nd_forego, sites,
+            source="Form B 22. Initial steps Not done, 22 (a) Decision to forego resuscitation, for a baby whose "
+                   "twin was randomised: the mother's consent stays valid for that baby."))
     box7_no_form_b = m("box7_no_form_b")
     box7_delivered = {s: m("box7").get(s, 0) - box7_no_form_b.get(s, 0) for s in ALL_SITES}
     box7_no_reason = {
         s: box7_delivered[s] - box7_vigorous.get(s, 0)
+           - box7_nd_stillbirth.get(s, 0) - box7_nd_forego.get(s, 0)
            - sum(not_randomised_reasons_by_site.get(s, {}).values())
         for s in ALL_SITES
     }
@@ -915,8 +945,10 @@ def _build_rows(ga_counts_by_site, never_checked_by_site, never_checked_reasons_
                  ]),
              ] + ([_row(None, "Of these, exclusion found after consent was taken", box4b_after_consent, sites,
                         source="Form A with an A4 exclusion answered Yes and consent Yes: no exclusion at "
-                               "screening, consent taken, the exclusion recorded later. The consent is no "
-                               "longer valid; the mother is counted here, not under Box 7.")]
+                               "screening, consent taken, the exclusion recorded later; or Form B 22. Initial "
+                               "steps Not done with a decision to forego resuscitation (no baby randomised). "
+                               "The consent is invalid (kept on record); the mother is counted here, not under "
+                               "Box 7.")]
                   if _sum_sites(box4b_after_consent, sites) else [])),
         _row(5, "Eligible (mothers)", m("box5"), sites,
              source="Form A records with no A4 exclusion ticked and gestation confirmed "

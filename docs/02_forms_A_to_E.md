@@ -189,6 +189,12 @@ direct API call), not just the browser's own sidebar lock.
   Save refuses it (server: chapter "Form B save rules" below).
 - Options are shown in sentence case with full words; the stored values are unchanged (short codes stay stored).
 
+### Form B 22. Initial steps: Not required / Not done (PI 2026-12-27; `initial_steps_not_done.py`)
+- **Not required** is for a vigorous baby. **Not done** is reserved for 22 (a) *Declared stillbirth by obstetrician* or *Decision to forego resuscitation* (no "Other"; the server refuses any other reason). Not done is stored as `initial_steps` False + `initial_steps_not_done` True and follows the not-randomised (NR-) path.
+- **Decision to forego resuscitation** = like the Form A exclusion, decided after Form A: the consent becomes **invalid**. It is kept on record (never erased); Form A shows "Consent invalid" with the consent; the CONSORT counts the mother under Box 4b "Of these, exclusion found after consent was taken" (and "forego resuscitation"), not as consented (Box 5/7), and the TSC report leaves her babies out of "born to consented mothers". If a twin of hers was randomised, the consent stays valid and the forego baby is a Box 7 sub-row.
+- **Declared stillbirth**: mother stays consented; Box 7 sub-row "Stillbirth declared by obstetrician at delivery", never "Vigorous, no PPV needed".
+- 19/20/21 not normal but 22 Not required: warning, Save asks once, data query FORMB_INITIAL_STEPS_CONFLICT — **prospective**: only Form B first saved on or after 2026-12-27.
+
 ### Form B save rules (audit 2026-12-07)
 - **Date / time of birth** (`birth_time_rules.py`): refused (422) if in the future (5 min clock grace) or
   before the Form A screening date-time, **only when it changes**, so an older record still saves.

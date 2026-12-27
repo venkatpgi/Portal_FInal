@@ -810,13 +810,16 @@ def check_formb_initial_steps_conflict(ctx):
     """Form B 22. Initial steps saved as Not required although 19. Respiratory
     effort, 20. Muscle tone or 21. HR < 100 shows the baby was not normal at
     birth (formb_time_checks.initial_steps_note; user 2026-12-26). The form
-    warns and asks once on Save; only Form B saved with Save."""
+    warns and asks once on Save; only Form B saved with Save. Prospective (PI
+    2026-12-27): only Form B first saved on or after INITIAL_STEPS_QUERY_FROM."""
     from formb_time_checks import initial_steps_note
+    from initial_steps_not_done import INITIAL_STEPS_QUERY_FROM
     rows = ctx["db"].execute(text(
         "SELECT b.enrollment_id, b.poor_resp_efforts, b.poor_muscle_tone, b.hr_above_100, b.initial_steps, "
         "b.initial_steps_not_done, s.site_name FROM birth_resuscitation b "
         "LEFT JOIN screenings s ON s.screening_id = b.screening_id "
-        "WHERE b.enrollment_id IS NOT NULL AND b.explicitly_saved IS TRUE AND b.initial_steps IS FALSE")).mappings()
+        "WHERE b.enrollment_id IS NOT NULL AND b.explicitly_saved IS TRUE AND b.initial_steps IS FALSE "
+        "AND b.created_at >= :since"), {"since": INITIAL_STEPS_QUERY_FROM.isoformat()}).mappings()
     out = []
     for r in rows:
         note = initial_steps_note(r["poor_resp_efforts"], r["poor_muscle_tone"], r["hr_above_100"],

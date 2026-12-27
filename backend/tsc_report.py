@@ -594,7 +594,7 @@ def flow_section(d: dict) -> dict:
         line("Screened for eligibility", screened, approached),
         line("Excluded after screening", excluded, screened),
         line("    met an exclusion criterion", sb(4, "Met exclusion")),
-    ] + ([line("        of these, found after consent was taken (consent no longer valid)", ex_after)]
+    ] + ([line("        of these, found after consent was taken (consent invalid)", ex_after)]
          if T(ex_after) else []) + (
         [line("    gestation found outside the range at screening", ex_ga)] if T(ex_ga) else []) + [
         line("Eligible mothers", eligible, screened),
@@ -842,6 +842,11 @@ def collect(db, sites: list, start: date, end: date, outcome_rows_for, today: Op
                .join(Screening, Screening.screening_id == BirthResuscitation.screening_id)
                .filter(Screening.is_deleted.isnot(True), Screening.site_name.in_(list(sites)),
                        BirthResuscitation.date_of_birth >= ts, BirthResuscitation.date_of_birth <= end)]
+    # a decision to forego resuscitation on Form B makes the consent invalid (initial_steps_not_done.py):
+    # those mothers are under Excluded after screening, so their babies are not 'born to consented mothers'
+    from initial_steps_not_done import forego_mothers
+    _invalid = forego_mothers(db, end)
+    fb_rows = [r for r in fb_rows if r[5] not in _invalid]
 
     # the previous period's figures, for the change column
     prev = None

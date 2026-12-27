@@ -1428,6 +1428,8 @@ def get_screening(
 
     heal_screening_status(entry, db)
     mirror_consent_signature_fields(entry)
+    from initial_steps_not_done import consent_invalid_note
+    entry.consent_invalid_note = consent_invalid_note(db, entry.screening_id)
     return entry
 
 @app.post("/screenings/", response_model=ScreeningOut)
@@ -1876,6 +1878,8 @@ def get_screening_by_screening_id(
 
     heal_screening_status(entry, db)
     mirror_consent_signature_fields(entry)
+    from initial_steps_not_done import consent_invalid_note
+    entry.consent_invalid_note = consent_invalid_note(db, entry.screening_id)
     return entry
 
 @app.get("/screenings/{screening_id}/babies")

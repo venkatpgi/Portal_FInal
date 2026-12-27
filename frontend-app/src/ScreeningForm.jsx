@@ -219,6 +219,8 @@ export default function ScreeningForm() {
   const [consentMessage,   setConsentMessage]   = useState("");
   /* Popup: an A4 exclusion answered Yes after consent (utils/exclusionAfterConsent.js) */
   const [exclAfterConsent, setExclAfterConsent] = useState(null);
+  /* Form B 22 Not done, decision to forego resuscitation: consent invalid (server note) */
+  const [consentInvalidNote, setConsentInvalidNote] = useState(null);
   const [showDraftModal,   setShowDraftModal]   = useState(false);
   const [showSaveSuccess,  setShowSaveSuccess]  = useState(false);
   const [dataLoaded,       setDataLoaded]       = useState(false);
@@ -389,6 +391,7 @@ export default function ScreeningForm() {
     try {
       const res = await api.get(`/screenings/by-screening-id/${id}`);
       const d = res.data;
+      setConsentInvalidNote(d?.consent_invalid_note || null);
       if (!d) {
         setMessage("⚠️ Screening record not found for this ID.");
         setDataLoaded(true);
@@ -1969,6 +1972,11 @@ export default function ScreeningForm() {
                     )}
                   </div>
                   <div className="form-section-body">
+                    {consentInvalidNote && (
+                      <div className="alert-danger" style={{marginBottom:16}} data-testid="consent-invalid-note">
+                        {consentInvalidNote}
+                      </div>
+                    )}
                     {consentLocked && (
                       <div className="alert-danger" style={{marginBottom:16}} data-testid="consent-locked-note">
                         🔒 Consent locked: an exclusion criterion was recorded after consent was taken, so the consent is
