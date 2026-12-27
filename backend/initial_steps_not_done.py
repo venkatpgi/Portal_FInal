@@ -38,11 +38,11 @@ def forego_sql(s: str = "s", births: str = "birth_resuscitation") -> str:
     births is an as-of subquery, else consent_given) has a Form B with a
     decision to forego resuscitation and no randomised baby."""
     consent = f"{s}.consent_asof" if births != "birth_resuscitation" else f"{s}.consent_given"
-    return (f"({consent} = 'Yes' "
+    return (f"COALESCE(({consent} = 'Yes' "
             f"AND EXISTS (SELECT 1 FROM {births} nd WHERE nd.screening_id = {s}.screening_id "
             f"AND nd.initial_steps_not_done IS TRUE AND nd.initial_steps_not_done_reason = '{FOREGO}') "
             f"AND NOT EXISTS (SELECT 1 FROM birth_resuscitation nr WHERE nr.screening_id = {s}.screening_id "
-            f"AND nr.randomised IS TRUE))")
+            f"AND nr.randomised IS TRUE)), FALSE)")
 
 
 def forego_mothers(db, end: date | None = None) -> set:

@@ -141,6 +141,9 @@ class Screening(Base):
     decision_forego_resuscitation_reason = Column(String)
     major_structural_anomalies_if_yes = Column(String)
     fetal_hydrops = Column(String)
+    # Form A: a structural anomaly recorded after consent once the baby is born is an exclusion only if it
+    # was known before birth (exclusion_after_consent.py, PI 2026-12-27): "Yes" / "No"
+    anomaly_known_before_birth = Column(String, nullable=True)
 
     final_decision = Column(String)
     consent_given = Column(String)

@@ -326,17 +326,19 @@ export default function Sidebar({ currentForm }) {
         gaOut = true;
       }
 
-      const shouldLock =
+      /* Exclusion after consent with a randomised baby: the baby stays in the trial, nothing locks (PI 2026-12-27) */
+      const keptRandomised = isExclusionAfterConsent(d) && !!d.randomised_any && !gaOut;
+      const shouldLock = !keptRandomised && (
         status === "Screen Failure" ||
         gaOut ||
         !!d.exclusion_present ||
-        (consent && !consentAllowsEnrollment(consent));
+        (consent && !consentAllowsEnrollment(consent)));
 
       if (shouldLock) {
         localStorage.setItem('enrollment_locked', 'true');
         if (d.exclusion_present && !gaOut) {
           /* Screen Failure from an A4 exclusion: name the exclusion, not GA.
-             Recorded after consent: the consent is no longer valid (exclusionAfterConsent.js). */
+             Recorded after consent: the consent is invalid (exclusionAfterConsent.js). */
           localStorage.setItem('enrollment_lock_reason',
             isExclusionAfterConsent(d) ? EXCLUSION_AFTER_CONSENT_LOCK : 'exclusion');
         } else if (gaOut || status === "Screen Failure") {
