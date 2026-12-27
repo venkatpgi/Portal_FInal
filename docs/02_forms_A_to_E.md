@@ -188,7 +188,7 @@ direct API call), not just the browser's own sidebar lock.
   blocked** (OK = save with this ID): the blender shows the real number and gaps can be genuine.
 - **35. Cord clamping time (sec)** is worked out from **11. Time of birth** and **34. Cord clamped at**; it is not
   typed. Clearing 34 clears 35 (only when 11 or 34 is edited, never on opening the form).
-- **36. Time to spontaneous respiratory efforts ≥ 28. Duration of PPV** (refused at Save, B4; user 2026-12-18, was the other way round).
+- **36. Time to spontaneous respiratory efforts ≥ 28. Duration of PPV** (user 2026-12-18, was the other way round; PI 2026-12-27: a warning, Save asks once, data query FORMB_TIME_CONFLICT, never a refusal).
 - **Resuscitation failure = Yes is not offered** when 36 (spontaneous efforts) has a time: the baby responded; clear
   36 first if it is wrong.
 - **Times** (time of birth, cord clamp, MM:SS timers): clock-face picker or typed HH:MM[:SS]. A picked time is kept

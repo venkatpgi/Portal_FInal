@@ -93,3 +93,14 @@ def test_initial_steps_not_required_but_baby_not_normal():
     assert initial_steps_note(False, False, True, False, None) == ""     # all normal
     assert initial_steps_note(True, True, False, True, False) == ""      # Required
     assert initial_steps_note(True, True, False, False, True) == ""      # Not done
+
+
+def test_ppv_longer_than_efforts_is_a_warning_and_query():
+    """PI 2026-12-27: 36 >= 28 warns and raises a data query, never refuses."""
+    from formb_time_checks import ppv_efforts_note, problems
+    n = ppv_efforts_note(90, 60)
+    assert n.startswith("28. Duration of PPV (90 sec) is longer than 36.") and "Check both" in n
+    assert ppv_efforts_note(60, 90) == "" and ppv_efforts_note(60, 60) == ""
+    assert ppv_efforts_note(90, "NA") == "" and ppv_efforts_note(None, 60) == ""
+    assert any("36. Time to spontaneous" in p for p in problems({"ppv_duration": 90, "time_to_respiration": 60}))
+    assert not problems({"ppv_duration": 90, "time_to_respiration": 60, "randomised": False})

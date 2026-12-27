@@ -845,7 +845,8 @@ def check_sae_death_grade(ctx):
 
 def check_formb_time_conflict(ctx):
     """Form B saved with SpO2 at 5 min above 80% but time to SpO2 > 80% after
-    05:00, PPV longer than the total resuscitation time, or Deferred clamping
+    05:00, PPV longer than the total resuscitation time or than 36. Time to
+    spontaneous respiratory efforts (PI 2026-12-27), or Deferred clamping
     with the cord clamped under 30 sec after birth (formb_time_checks.py;
     gap list 2026-12-11, B5). The form warns and asks once on Save. Only once
     Form B has been saved with the Save button (explicitly_saved): autosave
@@ -853,7 +854,7 @@ def check_formb_time_conflict(ctx):
     from formb_time_checks import problems
     rows = ctx["db"].execute(text(
         "SELECT b.enrollment_id, b.spo2_5min, b.time_to_spo2_80, b.ppv_duration, b.total_resus_time, "
-        "b.placental_transfusion, b.transfusion_method, b.cord_clamp_time, "
+        "b.placental_transfusion, b.transfusion_method, b.cord_clamp_time, b.time_to_respiration, b.randomised, "
         "s.site_name FROM birth_resuscitation b LEFT JOIN screenings s ON s.screening_id = b.screening_id "
         "WHERE b.enrollment_id IS NOT NULL AND b.explicitly_saved IS TRUE")).mappings()
     out = []
@@ -1011,7 +1012,7 @@ CHECKS = [
           check_sae_death_grade),
     Check("FORMC_INDICATION_CONFLICT", "Clinical consistency", "Form C pPROM / preterm labour / APH is No while Form B lists it as the indication for delivery", check_formc_indication_conflict),
     Check("FORMB_INITIAL_STEPS_CONFLICT", "Clinical consistency", "Form B: 22. Initial steps Not required although 19, 20 or 21 is not normal", check_formb_initial_steps_conflict),
-    Check("FORMB_TIME_CONFLICT", "Clinical consistency", "Form B: SpO2 at 5 min vs time to SpO2 > 80%, PPV longer than the total resuscitation time, or Deferred clamping under 30 sec", check_formb_time_conflict),
+    Check("FORMB_TIME_CONFLICT", "Clinical consistency", "Form B: SpO2 at 5 min vs time to SpO2 > 80%, PPV longer than the total resuscitation time or than the time to spontaneous efforts, or Deferred clamping under 30 sec", check_formb_time_conflict),
     Check("DEATH_NOT_CARRIED", "Safety", "Death or discharge from the daily sheet not carried into Helper 4, Form H, I, K or the SAE report",
           check_death_not_carried),
     Check("LOG_AFTER_STAY_END", "Clinical consistency", "DMS or Helper entries after death or discharge", check_entries_after_stay_end),
