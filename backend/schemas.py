@@ -390,6 +390,7 @@ class ScreeningCreate(BaseModel):
     decision_forego_resuscitation_reason_other: Optional[str] = None
     major_structural_anomalies_if_yes: Optional[str] = None
     fetal_hydrops: Optional[str] = None
+    anomaly_known_before_birth: Optional[str] = None   # exclusion_after_consent.py (PI 2026-12-27)
     screening_status: Optional[str] = None
     consent_given: Optional[str] = None
     consent_taken_by: Optional[str] = None
@@ -440,6 +441,9 @@ class ScreeningClinicalOut(BaseModel):
     # Form B 22 Not done with a decision to forego resuscitation (computed,
     # initial_steps_not_done.py): the consent is invalid, kept on record
     consent_invalid_note: Optional[str] = None
+    # computed (main._annotate_screening): a Form B exists / a baby of hers was randomised
+    has_form_b: Optional[bool] = None
+    randomised_any: Optional[bool] = None
 
     enrollment_id: Optional[str] = None
     site_name: Optional[str] = None
@@ -467,6 +471,7 @@ class ScreeningClinicalOut(BaseModel):
     decision_forego_resuscitation_reason_other: Optional[str] = None
     major_structural_anomalies_if_yes: Optional[str] = None
     fetal_hydrops: Optional[str] = None
+    anomaly_known_before_birth: Optional[str] = None   # exclusion_after_consent.py (PI 2026-12-27)
 
     consent_given: Optional[str] = None
     consent_taken_by: Optional[str] = None

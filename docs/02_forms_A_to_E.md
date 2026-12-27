@@ -77,6 +77,13 @@ and, once saved, links back to the log entry (`PATCH /ga-check/{id}/link`).
 - Ticks and unlocked forms on the sidebar belong to the baby the page is on: a late status for the previous baby
   is ignored (`FormProgressContext`), so a new Form A starts with fresh ticks.
 
+### Exclusion found after consent (PI 2026-12-27; `exclusion_after_consent.py`)
+- Only **structural anomaly, fetal hydrops, decision to forego resuscitation** can be recorded after consent. IUFD after consent is a stillbirth (pregnancy outcome / Form B 22 Not done); "no time to approach for consent" cannot happen once consent is taken. The server refuses both (422) and Form A shows why.
+- Structural anomaly recorded once the baby is born (a Form B exists): Form A asks "known before birth?" (`anomaly_known_before_birth`). Only Yes makes it an exclusion; an anomaly first found after birth is not an exclusion (record it in the outcome forms).
+- **No baby randomised:** consent invalid (kept on record), mother under Box 4b "Of these, exclusion found after consent was taken", not consented; Form B onwards closed (entered data kept). Data query EXCLUSION_AFTER_CONSENT.
+- **A baby already randomised:** the baby stays in the trial (intention to treat): Form B and all later forms stay open, follow-up and SAE reporting continue; CONSORT Box 8 sub-row "Of these, found ineligible after randomisation"; data query EXCLUSION_AFTER_RANDOMISATION (second sign-off: Global PI or Project Scientist confirms). Analysis of these babies = analysis plan / DSMB.
+- The consent answers (A5) are locked while such an exclusion stands.
+
 ### Form A save rules (audit 2026-12-07)
 - **Gestation days 0–6** on the server too (`schemas.ScreeningCreate`); "30w 7d" was refused only on the web.
 - **Consent and signature times** are the IST wall clock, like every other time on the form and the tablet

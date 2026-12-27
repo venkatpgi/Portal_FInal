@@ -308,25 +308,53 @@ def check_formb_not_eligible(ctx):
             and not (bool(r.get("exclusion_present")) and r["consent_given"] == "Yes")]
 
 
-def check_exclusion_after_consent(ctx):
-    """Form A: an exclusion criterion recorded after consent was taken
-    (exclusion_after_consent.py). The consent is no longer valid; the site confirms the
-    exclusion. Only once Form A has been saved with Save (explicitly_saved):
-    autosave while typing never raises it."""
-    from exclusion_after_consent import explanation, found_after_consent, reasons
-    rows = ctx["db"].execute(text(
+def _exclusions_after_consent(ctx):
+    """(row, randomised) for each saved Form A with an exclusion and consent Yes."""
+    from exclusion_after_consent import found_after_consent, randomised_screenings
+    rows = [r for r in ctx["db"].execute(text(
         "SELECT s.screening_id, s.enrollment_id, s.site_name, s.exclusion_present, s.exclusion_reasons, "
         "s.consent_given, s.consent_datetime, s.updated_at, s.created_at FROM screenings s "
         "WHERE s.explicitly_saved IS TRUE AND s.is_deleted IS NOT TRUE AND s.exclusion_present IS TRUE")).mappings()
+        if found_after_consent(r)]
+    rnd = randomised_screenings(ctx["db"], [r["screening_id"] for r in rows])
+    return [(r, r["screening_id"] in rnd) for r in rows]
+
+
+def check_exclusion_after_consent(ctx):
+    """Form A: an exclusion criterion recorded after consent was taken, no baby
+    randomised (exclusion_after_consent.py, PI 2026-12-27): the consent is
+    invalid and Form B is closed; the site confirms the exclusion. Only once
+    Form A has been saved with Save (explicitly_saved)."""
+    from exclusion_after_consent import explanation, reasons
     out = []
-    for r in rows:
-        if not found_after_consent(r):
+    for r, randomised in _exclusions_after_consent(ctx):
+        if randomised:
             continue
         who = r["screening_id"] + (f" ({r['enrollment_id']})" if r["enrollment_id"] else "")
         out.append(finding(r["site_name"], "screening", r["screening_id"],
                            "Exclusion criterion recorded after consent",
                            f"Form A {who}: {explanation(r)} Confirm the exclusion is correct; if it was entered "
                            "by mistake, change it back on Form A.",
+                           {"reasons": reasons(r), "consent": r["consent_given"]},
+                           _when(r["updated_at"] or r["created_at"]) or ctx["now"]))
+    return out
+
+
+def check_exclusion_after_randomisation(ctx):
+    """Form A: an exclusion criterion recorded after consent for a mother with
+    a randomised baby (PI 2026-12-27): the baby stays in the trial, shown as
+    found ineligible after randomisation; the Global PI or the Project
+    Scientist confirms (second sign-off)."""
+    from exclusion_after_consent import explanation, reasons
+    out = []
+    for r, randomised in _exclusions_after_consent(ctx):
+        if not randomised:
+            continue
+        who = r["screening_id"] + (f" ({r['enrollment_id']})" if r["enrollment_id"] else "")
+        out.append(finding(r["site_name"], "screening", r["screening_id"],
+                           "Randomised baby found ineligible after randomisation",
+                           f"Form A {who}: {explanation(r, randomised=True)} Site: confirm the exclusion and when "
+                           "it was first known. How the baby is analysed is decided by the analysis plan / DSMB.",
                            {"reasons": reasons(r), "consent": r["consent_given"]},
                            _when(r["updated_at"] or r["created_at"]) or ctx["now"]))
     return out
@@ -922,6 +950,9 @@ CHECKS = [
           check_randomised_in_error, second_signoff=True),
     Check("EXCLUSION_AFTER_CONSENT", "Consent / eligibility", "Form A exclusion criterion recorded after consent was taken",
           check_exclusion_after_consent),
+    Check("EXCLUSION_AFTER_RANDOMISATION", "Consent / eligibility",
+          "Form A exclusion recorded after consent for a randomised baby (found ineligible after randomisation)",
+          check_exclusion_after_randomisation, second_signoff=True),
     Check("FORMB_NOT_ELIGIBLE", "Consent / eligibility", "Form B saved for a screening that is not Eligible", check_formb_not_eligible, second_signoff=True),
     Check("DAY1_DATE_MISMATCH", "Clinical consistency", "Form E Day 1 date differs from Form B date of birth", check_day1_date_mismatch),
     Check("URINE_OUT_OF_RANGE", "Plausible values", "Urine output above 6 or below 0.5 ml/kg/hr", check_urine_out_of_range),

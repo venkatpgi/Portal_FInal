@@ -794,6 +794,10 @@ def require_eligible_screening_for_form_b(db: Session, screening_id: str | None)
     if not screening:
         return
     if exclusion_after_consent.found_after_consent(screening):
+        # A baby already randomised stays in the trial (PI 2026-12-27): Form B
+        # stays open for her babies; otherwise Form B is closed.
+        if exclusion_after_consent.randomised_screenings(db, [sid]):
+            return
         raise HTTPException(
             status_code=422,
             detail=(f"Screening {sid}: " + exclusion_after_consent.explanation(screening)
@@ -1413,6 +1417,17 @@ def update_pregnancy_follow_up(
     db.refresh(entry)
     return entry
 
+def _annotate_screening(db: Session, entry):
+    """Computed, display-only facts for Form A and the sidebar: consent made
+    invalid by a decision to forego resuscitation on Form B, whether a Form B
+    exists, and whether a baby of hers was randomised (PI 2026-12-27)."""
+    from initial_steps_not_done import consent_invalid_note
+    entry.consent_invalid_note = consent_invalid_note(db, entry.screening_id)
+    entry.has_form_b = exclusion_after_consent.has_form_b(db, entry.screening_id)
+    entry.randomised_any = bool(exclusion_after_consent.randomised_screenings(db, [entry.screening_id]))
+    return entry
+
+
 @app.get("/screenings/{screening_id}", response_model=ScreeningClinicalOut)
 def get_screening(
     screening_id: str,
@@ -1428,9 +1443,7 @@ def get_screening(
 
     heal_screening_status(entry, db)
     mirror_consent_signature_fields(entry)
-    from initial_steps_not_done import consent_invalid_note
-    entry.consent_invalid_note = consent_invalid_note(db, entry.screening_id)
-    return entry
+    return _annotate_screening(db, entry)
 
 @app.post("/screenings/", response_model=ScreeningOut)
 def create_screening(
@@ -1671,6 +1684,11 @@ def update_screening(
         _locked = exclusion_after_consent.consent_lock_error(entry, update_data)
         if _locked:
             raise HTTPException(status_code=422, detail=_locked)
+        # Which exclusions may be recorded after consent, anomaly known before birth (PI 2026-12-27)
+        _after = exclusion_after_consent.after_consent_error(
+            entry, update_data, exclusion_after_consent.has_form_b(db, entry.screening_id))
+        if _after:
+            raise HTTPException(status_code=422, detail=_after)
 
         # FIX: same reasoning as create_screening above ? don't trust the
         # client's site_id, derive it from site_name server-side so an
@@ -1878,9 +1896,7 @@ def get_screening_by_screening_id(
 
     heal_screening_status(entry, db)
     mirror_consent_signature_fields(entry)
-    from initial_steps_not_done import consent_invalid_note
-    entry.consent_invalid_note = consent_invalid_note(db, entry.screening_id)
-    return entry
+    return _annotate_screening(db, entry)
 
 @app.get("/screenings/{screening_id}/babies")
 def list_babies_of_screening(
@@ -1940,7 +1956,7 @@ def get_screening_by_enrollment(
 
     heal_screening_status(entry, db)
     mirror_consent_signature_fields(entry)
-    return entry
+    return _annotate_screening(db, entry)
 
 # ============================================================================
 # FORM B  -  BIRTH RESUSCITATION ENDPOINTS

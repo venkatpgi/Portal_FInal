@@ -572,6 +572,7 @@ def flow_section(d: dict) -> dict:
     excluded, ex_ga, born, ppv = b(4), sb(4, "GA outside"), fbc("born"), fbc("ppv")
     ex_after = sb(4, "Of these, exclusion found after consent")
     rand, ppv_nr, err = b(8), fbc("ppv_not_rand"), sb(8, "Randomised in error")
+    inelig = sb(8, "Of these, found ineligible after randomisation")
     refusal = split_reasons(cons, 6)
 
     def line(label, f, of=None):
@@ -608,6 +609,7 @@ def flow_section(d: dict) -> dict:
          f"{T(born) - T(fbc('mothers'))}", ""] + blank,
         line("Needed PPV at birth", ppv, born),
         line("Randomised (babies)", rand, ppv),
+    ] + ([line("    of these, found ineligible after randomisation", inelig)] if T(inelig) else []) + [
         line("Not randomised although PPV was needed", ppv_nr, ppv),
         [f"    reasons: {reasons_text(fb['reasons'])}", ""] + blank,
         line("Randomised in error (did not need PPV): not analysed", err, born),
