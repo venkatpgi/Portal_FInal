@@ -122,7 +122,7 @@ def test_tsc_flow_shows_the_after_consent_line():
     fb = t.formb_counts([])
     sec = t.flow_section(_data(consort=cons, formb=fb, cols=["PGIMER", "GMCH-A"]))
     rows = {r[0].strip(): r[1:] for r in sec["rows"]}
-    assert rows["of these, found after consent was taken (consent no longer valid)"] == ["2", "2", "0"]
+    assert rows["of these, found after consent was taken (consent invalid)"] == ["2", "2", "0"]
     side = next(st["side"] for st in sec["diagram"]["steps"] if st["side"]["text"] == "Excluded after screening")
     assert "- found after consent was taken: 2" in side["lines"]
     # nothing to show: no line

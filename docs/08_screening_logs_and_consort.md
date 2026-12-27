@@ -168,7 +168,7 @@ Summary:
 | 2 Not approached / not screened | independent computation: never checked (Log of All Births, with its reasons), missed-retrospective, IUFD at screening, checked ≥ 32 wk, checked unreliable |
 | 3 Screened for eligibility | all Form A records |
 | 4a Did not meet inclusion criteria | Form A GA out of window (legacy — Form A now refuses these) |
-| 4b Met exclusion criteria | Form A A4 exclusions (anomaly, hydrops, forego resuscitation, no time to approach for consent, legacy IUFD) |
+| 4b Met exclusion criteria | Form A A4 exclusions (anomaly, hydrops, forego resuscitation, no time to approach for consent, legacy IUFD); sub-row "Of these, exclusion found after consent was taken": Form A exclusion with consent Yes (#166), or Form B 22 Not done with a decision to forego resuscitation and no randomised baby (consent invalid, PI 2026-12-27) |
 | 5 Eligible (mothers) | Form A in window, no exclusion |
 | 6 Refused consent (mothers) | consent No, by refusal reason |
 | 7 Consented, not randomised yet | **No Form B yet** (mothers) + **Form B saved, not randomised** (babies): Form B reason, "vigorous, no PPV needed" (`required_resuscitation = False`), "reason not entered". Extra twin / triplet babies shown when any. Babies randomised in error are not here (Box 8 sub-row) |

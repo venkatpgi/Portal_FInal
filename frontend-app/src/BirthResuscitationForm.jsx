@@ -38,7 +38,7 @@ import {
 import ModernTimeInput from "./components/ModernTimeInput";
 import FieldLogicBadge, { FieldLogicLegend } from "./components/FieldLogicBadge";
 import { withClearedFields } from "./utils/formBClearedFields";
-import { clampBeforeBirth, cordClampMessage, deferredClampNote, initialStepsNote, NOT_DONE_REASONS, ppvTotalNote, spo2TimeNote } from "./utils/formBTimeChecks";
+import { clampBeforeBirth, cordClampMessage, deferredClampNote, initialStepsNote, NOT_DONE_REASONS, ND_FOREGO, ND_STILLBIRTH, ND_FOREGO_NOTE, ND_STILLBIRTH_NOTE, ppvTotalNote, spo2TimeNote } from "./utils/formBTimeChecks";
 
 /* ── Safe localStorage helpers ──
    localStorage.setItem coerces its value with String(), so
@@ -1199,8 +1199,8 @@ export default function BirthResuscitationForm() {
     if(!birthConditionAllNormal && formData.initial_steps==="NotDone") {
       if(!formData.initial_steps_not_done_reason)
         add("B3. 22 (a). Reason for not performing initial steps", "initial_steps_not_done_reason");
-      else if(formData.initial_steps_not_done_reason==="Other" && !(formData.initial_steps_not_done_other||"").trim())
-        add("B3. 22 (a). Other reason", "initial_steps_not_done_other");
+      else if(!NOT_DONE_REASONS.includes(formData.initial_steps_not_done_reason))
+        add("B3. 22 (a). Choose Declared stillbirth or Decision to forego resuscitation", "initial_steps_not_done_reason");
     }
     // Q23 only when initial steps = Required
     if(!birthConditionAllNormal && formData.initial_steps==="Yes" && !formData.required_resuscitation)
@@ -2554,16 +2554,14 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
                         );
                       })}
                     </div>
-                    {formData.initial_steps_not_done_reason === "Other" && (
-                      <div className="nd-other">
-                        <label htmlFor="nd-other-input">Other reason, specify{requiredMark}</label>
-                        <input id="nd-other-input" type="text" name="initial_steps_not_done_other"
-                          value={formData.initial_steps_not_done_other || ""}
-                          maxLength={200} placeholder="Describe the reason"
-                          readOnly={!isFieldEditable}
-                          className={errors.initial_steps_not_done_other ? "input-error" : ""}
-                          onChange={e => set({ initial_steps_not_done_other: e.target.value })}/>
-                        <span className="nd-count">{(formData.initial_steps_not_done_other || "").length}/200</span>
+                    {formData.initial_steps_not_done_reason === ND_FOREGO && (
+                      <div className="cross-check-warn" role="note" data-testid="nd-forego-note">
+                        {ND_FOREGO_NOTE}
+                      </div>
+                    )}
+                    {formData.initial_steps_not_done_reason === ND_STILLBIRTH && (
+                      <div className="cross-check-warn" role="note" data-testid="nd-stillbirth-note">
+                        {ND_STILLBIRTH_NOTE}
                       </div>
                     )}
                   </div>
