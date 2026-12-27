@@ -220,20 +220,27 @@ def sync_site_staff_from_users(db: Session) -> int:
     (since ee5cbdc), so logins made before that never reached site_staff
     and were missing from Screened-by. Logins without a full name are
     skipped: shared accounts such as "nurse_pgimer" do not belong there.
+
+    Adds MISSING names only (2026-12-27): a name already in the list but
+    switched off (removed on purpose in the site staff list) is never
+    switched back on here -- this runs at every start-up. On PostgreSQL a
+    transaction lock stops the two trial workers, which start together,
+    from both adding the same name.
     """
+    if db.bind is not None and db.bind.dialect.name == "postgresql":
+        from sqlalchemy import text
+        db.execute(text("SELECT pg_advisory_xact_lock(71122701)"))
     changed = 0
     for user in db.query(User).filter(User.is_active.is_(True)).all():
         if not (user.full_name or "").strip() or not user_belongs_on_dropdowns(user):
             continue
         site, name = dropdown_site_for_user(user), dropdown_display_name(user)
-        row = _staff_row(db, site, name)
-        if row and row.is_active:
-            continue
-        _upsert_staff(db, site, name)
+        if _staff_row(db, site, name) is not None:
+            continue   # listed already, active or deliberately switched off
+        db.add(SiteStaff(site_name=site, name=name, role="screener", is_active=True))
         db.flush()
         changed += 1
-    if changed:
-        db.commit()
+    db.commit()   # also ends the transaction holding the lock
     return changed
 
 
