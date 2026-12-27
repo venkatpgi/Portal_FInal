@@ -39,6 +39,18 @@ export function ppvTotalNote(ppvSeconds, totalResus) {
     + `(${t} sec). Check both.`;
 }
 
+/** 28. Duration of PPV longer than 36. Time to spontaneous respiratory efforts
+ *  (user 2026-12-18; PI 2026-12-27: a warning, Save asks once, data query
+ *  FORMB_TIME_CONFLICT; not a refusal). "NA" (resuscitation failure) = no check. */
+export function ppvEffortsNote(ppvSeconds, effortsSeconds) {
+  if (String(effortsSeconds ?? "").trim().toUpperCase() === NA) return "";
+  const p = num(ppvSeconds);
+  const r = num(effortsSeconds);
+  if (p == null || r == null || p <= r) return "";
+  return `28. Duration of PPV (${p} sec) is longer than 36. Time to spontaneous respiratory efforts `
+    + `(${r} sec). Check both.`;
+}
+
 /** Seconds from birth to clamp, counted forward past midnight: over 12 hours
  *  means 34. Cord clamped at is before 11. Time of Birth (35 stays blank). */
 export const clampBeforeBirth = (elapsed) => elapsed != null && elapsed > 43200;
