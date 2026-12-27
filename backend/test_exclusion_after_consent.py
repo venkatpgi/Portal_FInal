@@ -51,9 +51,9 @@ def test_screening_status_stays_excluded_and_consent_untouched():
 def db():
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
-    from models import Base, Screening, BirthResuscitation
+    from models import Base, Screening, BirthResuscitation, AuditLog
     eng = create_engine("sqlite://")
-    Base.metadata.create_all(eng, tables=[Screening.__table__, BirthResuscitation.__table__])
+    Base.metadata.create_all(eng, tables=[Screening.__table__, BirthResuscitation.__table__, AuditLog.__table__])
     return sessionmaker(bind=eng)()
 
 
