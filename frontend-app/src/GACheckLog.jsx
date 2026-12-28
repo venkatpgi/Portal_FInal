@@ -157,6 +157,14 @@ function GaCheckOutcomeCell({ e, unreliable, onOpenFormA }) {
 function LiveBadge({ e }) {
   switch (e.live_status) {
     case "delivered":
+      if (e.delivered_stillbirth) {
+        return (
+          <span className="gac-badge gac-badge--stillbirth" title={`From ${e.delivered_source || "birth record"}`}>
+            Stillbirth {e.delivered_on ? formatDateToDDMMYYYY(e.delivered_on) : ""}
+            {e.delivered_ga_days != null ? ` · ${fmtGa(e.delivered_ga_days)}` : ""}
+          </span>
+        );
+      }
       return (
         <span className="gac-badge gac-badge--delivered" title={`From ${e.delivered_source || "birth record"}`}>
           <CheckCircle2 size={13} /> Delivered {e.delivered_on ? formatDateToDDMMYYYY(e.delivered_on) : ""}

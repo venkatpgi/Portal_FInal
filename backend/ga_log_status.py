@@ -38,6 +38,7 @@ from difflib import SequenceMatcher
 from typing import Iterable, Optional
 
 import exclusion_after_consent as eac
+import initial_steps_not_done as isnd
 
 CONSENT_INVALID = "Invalid"   # form_a_consent: consent given, then an exclusion found
 
@@ -140,7 +141,7 @@ def _live_status(entry: dict, births: Iterable[dict], today: date) -> dict:
     cr = norm_cr(entry.get("mother_uid"))
     out = {"live_status": None, "current_ga_days": None, "delivered_on": None,
            "delivered_ga_days": None, "delivered_source": None, "delivered_birth_log_id": None,
-           "delivered_birth_log_ids": [], "live_note": None}
+           "delivered_birth_log_ids": [], "live_note": None, "delivered_stillbirth": None}
     if entry.get("found_iufd"):
         return out
 
@@ -153,6 +154,7 @@ def _live_status(entry: dict, births: Iterable[dict], today: date) -> dict:
         out.update(live_status="delivered", delivered_on=dob.isoformat() if dob else None,
                    delivered_ga_days=_ga_days(b.get("gestation_weeks"), b.get("gestation_days")),
                    delivered_source=b.get("source"), delivered_birth_log_id=b.get("id"),
+                   delivered_stillbirth=bool(b.get("stillbirth")),
                    delivered_birth_log_ids=_delivery_log_ids(births, cr, dob, linked, entry.get("id")))
         return out
 
@@ -179,6 +181,7 @@ def _live_status(entry: dict, births: Iterable[dict], today: date) -> dict:
             (misfits if reasons else fits).append((dob, bga, b.get("source"), reasons, b))
         if fits:
             dob, bga, src, _, _b = min(fits, key=lambda x: x[0])
+            out["delivered_stillbirth"] = bool(_b.get("stillbirth"))
             logged = [f[4].get("id") for f in sorted(fits, key=lambda x: x[0])
                       if f[2] == LOG_SOURCE and f[4].get("id") is not None]
             out.update(live_status="delivered", delivered_on=dob.isoformat(),
@@ -237,7 +240,7 @@ def attach_live_status(db, records, today):
             {"id": b.id, "ga_check_id": b.ga_check_id,
              "mother_uid": b.mother_uid, "mother_name": b.mother_name, "date_of_birth": b.date_of_birth,
              "gestation_weeks": b.gestation_weeks, "gestation_days": b.gestation_days,
-             "source": LOG_SOURCE}
+             "source": LOG_SOURCE, "stillbirth": b.birth_outcome == "Stillbirth"}
             for b in db.query(BirthLogEntry).filter(BirthLogEntry.site_name == site).all()
         ]
         added_from = {}
@@ -257,6 +260,11 @@ def attach_live_status(db, records, today):
             for sid in after:
                 if sid not in randomised:
                     consent_by_sid[sid] = CONSENT_INVALID
+        # A decision to forego resuscitation on Form B, no baby randomised,
+        # also makes the consent invalid (initial_steps_not_done.py, PI 2026-12-27).
+        # A declared stillbirth does not: the mother stays consented.
+        for sid in isnd.forego_mothers(db) & set(consent_by_sid):
+            consent_by_sid[sid] = CONSENT_INVALID
         live_sids = set(consent_by_sid)
         pii = {p.screening_id: p for p in db.query(ParticipantPII).filter(
             ParticipantPII.site_name == site).all() if p.screening_id in live_sids}
@@ -265,26 +273,41 @@ def attach_live_status(db, records, today):
         # (refused: not approached again; PI 2026-10-20)
         consent_by_cr = {norm_cr(p.maternal_uid): consent_by_sid.get(sid)
                          for sid, p in pii.items() if norm_cr(p.maternal_uid)}
+        # Mothers whose pregnancy ended in a stillbirth: Form A pregnancy
+        # outcome, or every Form B a declared stillbirth (22 Not done).
+        stillborn_sids = set()
         # Form A pregnancy follow-up "Stillbirth" ends the pregnancy too (PI 2026-12-01)
         for sid, outcome, odate in db.query(Screening.screening_id, Screening.pregnancy_outcome,
                                             Screening.pregnancy_outcome_date).filter(
                 Screening.site_name == site, Screening.is_deleted.isnot(True),
                 Screening.pregnancy_outcome == "Stillbirth").all():
             p = pii.get(sid)
+            if p:
+                stillborn_sids.add(sid)
             if p and odate:
                 births.append({"mother_uid": p.maternal_uid,
                                "mother_name": " ".join(x for x in [p.mother_first_name, p.mother_surname] if x),
                                "date_of_birth": odate, "gestation_weeks": None, "gestation_days": None,
-                               "source": "Form A (stillbirth)"})
+                               "source": "Form A (stillbirth)", "stillbirth": True})
         if pii:
-            for fb in db.query(BirthResuscitation).filter(
-                    BirthResuscitation.screening_id.in_(list(pii)),
-                    BirthResuscitation.date_of_birth.isnot(None)).all():
+            form_bs = db.query(BirthResuscitation).filter(
+                BirthResuscitation.screening_id.in_(list(pii))).all()
+            by_mother = {}
+            for fb in form_bs:
+                by_mother.setdefault(fb.screening_id, []).append(fb)
+            stillborn_sids |= {sid for sid, fbs in by_mother.items()
+                               if all(isnd.is_stillbirth_form_b(fb) for fb in fbs)}
+            for fb in form_bs:
+                if fb.date_of_birth is None:
+                    continue
                 p = pii[fb.screening_id]
                 births.append({"mother_uid": p.maternal_uid,
                                "mother_name": " ".join(x for x in [p.mother_first_name, p.mother_surname] if x),
                                "date_of_birth": fb.date_of_birth, "gestation_weeks": fb.gestation_weeks,
-                               "gestation_days": fb.gestation_days, "source": "Form B"})
+                               "gestation_days": fb.gestation_days, "source": "Form B",
+                               "stillbirth": isnd.is_stillbirth_form_b(fb)})
+        stillborn_crs = {norm_cr(pii[sid].maternal_uid) for sid in stillborn_sids
+                         if sid in pii and norm_cr(pii[sid].maternal_uid)}
         for r in rows:
             entry = {"id": r.id, "check_date": r.check_date, "gestation_weeks": r.gestation_weeks,
                      "gestation_days": r.gestation_days, "eligible": r.eligible,
@@ -299,4 +322,6 @@ def attach_live_status(db, records, today):
             r.has_form_a = entry["has_form_a"]
             r.birth_log_ids = sorted(added_from.get(r.id, []))
             r.form_a_consent = consent_by_cr.get(norm_cr(r.mother_uid)) if norm_cr(r.mother_uid) else None
+            # stillbirth recorded on her Form A / Form B: "Add birth details" prefills Stillbirth
+            r.stillbirth_recorded = bool(norm_cr(r.mother_uid) and norm_cr(r.mother_uid) in stillborn_crs)
             r.in_gap = still_eligible_gap(entry, st)

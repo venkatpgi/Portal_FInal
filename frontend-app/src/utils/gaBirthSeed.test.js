@@ -56,7 +56,9 @@ test("seed prefills site, name, CR and gestation today", () => {
   expect(birthSeedFromGaEntry(row(), TODAY)).toEqual({
     ga_check_id: 12, site_name: "PGIMER", mother_name: "Asha Devi", mother_uid: "202600001111",
     gestation_weeks: 31, gestation_days: 1, multiple_birth_count: 1, birth_order: 1,
+    birth_outcome: "Live birth",
   });
+  expect(birthSeedFromGaEntry(row({ stillbirth_recorded: true }), TODAY).birth_outcome).toBe("Stillbirth");
   expect(birthSeedFromGaEntry(row({ gestation_weeks: null }), TODAY)).toMatchObject({
     gestation_weeks: "", gestation_days: "",
   });
