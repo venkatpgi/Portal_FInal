@@ -721,7 +721,7 @@ export default function BirthResuscitationForm() {
   // B5 (user 2026-12-12): warnings, Save asks once (utils/formBTimeChecks.js)
   const spo2TimeText = spo2TimeNote(formData.spo2_5min, formatDurationMs(formData.time_to_spo2_80));
   const ppvTotalText = ppvTotalNote(formData.ppv_duration, formData.total_resus_time);
-  // 36 >= 28 (PI 2026-12-27): a warning, Save asks once, data query -- not a refusal
+  // 36 > 28 (user 2026-12-28) (PI 2026-12-27): a warning, Save asks once, data query -- not a refusal
   const ppvEffortsText = formData.randomised !== "No"
     ? ppvEffortsNote(formData.ppv_duration, formData.time_to_respiration) : "";
   // User 2026-12-26: 19/20/21 not normal but 22 Not required
@@ -1282,11 +1282,14 @@ export default function BirthResuscitationForm() {
         add("B4. Placental Transfusion Method", "transfusion_method");
       if(!formData.cord_clamp_timestamp)
         add("B4. Cord Clamp Timestamp", "cord_clamp_timestamp");
+      // at least 1 sec after birth (user 2026-12-28, time keeping SOP)
+      if(String(formData.cord_clamp_time ?? "") === "0")
+        add("B4. 34. Cord clamped at must be at least 1 sec after 11. Time of Birth", "cord_clamp_timestamp");
       if (formData.resus_failure !== "Yes") {
         if(formData.time_to_respiration && optionalNum(formData.time_to_respiration)===null)
           add("B4. Time to Respiratory Efforts must be a whole number of seconds", "time_to_respiration");
         if(spontaneousExceedsApgar(formData.time_to_respiration, formData.total_resus_time))
-          add("B4. Time to spontaneous respiratory efforts must be ≤ 45. Total time for resuscitation", "time_to_respiration");
+          add("B4. 45. Total time for resuscitation must be equal to or more than 36. Time to spontaneous respiratory efforts", "time_to_respiration");
       }
       if(formData.time_to_spo2_80 && durationToSeconds(formatDurationMs(formData.time_to_spo2_80))===null)
         add("B4. Time to SpO2 >80% must be MM:SS", "time_to_spo2_80");
@@ -2905,7 +2908,7 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
                         </select>
                       </div>
                       <div className="form-group">
-                        <label>28. Duration of PPV (sec){requiredMark} <FieldLogicBadge type="validated" title="Must be ≤ 36. Time to spontaneous respiratory efforts (user 2026-12-18)" /></label>
+                        <label>28. Duration of PPV (sec){requiredMark} <FieldLogicBadge type="validated" title="Must be less than 36. Time to spontaneous respiratory efforts (user 2026-12-28)" /></label>
                         <input type="text" name="ppv_duration" value={formData.ppv_duration||""}
                           inputMode="numeric" maxLength={4} placeholder="seconds" readOnly={!isFieldEditable}
                           onChange={e=>{if(/^\d{0,4}$/.test(e.target.value))set({ppv_duration:e.target.value});}}/>
@@ -3053,7 +3056,7 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
                   {/* Timings 36–38 */}
                   <div className="form-grid-2" style={{marginTop:16}}>
                     <div className="form-group">
-                      <label>36. Time to spontaneous respiratory efforts <span className="field-note">(fill from Stop watch / Apgar timer)</span> <FieldLogicBadge type="validated" title="Must be ≤ 45. Total time for resuscitation, and ≥ 28. Duration of PPV" /></label>
+                      <label>36. Time to spontaneous respiratory efforts <span className="field-note">(fill from Stop watch / Apgar timer)</span> <FieldLogicBadge type="validated" title="Must be ≤ 45. Total time for resuscitation, and more than 28. Duration of PPV" /></label>
                       <input type="text" name="time_to_respiration" value={formData.time_to_respiration||""}
                         inputMode="numeric" maxLength={4} placeholder="Enter seconds"
                         readOnly={!isFieldEditable || formData.resus_failure === "Yes"}
@@ -3065,7 +3068,7 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
                           setErrors(p => ({
                             ...p,
                             time_to_respiration: spontaneousExceedsApgar(v, formData.total_resus_time)
-                              ? "Must be ≤ 45. Total time for resuscitation"
+                              ? `Must be ≤ 45. Total time for resuscitation (${resusSeconds(formData.total_resus_time)} sec)`
                               : "",
                           }));
                         }}/>
@@ -3312,7 +3315,7 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
                         value={formData.total_resus_time || ""}
                         inputMode="numeric" maxLength={4} placeholder="Enter seconds"
                         readOnly={!isFieldEditable || formData.resus_failure === "Yes"}
-                        className={errors.total_resus_time ? "input-error" : ""}
+                        className={(errors.total_resus_time || spontaneousExceedsApgar(formData.time_to_respiration, formData.total_resus_time)) ? "input-error" : ""}
                         onChange={e => {
                           const v = e.target.value;
                           if (v !== "" && !/^\d{1,4}$/.test(v)) return;
@@ -3320,10 +3323,16 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
                           setErrors(p => ({
                             ...p,
                             time_to_respiration: spontaneousExceedsApgar(formData.time_to_respiration, v)
-                              ? "Must be ≤ 45. Total time for resuscitation"
+                              ? `Must be ≤ 45. Total time for resuscitation (${resusSeconds(v)} sec)`
                               : "",
                           }));
                         }}/>
+                      {/* 45 can equal 36, never less (user 2026-12-28, time keeping SOP) */}
+                      {spontaneousExceedsApgar(formData.time_to_respiration, formData.total_resus_time) && (
+                        <div className="field-error">
+                          Must be equal to or more than 36. Time to spontaneous respiratory efforts ({formData.time_to_respiration} sec)
+                        </div>
+                      )}
                     </div>
                   </div>
 
