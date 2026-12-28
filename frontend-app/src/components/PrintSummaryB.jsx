@@ -32,7 +32,7 @@ const E = ({ label, value }) => (
   <tr>
     <td className="pr-exc-label">{label}</td>
     <td className={`pr-exc-yn ${value === "Yes" ? "pr-exc-yes" : value === "No" ? "pr-exc-no" : ""}`}>
-      {value === "Yes" ? "YES" : value === "No" ? "NO" : "—"}
+      {value === "Yes" ? "YES" : value === "No" ? "NO" : value === "NotKnown" ? "Not known" : "—"}
     </td>
   </tr>
 );
@@ -176,6 +176,12 @@ function PrintReportB({ formData = {}, preparedByName = "", piName = "" }) {
                     <td className="pr-exc-yn">{formData.initial_steps_not_done_reason === "Other"
                       ? `Other: ${formData.initial_steps_not_done_other || ""}`
                       : (formData.initial_steps_not_done_reason || "—")}</td>
+                  </tr>
+                )}
+                {formData.initial_steps === "No" && formData.initial_steps_not_required_reason && (
+                  <tr>
+                    <td className="pr-exc-label">Initial steps not required: reason</td>
+                    <td className="pr-exc-yn">{formData.initial_steps_not_required_reason}</td>
                   </tr>
                 )}
                 <E label="Requires Ventilation (PPV)" value={formData.required_resuscitation} />

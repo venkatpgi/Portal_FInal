@@ -14,7 +14,9 @@ scenarios, given in 22 (a):
     (that baby stays in the trial) and the forego baby is shown under
     "Form B saved, not randomised".
 
-The 22 (a) "Other" reason of the first version (Harsh #174) is gone.
+"Other" (specify in free text) is back (user 2026-12-28): the mother stays
+consented and the baby is not randomised; it is counted with the other
+babies not randomised, never as a stillbirth or a forego.
 """
 from __future__ import annotations
 
@@ -22,7 +24,8 @@ from datetime import date
 
 STILLBIRTH = "Declared stillbirth by obstetrician"
 FOREGO = "Decision to forego resuscitation"
-REASONS = (STILLBIRTH, FOREGO)
+OTHER = "Other"
+REASONS = (STILLBIRTH, FOREGO, OTHER)
 
 CONSENT_INVALID_NOTE = ("Consent invalid: a decision to forego resuscitation was recorded on Form B "
                         "(22. Initial steps Not done). The consent is kept on record but no longer counts "

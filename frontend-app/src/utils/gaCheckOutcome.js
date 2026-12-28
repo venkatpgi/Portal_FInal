@@ -11,7 +11,7 @@ export function gaCheckFormAOutcome(e) {
     return { label: `Not approached for consent${sid}`, tone: "muted" };
   }
   if (consent === "Invalid") {
-    return { label: `Consent invalid${sid}`, tone: "refused" };
+    return { label: `Form A consented; now invalid${sid}`, tone: "refused" };
   }
   if (consent === "Yes") {
     return { label: `Form A consented${sid}`, tone: "continued" };

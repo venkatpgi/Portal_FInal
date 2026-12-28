@@ -169,7 +169,7 @@ function PrintReport({ formData = {}, preparedByName = "", piName = "" }) {
                 {formData.insufficient_time === "Yes" && formData.insufficient_time_reason && (
                   <R label="If yes, specify" value={formData.insufficient_time_reason} />
                 )}
-                <E label="IUFD" value={formData.iufd} />
+                <E label="IUFD/MTP" value={formData.iufd} />
               </tbody>
             </table>
           </div>

@@ -1052,7 +1052,7 @@ export default function ScreeningForm() {
     if (!formData.insufficient_time)     add("Insufficient time for consent? (A4)","insufficient_time");
     else if (formData.insufficient_time === "Yes" && !formData.insufficient_time_reason)
       add("Specify reason for insufficient time (A4)",                             "insufficient_time_reason");
-    if (!formData.iufd)                  add("IUFD? (A4)",                         "iufd");
+    if (!formData.iufd)                  add("IUFD/MTP? (A4)",                       "iufd");
 
     /* Recompute exclusion flag inside validate to avoid stale closure */
     const hasExclusion = ["exclusion_anomaly","fetal_hydrops","decision_forego_resus","iufd","insufficient_time"]
@@ -1935,7 +1935,7 @@ export default function ScreeningForm() {
                   )}
 
                   {/* 5. IUFD */}
-                  <YesNoToggle label="19. IUFD"
+                  <YesNoToggle label="19. IUFD/MTP"
                     name="iufd" value={formData.iufd} onChange={handleChange} disabled={!isFieldEditable} eligibleWhen="No"/>
 
                   {anyExclusionYes && formHasExclusionAfterConsent(formData) && (
