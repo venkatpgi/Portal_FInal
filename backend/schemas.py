@@ -3333,7 +3333,7 @@ class GACheckEntryOut(GACheckEntryCreate):
     birth_log_ids: Optional[List[int]] = None   # births added from this row
     live_note: Optional[str] = None
     has_form_a: Optional[bool] = None
-    form_a_consent: Optional[str] = None
+    form_a_consent: Optional[str] = None   # Yes / No / Not approached / Invalid
     in_gap: Optional[bool] = None
     entered_by: Optional[str] = None
     eligible: Optional[bool] = None

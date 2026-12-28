@@ -37,6 +37,10 @@ from datetime import date, datetime
 from difflib import SequenceMatcher
 from typing import Iterable, Optional
 
+import exclusion_after_consent as eac
+
+CONSENT_INVALID = "Invalid"   # form_a_consent: consent given, then an exclusion found
+
 GA_MIN_DAYS = 25 * 7
 GA_MAX_DAYS = 31 * 7 + 6
 OVERDUE_DAYS = 42 * 7
@@ -240,8 +244,19 @@ def attach_live_status(db, records, today):
         for b in births:
             if b["ga_check_id"] is not None:
                 added_from.setdefault(b["ga_check_id"], []).append(b["id"])
-        consent_by_sid = dict(db.query(Screening.screening_id, Screening.consent_given).filter(
-            Screening.site_name == site, Screening.is_deleted.isnot(True)).all())
+        consent_rows = db.query(Screening.screening_id, Screening.consent_given,
+                                Screening.exclusion_present).filter(
+            Screening.site_name == site, Screening.is_deleted.isnot(True)).all()
+        consent_by_sid = {sid: c for sid, c, _ in consent_rows}
+        # An exclusion found after consent with no baby randomised makes the
+        # consent invalid (exclusion_after_consent.py): "Invalid", never "Yes".
+        after = [sid for sid, c, ex in consent_rows
+                 if eac.found_after_consent({"consent_given": c, "exclusion_present": ex})]
+        if after:
+            randomised = eac.randomised_screenings(db, after)
+            for sid in after:
+                if sid not in randomised:
+                    consent_by_sid[sid] = CONSENT_INVALID
         live_sids = set(consent_by_sid)
         pii = {p.screening_id: p for p in db.query(ParticipantPII).filter(
             ParticipantPII.site_name == site).all() if p.screening_id in live_sids}

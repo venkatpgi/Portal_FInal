@@ -134,14 +134,16 @@ function GaCheckOutcomeBadge({ e, unreliable }) {
 function GaCheckOutcomeCell({ e, unreliable, onOpenFormA }) {
   if (gaCheckHasFilledFormA(e)) {
     const sid = String(e.screening_id || "").trim();
+    // consent invalid (exclusion found after consent): red, not a green tick
+    const invalid = e.form_a_consent === "Invalid";
     return (
       <button
         type="button"
-        className="gac-form-a-link"
+        className={`gac-form-a-link${invalid ? " gac-form-a-link--invalid" : ""}`}
         title="Open Form A (Screening)"
         onClick={() => onOpenFormA(sid)}
       >
-        <CheckCircle2 size={16} aria-hidden />
+        {invalid ? <UserX size={16} aria-hidden /> : <CheckCircle2 size={16} aria-hidden />}
         <span className="gac-form-a-link__text">
           <span className="gac-form-a-link__label">{gaCheckFormAShortLabel(e)}</span>
           <span className="gac-form-a-link__sid">{sid}</span>
@@ -632,6 +634,9 @@ export default function GACheckLog() {
                 )}
                 {duplicateCr.form_a_consent === "Yes" && (
                   <span className="gac-dup-consent"> She has consented (Form A): consent stands, do not fill a new Form A. Record the readmission under Form A → Pregnancy follow-up.</span>
+                )}
+                {duplicateCr.form_a_consent === "Invalid" && (
+                  <span className="gac-dup-consent"> Her consent is invalid: an exclusion was found after consent on Form A. Do not fill a new Form A.</span>
                 )}
                 {duplicateCr.form_a_consent === "Not approached" && (
                   <span className="gac-dup-consent"> Not approached before: she may be approached now if her GA is 25w0d–31w6d. Edit her existing Form A consent; do not fill a new one.</span>
