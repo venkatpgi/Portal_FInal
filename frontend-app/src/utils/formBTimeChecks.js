@@ -114,11 +114,13 @@ export function initialStepsNote(poorResp, poorTone, hrBelow100, initialSteps) {
     + "A baby like this needs initial steps. Check the data.";
 }
 
-/* 22 (a): "Not done" is reserved for these two (PI 2026-12-27; "Not required"
- * is for a vigorous baby). Same words: backend initial_steps_not_done.py. */
+/* 22 (a): "Not done" reasons (PI 2026-12-27; "Not required" is for a vigorous
+ * baby), and Other with a free-text reason (user 2026-12-28). Same words:
+ * backend initial_steps_not_done.py. */
 export const ND_STILLBIRTH = "Declared stillbirth by obstetrician";
 export const ND_FOREGO = "Decision to forego resuscitation";
-export const NOT_DONE_REASONS = [ND_STILLBIRTH, ND_FOREGO];
+export const ND_OTHER = "Other";
+export const NOT_DONE_REASONS = [ND_STILLBIRTH, ND_FOREGO, ND_OTHER];
 export const ND_FOREGO_NOTE =
   "A decision to forego resuscitation after consent makes the consent invalid. The consent stays on record "
   + "(it is not erased), but the mother is no longer counted as consented: the CONSORT shows her under "

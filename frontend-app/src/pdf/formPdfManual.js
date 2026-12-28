@@ -835,7 +835,9 @@ const FORM_B = {
       intervention_table: interventionRows(iv),
       interventions: "",
       // the screen asks "HR < 100"; the record keeps it inverted
-      hr_below_100: data.hr_above_100 === true ? "No" : data.hr_above_100 === false ? "Yes" : data.hr_below_100,
+      hr_below_100: data.hr_not_known === true ? "Not known"
+        : data.hr_above_100 === true ? "No" : data.hr_above_100 === false ? "Yes" : data.hr_below_100,
+      hr_not_known: "",
       hr_above_100: "",
     };
   },
