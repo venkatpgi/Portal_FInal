@@ -122,3 +122,11 @@ def test_trial_period_cr_check_unchanged():
     e = entry(check_date="2026-10-14")
     b = birth(date_of_birth="2026-10-14", gestation_weeks=38, gestation_days=0)
     assert live_status(e, [b], date(2026, 10, 20), START)["live_status"] == "cr_check"
+
+
+def test_stillbirth_delivery_is_flagged():
+    s = live_status(entry(), [birth(source="Form B", stillbirth=True)], TODAY)
+    assert s["live_status"] == "delivered" and s["delivered_stillbirth"] is True
+    assert live_status(entry(), [birth()], TODAY)["delivered_stillbirth"] is False
+    linked = live_status(entry(id=7), [birth(ga_check_id=7, id=3, stillbirth=True)], TODAY)
+    assert linked["delivered_stillbirth"] is True

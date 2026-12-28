@@ -240,6 +240,7 @@ export default function LogOfAllBirths() {
       gestation_days: "",
       multiple_birth_count: seed.multiple_birth_count || 1,
       birth_order: seed.birth_order || 1,
+      birth_outcome: seed.birth_outcome || "Live birth",
     });
     setFromGa(seed.ga_check_id);
     // eslint-disable-next-line react-hooks/exhaustive-deps

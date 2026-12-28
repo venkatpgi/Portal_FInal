@@ -3334,6 +3334,8 @@ class GACheckEntryOut(GACheckEntryCreate):
     live_note: Optional[str] = None
     has_form_a: Optional[bool] = None
     form_a_consent: Optional[str] = None   # Yes / No / Not approached / Invalid
+    delivered_stillbirth: Optional[bool] = None   # her delivery is a stillbirth
+    stillbirth_recorded: Optional[bool] = None    # Form A / Form B record a stillbirth
     in_gap: Optional[bool] = None
     entered_by: Optional[str] = None
     eligible: Optional[bool] = None
