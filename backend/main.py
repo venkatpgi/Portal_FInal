@@ -11198,6 +11198,12 @@ BIRTH_LOG_WRITE_FIELDS = set(BirthLogEntryCreate.model_fields.keys()) - {
 BIRTH_OUTCOMES = ("Live birth", "Stillbirth")   # PI 2026-12-01; blank = live birth
 
 
+def _no_ppv_without_resuscitation(payload: dict) -> None:
+    """Resuscitation required No means PPV required No (2026-12-28)."""
+    if payload.get("resuscitation_required") is False:
+        payload["ppv_required"] = False
+
+
 def _require_birth_outcome(value) -> None:
     if value not in (None, "") and value not in BIRTH_OUTCOMES:
         raise HTTPException(status_code=422, detail="Birth outcome must be Live birth or Stillbirth.")
@@ -11294,6 +11300,7 @@ def create_birth_log_entry(
         raise HTTPException(status_code=422, detail="site_name is required")
 
     payload = {k: v for k, v in data.model_dump().items() if k in BIRTH_LOG_WRITE_FIELDS}
+    _no_ppv_without_resuscitation(payload)
     _require_birth_outcome(payload.get("birth_outcome"))
     require_plausible_gestation(payload.get("gestation_weeks"), payload.get("gestation_days"))
     require_valid_identity(site_name, payload)
@@ -11341,6 +11348,7 @@ def update_birth_log_entry(
         raise HTTPException(status_code=403, detail="Not authorized for this site")
 
     payload = {k: v for k, v in data.model_dump().items() if k in BIRTH_LOG_WRITE_FIELDS}
+    _no_ppv_without_resuscitation(payload)
     _require_birth_outcome(payload.get("birth_outcome"))
     require_plausible_gestation(payload.get("gestation_weeks"), payload.get("gestation_days"))
     require_valid_identity(record.site_name, payload,

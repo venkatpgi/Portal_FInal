@@ -383,6 +383,8 @@ export default function LogOfAllBirths() {
 
   const setField = (key, value) => setForm((p) => {
     let next = { ...p, [key]: value };
+    // no resuscitation means no PPV (2026-12-28)
+    if (key === "resuscitation_required" && value === "No") next.ppv_required = "No";
     if (key === "birth_order") {
       const order = Number(value);
       next = withSiblingMaternal({ ...next, birth_order: order }, order, next.multiple_birth_count);
@@ -747,11 +749,15 @@ export default function LogOfAllBirths() {
           </label>
           <label className="lob-field">
             <span>PPV required?</span>
-            <select value={form.ppv_required} onChange={(e) => setField("ppv_required", e.target.value)}>
+            <select value={form.ppv_required} disabled={form.resuscitation_required === "No"}
+              onChange={(e) => setField("ppv_required", e.target.value)}>
               <option value="">–– Select ––</option>
               <option value="Yes">Yes</option>
               <option value="No">No</option>
             </select>
+            {form.resuscitation_required === "No" && (
+              <span className="lob-field-hint">No, because resuscitation was not required.</span>
+            )}
           </label>
         </div>
         {gaWarning && (
