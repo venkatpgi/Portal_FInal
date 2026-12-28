@@ -25,6 +25,8 @@ test("PPV longer than total resuscitation time", () => {
 });
 
 test("cord clamped before birth says so", () => {
+  expect(cordClampMessage(0)).toContain("at least 1 sec after birth");
+  expect(cordClampMessage(1)).toBe("");
   expect(cordClampMessage(60)).toBe("");
   expect(cordClampMessage(300)).toBe("");
   expect(cordClampMessage(400)).toBe(
@@ -64,7 +66,8 @@ test("initial steps Not required although 19-21 not normal", () => {
 
 test("PI 2026-12-27: PPV longer than the time to spontaneous efforts warns (no refusal)", () => {
   expect(ppvEffortsNote("90", "60")).toBe(
-    "28. Duration of PPV (90 sec) is longer than 36. Time to spontaneous respiratory efforts (60 sec). Check both.");
+    "28. Duration of PPV (90 sec) is longer than 36. Time to spontaneous respiratory efforts (60 sec). 36 must be more than 28. Check both.");
+  expect(ppvEffortsNote("60", "60")).toContain("is the same as 28. Duration of PPV");
   expect(ppvEffortsNote("60", "90")).toBe("");
   expect(ppvEffortsNote("90", "NA")).toBe("");
   expect(ppvEffortsNote("", "60")).toBe("");
