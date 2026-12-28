@@ -14,10 +14,10 @@ only the first week of Helper 2. Now a form is a task only once it is due:
   since) is >= 37w0d -- check whether she delivered or record the outcome.
 - ppv_no_form_c: Form B says PPV was needed (randomised or not), no Form C.
 - form_i_due: PPV baby, no Form I, and PMA >= 36w0d (GA at birth + age)
-  or the stay has ended (Form H discharge/death date, or a Helper 5 "did not
+  or the stay has ended (Form H discharge/death date, or a Helper 4 "did not
   survive" day).
-- daily_logs_missing: PPV baby with 2 or more days missing in Helper 2, 4
-  or 5, counting Day 1 to yesterday (stopping at discharge/death).
+- daily_logs_missing: PPV baby with 2 or more days missing in Helper 2, 3
+  or 4, counting Day 1 to yesterday (stopping at discharge/death).
 - multiple_no_form_b: twins / triplets (babies.py) -- Form B's "number of
   babies", or the Log of All Births rows linked to her, say more babies than
   she has Form B records.
@@ -35,7 +35,7 @@ ACTION_LABELS = {
     "consented_overdue_no_birth": "Consented, now ≥37 wk, no birth logged: check delivery or record the pregnancy outcome on Form A",
     "ppv_no_form_c": "PPV baby, Form C (Maternal Details) missing",
     "form_i_due": "Form I (Study Outcomes) due (≥36 wk PMA or discharged/died) but missing",
-    "daily_logs_missing": "Helper 2 / 4 / 5 daily logs: 2 or more days missing",
+    "daily_logs_missing": "Helper 2 / 3 / 4 daily logs: 2 or more days missing",
     "multiple_no_form_b": "Twin / triplet: Form B not entered for every baby",
     "rop_detected_no_form_g": "ROP detected on Helper 4 but Form G screening missing for that date",
     "rop_form_mismatch": "Form H vs Form G ROP mismatch (unreviewed)",
@@ -48,7 +48,7 @@ LOG_GAP_KEYS = ("daily_logs_missing",)
 TERM_DAYS = 37 * 7
 PMA_36_DAYS = 36 * 7
 MIN_MISSING_DAYS = 2
-HELPERS = (2, 4, 5)
+HELPERS = (2, 3, 4)   # on-screen numbers: 2 Resp/CV/Neuro, 3 Infect/GI/Hema, 4 Metab/Renal/Eye
 
 
 def _ga_days(weeks, days):
@@ -84,8 +84,8 @@ def woman_tasks(w, today: date):
 def baby_tasks(b, now: datetime):
     """b: dict with enrollment_id, site, required_resuscitation, dob (date),
     ga_birth_weeks, ga_birth_days, has_form_c, has_form_i, discharge_date,
-    death_day (first Helper 5 'did not survive' NICU day or None),
-    helper_days {2: set, 4: set, 5: set}. Returns a list of (key, detail)."""
+    death_day (first Helper 4 'did not survive' NICU day or None),
+    helper_days {2: set, 3: set, 4: set}. Returns a list of (key, detail)."""
     if b.get("required_resuscitation") is not True:
         return []
     out = []
@@ -171,8 +171,8 @@ def iter_form_tasks(db, now: datetime | None = None):
     form_i = {e for (e,) in db.query(StudyOutcomes.enrollment_id).filter(StudyOutcomes.enrollment_id.in_(eids))}
     discharge = {e: d for e, d in db.query(NeonatalMorbidities.enrollment_id, NeonatalMorbidities.discharge_date)
                  .filter(NeonatalMorbidities.enrollment_id.in_(eids)) if d}
-    helper_days = {e: {2: set(), 4: set(), 5: set()} for e in eids}
-    for h, model in ((2, RespCVNeuroDayLog), (4, InfectGIHemaDayLog), (5, MetabRenalVascEyeDayLog)):
+    helper_days = {e: {2: set(), 3: set(), 4: set()} for e in eids}
+    for h, model in ((2, RespCVNeuroDayLog), (3, InfectGIHemaDayLog), (4, MetabRenalVascEyeDayLog)):
         for e, d in db.query(model.enrollment_id, model.nicu_day).filter(model.enrollment_id.in_(eids)):
             helper_days[e][h].add(d)
     death_day = {}

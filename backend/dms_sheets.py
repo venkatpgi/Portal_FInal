@@ -5,7 +5,7 @@ before 08:00) and on the OPEN_PAST_SHEETS sheets before it (PI 2026-12-01:
 staff fill missed readings late, as on the Helpers). Older sheets, from the
 first sheet to the end of stay, open for corrections only: saved readings can
 be edited or removed, nothing added. Any sheet, recent or older,
-closes once any of that day's Helper 2 / 4 / 5 days is locked (Submit),
+closes once any of that day's Helper 2 / 3 / 4 days is locked (Submit),
 because the DMS has then been signed off into the CRF; an active Override &
 Unlock on the locked Helper day reopens it. Day N = date of birth + N - 1,
 as in stay_end.py. Corrections are kept in the audit log (audit_trail.py).
