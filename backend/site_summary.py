@@ -550,7 +550,7 @@ def _load(db, sites: list[str], now: datetime) -> list[dict]:
         form_d = form_d_map.get(eid)
         ga_days = ga_at_birth_days(br, form_d)
         eff_w, eff_d, _ = ga_at_birth(br, form_d)
-        helper_days = {2: {l.nicu_day for l in resp}, 4: {l.nicu_day for l in inf}, 5: {l.nicu_day for l in metab}}
+        helper_days = {2: {l.nicu_day for l in resp}, 3: {l.nicu_day for l in inf}, 4: {l.nicu_day for l in metab}}
         tasks = baby_tasks({"required_resuscitation": True, "dob": dob, "ga_birth_weeks": eff_w,
                             "ga_birth_days": eff_d,
                             "has_form_c": q(MaternalDetails).first() is not None,
