@@ -20,7 +20,14 @@ def test_stillbirth_is_a_valid_outcome():
 
 def test_stillbirth_refused_while_a_form_b_exists():
     errs = followup_errors(_p("Stillbirth"), "Yes", SCREENED, True, TODAY)
-    assert errs and "remove" in errs[0]
+    assert errs and "does not record a stillbirth" in errs[0]
+
+
+def test_stillbirth_accepted_with_a_form_b_declaring_it():
+    """PI 2026-12-27: Form B 22 Not done, Declared stillbirth -> Form A says Stillbirth."""
+    assert followup_errors(_p("Stillbirth"), "Yes", SCREENED, True, TODAY, formb_all_stillborn=True) == []
+    errs = followup_errors(_p("Delivered here"), "Yes", SCREENED, True, TODAY, formb_all_stillborn=True)
+    assert errs and "so the pregnancy outcome is Stillbirth" in errs[0]
 
 
 def test_stage_and_no_task():

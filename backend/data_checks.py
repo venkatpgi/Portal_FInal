@@ -308,19 +308,27 @@ def check_formb_not_eligible(ctx):
             and not (bool(r.get("exclusion_present")) and r["consent_given"] == "Yes")]
 
 
-def check_exclusion_after_consent(ctx):
-    """Form A: an exclusion criterion recorded after consent was taken
-    (exclusion_after_consent.py). The consent is no longer valid; the site confirms the
-    exclusion. Only once Form A has been saved with Save (explicitly_saved):
-    autosave while typing never raises it."""
-    from exclusion_after_consent import explanation, found_after_consent, reasons
-    rows = ctx["db"].execute(text(
+def _exclusions_after_consent(ctx):
+    """(row, randomised) for each saved Form A with an exclusion and consent Yes."""
+    from exclusion_after_consent import found_after_consent, randomised_screenings
+    rows = [r for r in ctx["db"].execute(text(
         "SELECT s.screening_id, s.enrollment_id, s.site_name, s.exclusion_present, s.exclusion_reasons, "
         "s.consent_given, s.consent_datetime, s.updated_at, s.created_at FROM screenings s "
         "WHERE s.explicitly_saved IS TRUE AND s.is_deleted IS NOT TRUE AND s.exclusion_present IS TRUE")).mappings()
+        if found_after_consent(r)]
+    rnd = randomised_screenings(ctx["db"], [r["screening_id"] for r in rows])
+    return [(r, r["screening_id"] in rnd) for r in rows]
+
+
+def check_exclusion_after_consent(ctx):
+    """Form A: an exclusion criterion recorded after consent was taken, no baby
+    randomised (exclusion_after_consent.py, PI 2026-12-27): the consent is
+    invalid and Form B is closed; the site confirms the exclusion. Only once
+    Form A has been saved with Save (explicitly_saved)."""
+    from exclusion_after_consent import explanation, reasons
     out = []
-    for r in rows:
-        if not found_after_consent(r):
+    for r, randomised in _exclusions_after_consent(ctx):
+        if randomised:
             continue
         who = r["screening_id"] + (f" ({r['enrollment_id']})" if r["enrollment_id"] else "")
         out.append(finding(r["site_name"], "screening", r["screening_id"],
@@ -329,6 +337,59 @@ def check_exclusion_after_consent(ctx):
                            "by mistake, change it back on Form A.",
                            {"reasons": reasons(r), "consent": r["consent_given"]},
                            _when(r["updated_at"] or r["created_at"]) or ctx["now"]))
+    return out
+
+
+def check_exclusion_after_randomisation(ctx):
+    """Form A: an exclusion criterion recorded after consent for a mother with
+    a randomised baby (PI 2026-12-27): the baby stays in the trial, shown as
+    found ineligible after randomisation; the Global PI or the Project
+    Scientist confirms (second sign-off)."""
+    from exclusion_after_consent import explanation, reasons
+    out = []
+    for r, randomised in _exclusions_after_consent(ctx):
+        if not randomised:
+            continue
+        who = r["screening_id"] + (f" ({r['enrollment_id']})" if r["enrollment_id"] else "")
+        out.append(finding(r["site_name"], "screening", r["screening_id"],
+                           "Randomised baby found ineligible after randomisation",
+                           f"Form A {who}: {explanation(r, randomised=True)} Site: confirm the exclusion and when "
+                           "it was first known. How the baby is analysed is decided by the analysis plan / DSMB.",
+                           {"reasons": reasons(r), "consent": r["consent_given"]},
+                           _when(r["updated_at"] or r["created_at"]) or ctx["now"]))
+    return out
+
+
+def check_stillbirth_forms_disagree(ctx):
+    """Form A pregnancy outcome and Form B disagree about a stillbirth (two
+    routes, PI 2026-12-27; initial_steps_not_done.py): every Form B of hers
+    is a declared stillbirth but Form A does not say Stillbirth, or Form A
+    says Stillbirth and a Form B of hers is not a declared stillbirth."""
+    from initial_steps_not_done import is_stillbirth_form_b
+    rows = ctx["db"].execute(text(
+        "SELECT s.screening_id, s.site_name, s.pregnancy_outcome, b.enrollment_id, b.initial_steps_not_done, "
+        "b.initial_steps_not_done_reason, b.randomised FROM screenings s "
+        "JOIN birth_resuscitation b ON b.screening_id = s.screening_id "
+        "WHERE s.is_deleted IS NOT TRUE AND s.consent_given = 'Yes'")).mappings()
+    by_mother = {}
+    for r in rows:
+        by_mother.setdefault(r["screening_id"], []).append(r)
+    out = []
+    for sid, babies in sorted(by_mother.items()):
+        still = [bool(is_stillbirth_form_b(dict(b, initial_steps_not_done=bool(b["initial_steps_not_done"])
+                                                   if b["initial_steps_not_done"] is not None else None)))
+                 for b in babies]
+        outcome = babies[0]["pregnancy_outcome"] or ""
+        if all(still) and outcome != "Stillbirth":
+            why = (f"Form B records a declared stillbirth (22. Initial steps Not done) but Form A pregnancy outcome "
+                   f"is {outcome or 'not given'}.")
+        elif outcome == "Stillbirth" and not all(still):
+            live = ", ".join(b["enrollment_id"] or "?" for b, st in zip(babies, still) if not st)
+            why = (f"Form A pregnancy outcome is Stillbirth but Form B {live} does not record a declared stillbirth.")
+        else:
+            continue
+        out.append(finding(babies[0]["site_name"], "screening", sid, "Stillbirth: Form A and Form B disagree",
+                           f"Form A {sid}: {why} Correct whichever is wrong.", {"outcome": outcome}, ctx["now"]))
     return out
 
 
@@ -784,7 +845,8 @@ def check_sae_death_grade(ctx):
 
 def check_formb_time_conflict(ctx):
     """Form B saved with SpO2 at 5 min above 80% but time to SpO2 > 80% after
-    05:00, PPV longer than the total resuscitation time, or Deferred clamping
+    05:00, PPV longer than the total resuscitation time or than 36. Time to
+    spontaneous respiratory efforts (PI 2026-12-27), or Deferred clamping
     with the cord clamped under 30 sec after birth (formb_time_checks.py;
     gap list 2026-12-11, B5). The form warns and asks once on Save. Only once
     Form B has been saved with the Save button (explicitly_saved): autosave
@@ -792,7 +854,7 @@ def check_formb_time_conflict(ctx):
     from formb_time_checks import problems
     rows = ctx["db"].execute(text(
         "SELECT b.enrollment_id, b.spo2_5min, b.time_to_spo2_80, b.ppv_duration, b.total_resus_time, "
-        "b.placental_transfusion, b.transfusion_method, b.cord_clamp_time, "
+        "b.placental_transfusion, b.transfusion_method, b.cord_clamp_time, b.time_to_respiration, b.randomised, "
         "s.site_name FROM birth_resuscitation b LEFT JOIN screenings s ON s.screening_id = b.screening_id "
         "WHERE b.enrollment_id IS NOT NULL AND b.explicitly_saved IS TRUE")).mappings()
     out = []
@@ -810,13 +872,16 @@ def check_formb_initial_steps_conflict(ctx):
     """Form B 22. Initial steps saved as Not required although 19. Respiratory
     effort, 20. Muscle tone or 21. HR < 100 shows the baby was not normal at
     birth (formb_time_checks.initial_steps_note; user 2026-12-26). The form
-    warns and asks once on Save; only Form B saved with Save."""
+    warns and asks once on Save; only Form B saved with Save. Prospective (PI
+    2026-12-27): only Form B first saved on or after INITIAL_STEPS_QUERY_FROM."""
     from formb_time_checks import initial_steps_note
+    from initial_steps_not_done import INITIAL_STEPS_QUERY_FROM
     rows = ctx["db"].execute(text(
         "SELECT b.enrollment_id, b.poor_resp_efforts, b.poor_muscle_tone, b.hr_above_100, b.initial_steps, "
         "b.initial_steps_not_done, s.site_name FROM birth_resuscitation b "
         "LEFT JOIN screenings s ON s.screening_id = b.screening_id "
-        "WHERE b.enrollment_id IS NOT NULL AND b.explicitly_saved IS TRUE AND b.initial_steps IS FALSE")).mappings()
+        "WHERE b.enrollment_id IS NOT NULL AND b.explicitly_saved IS TRUE AND b.initial_steps IS FALSE "
+        "AND b.created_at >= :since"), {"since": INITIAL_STEPS_QUERY_FROM.isoformat()}).mappings()
     out = []
     for r in rows:
         note = initial_steps_note(r["poor_resp_efforts"], r["poor_muscle_tone"], r["hr_above_100"],
@@ -919,6 +984,11 @@ CHECKS = [
           check_randomised_in_error, second_signoff=True),
     Check("EXCLUSION_AFTER_CONSENT", "Consent / eligibility", "Form A exclusion criterion recorded after consent was taken",
           check_exclusion_after_consent),
+    Check("STILLBIRTH_FORMS_DISAGREE", "Consent / eligibility", "Stillbirth: Form A pregnancy outcome and Form B disagree",
+          check_stillbirth_forms_disagree),
+    Check("EXCLUSION_AFTER_RANDOMISATION", "Consent / eligibility",
+          "Form A exclusion recorded after consent for a randomised baby (found ineligible after randomisation)",
+          check_exclusion_after_randomisation, second_signoff=True),
     Check("FORMB_NOT_ELIGIBLE", "Consent / eligibility", "Form B saved for a screening that is not Eligible", check_formb_not_eligible, second_signoff=True),
     Check("DAY1_DATE_MISMATCH", "Clinical consistency", "Form E Day 1 date differs from Form B date of birth", check_day1_date_mismatch),
     Check("URINE_OUT_OF_RANGE", "Plausible values", "Urine output above 6 or below 0.5 ml/kg/hr", check_urine_out_of_range),
@@ -942,7 +1012,7 @@ CHECKS = [
           check_sae_death_grade),
     Check("FORMC_INDICATION_CONFLICT", "Clinical consistency", "Form C pPROM / preterm labour / APH is No while Form B lists it as the indication for delivery", check_formc_indication_conflict),
     Check("FORMB_INITIAL_STEPS_CONFLICT", "Clinical consistency", "Form B: 22. Initial steps Not required although 19, 20 or 21 is not normal", check_formb_initial_steps_conflict),
-    Check("FORMB_TIME_CONFLICT", "Clinical consistency", "Form B: SpO2 at 5 min vs time to SpO2 > 80%, PPV longer than the total resuscitation time, or Deferred clamping under 30 sec", check_formb_time_conflict),
+    Check("FORMB_TIME_CONFLICT", "Clinical consistency", "Form B: SpO2 at 5 min vs time to SpO2 > 80%, PPV longer than the total resuscitation time or than the time to spontaneous efforts, or Deferred clamping under 30 sec", check_formb_time_conflict),
     Check("DEATH_NOT_CARRIED", "Safety", "Death or discharge from the daily sheet not carried into Helper 4, Form H, I, K or the SAE report",
           check_death_not_carried),
     Check("LOG_AFTER_STAY_END", "Clinical consistency", "DMS or Helper entries after death or discharge", check_entries_after_stay_end),

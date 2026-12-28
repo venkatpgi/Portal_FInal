@@ -31,8 +31,9 @@ def test_explanation_says_what_changed_and_keeps_consent():
     text = eac.explanation(_row())
     assert text.startswith("Consent was taken on 03/12/2026, and an exclusion criterion was then recorded on "
                            "Form A: fetal hydrops.")
-    assert text.endswith("Form A: fetal hydrops. The consent is no longer valid. The baby is now excluded after "
-                         "consent: the forms after Form A are locked.")
+    assert text.endswith("Form A: fetal hydrops. The consent is invalid: it stays on record but is not counted as "
+                         "consent. The mother is excluded after consent: Form B and the forms after it are closed.")
+    assert "stays in the trial" in eac.explanation(_row(), randomised=True)
     assert "audit trail" not in text and "data query" not in text
     assert eac.explanation(_row(consent_datetime=None)).startswith("Consent was already taken,")
 
@@ -50,9 +51,9 @@ def test_screening_status_stays_excluded_and_consent_untouched():
 def db():
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
-    from models import Base, Screening
+    from models import Base, Screening, BirthResuscitation, AuditLog
     eng = create_engine("sqlite://")
-    Base.metadata.create_all(eng, tables=[Screening.__table__])
+    Base.metadata.create_all(eng, tables=[Screening.__table__, BirthResuscitation.__table__, AuditLog.__table__])
     return sessionmaker(bind=eng)()
 
 
@@ -109,7 +110,52 @@ def test_form_b_refused_with_the_reason(db):
         require_eligible_screening_for_form_b(db, "01-0901")
     assert e.value.status_code == 422
     assert "exclusion criterion was then recorded on Form A: fetal hydrops" in e.value.detail
-    assert "consent is no longer valid" in e.value.detail
+    assert "consent is invalid" in e.value.detail
+
+
+def test_form_b_stays_open_for_a_randomised_baby(db):
+    """PI 2026-12-27: a baby already randomised stays in the trial."""
+    from models import BirthResuscitation
+    from main import require_eligible_screening_for_form_b
+    _screening(db, "01-0906")
+    db.add(BirthResuscitation(screening_id="01-0906", enrollment_id="01-A-906", randomised=True, baby_number=1))
+    db.commit()
+    require_eligible_screening_for_form_b(db, "01-0906")       # no refusal
+
+
+def test_queries_split_by_randomisation(db):
+    import data_checks
+    from models import BirthResuscitation
+    _screening(db, "01-0907")
+    _screening(db, "01-0908")
+    db.add(BirthResuscitation(screening_id="01-0908", enrollment_id="01-A-908", randomised=True, baby_number=1))
+    db.commit()
+    ctx = {"db": db, "now": datetime(2026, 12, 28)}
+    assert [f["record_key"] for f in data_checks.check_exclusion_after_consent(ctx)] == ["01-0907"]
+    after = data_checks.check_exclusion_after_randomisation(ctx)
+    assert [f["record_key"] for f in after] == ["01-0908"]
+    assert after[0]["title"] == "Randomised baby found ineligible after randomisation"
+    c = next(c for c in data_checks.CHECKS if c.check_id == "EXCLUSION_AFTER_RANDOMISATION")
+    assert c.second_signoff
+
+
+def test_which_exclusions_may_be_recorded_after_consent():
+    from types import SimpleNamespace
+    e = SimpleNamespace(consent_given="Yes", exclusion_reasons=None, anomaly_known_before_birth=None)
+    up = lambda r, **kw: {"consent_given": "Yes", "exclusion_reasons": r, **kw}  # noqa: E731
+    assert eac.after_consent_error(e, up("IUFD"), False).startswith("Intrauterine fetal death cannot")
+    assert "cannot be recorded after consent" in eac.after_consent_error(e, up("Insufficient time"), False)
+    assert eac.after_consent_error(e, up("Fetal hydrops"), True) is None
+    assert eac.after_consent_error(e, up("Forego resuscitation"), True) is None
+    # anomaly before the baby is born: fine; once born, only if known before birth
+    assert eac.after_consent_error(e, up("Structural anomaly"), False) is None
+    assert eac.after_consent_error(e, up("Structural anomaly"), True) == eac.ANOMALY_AFTER_BIRTH_MESSAGE
+    assert eac.after_consent_error(e, up("Structural anomaly", anomaly_known_before_birth="Yes"), True) is None
+    # already saved before: not re-checked; never consented: not checked
+    e2 = SimpleNamespace(consent_given="Yes", exclusion_reasons="IUFD", anomaly_known_before_birth=None)
+    assert eac.after_consent_error(e2, up("IUFD"), True) is None
+    e3 = SimpleNamespace(consent_given=None, exclusion_reasons=None, anomaly_known_before_birth=None)
+    assert eac.after_consent_error(e3, {"exclusion_reasons": "IUFD"}, False) is None
 
 
 def test_tsc_flow_shows_the_after_consent_line():
@@ -122,7 +168,7 @@ def test_tsc_flow_shows_the_after_consent_line():
     fb = t.formb_counts([])
     sec = t.flow_section(_data(consort=cons, formb=fb, cols=["PGIMER", "GMCH-A"]))
     rows = {r[0].strip(): r[1:] for r in sec["rows"]}
-    assert rows["of these, found after consent was taken (consent no longer valid)"] == ["2", "2", "0"]
+    assert rows["of these, found after consent was taken (consent invalid)"] == ["2", "2", "0"]
     side = next(st["side"] for st in sec["diagram"]["steps"] if st["side"]["text"] == "Excluded after screening")
     assert "- found after consent was taken: 2" in side["lines"]
     # nothing to show: no line

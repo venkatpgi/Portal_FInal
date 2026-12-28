@@ -75,6 +75,7 @@ range_rules.install()   # plausible ranges refused on every save (PI 2026-11-12)
 import composite_suggestion as cs
 import randomised_in_error
 import exclusion_after_consent
+import initial_steps_not_done
 import ready_reports
 from enrollment_path import ga_ge_32_excluded
 from brain_injury_suggestion import suggest_brain_injury, grade_rank as bi_grade_rank, record as bi_record
@@ -779,7 +780,31 @@ def require_valid_enrollment_id_format(enrollment_id: str | None) -> None:
     )
 
 
-def require_eligible_screening_for_form_b(db: Session, screening_id: str | None) -> None:
+def _sync_stillbirth_outcome(db: Session, screening_id, user) -> None:
+    """Form B 22 Not done, Declared stillbirth for every baby of hers: Form A's
+    pregnancy outcome becomes Stillbirth (PI 2026-12-27), with an audit row."""
+    if not screening_id:
+        return
+    screening = db.query(Screening).filter(Screening.screening_id == screening_id).first()
+    if not screening:
+        return
+    upd = initial_steps_not_done.stillbirth_outcome_update(
+        screening, initial_steps_not_done.form_b_rows(db, screening_id))
+    if not upd:
+        return
+    old_snapshot = row_snapshot(screening)
+    screening.pregnancy_outcome = upd["pregnancy_outcome"]
+    screening.pregnancy_outcome_date = upd["pregnancy_outcome_date"] or screening.pregnancy_outcome_date
+    record_audit(db, user_id=getattr(user, "id", None),
+                 username=(getattr(user, "full_name", None) or getattr(user, "username", None) or "system"),
+                 action="UPDATE", table_name="screenings", record_id=screening.id,
+                 enrollment_id=screening.enrollment_id, screening_id=screening_id,
+                 old_values=old_snapshot, new_values=row_snapshot(screening))
+    db.commit()
+
+
+def require_eligible_screening_for_form_b(db: Session, screening_id: str | None,
+                                          stillbirth_form_b: bool = False) -> None:
     """Form B (birth/resuscitation, incl. the NR- "no PPV needed" path) may
     only be created/updated for a screening that is actually Eligible —
     GA in the 25w0d-31w6d window, no A4 exclusion, and consent Yes
@@ -798,6 +823,10 @@ def require_eligible_screening_for_form_b(db: Session, screening_id: str | None)
     if not screening:
         return
     if exclusion_after_consent.found_after_consent(screening):
+        # A baby already randomised stays in the trial (PI 2026-12-27): Form B
+        # stays open for her babies; otherwise Form B is closed.
+        if exclusion_after_consent.randomised_screenings(db, [sid]):
+            return
         raise HTTPException(
             status_code=422,
             detail=(f"Screening {sid}: " + exclusion_after_consent.explanation(screening)
@@ -817,7 +846,10 @@ def require_eligible_screening_for_form_b(db: Session, screening_id: str | None)
             status_code=422,
             detail=f"Screening {sid}: the woman withdrew consent (Form A pregnancy follow-up), so Form B is not filled.",
         )
-    if getattr(screening, "pregnancy_outcome", None) == "Stillbirth":
+    # A stillbirth recognised at birth is recorded on Form B as 22 Not done,
+    # Declared stillbirth (PI 2026-12-27): that Form B is accepted.
+    if getattr(screening, "pregnancy_outcome", None) == "Stillbirth" and not stillbirth_form_b \
+            and not initial_steps_not_done.all_babies_stillborn(db, sid):
         raise HTTPException(
             status_code=422,
             detail=(f"Screening {sid}: Form A records a stillbirth (pregnancy follow-up), so there is no Form B. "
@@ -1387,7 +1419,8 @@ def update_pregnancy_follow_up(
         BirthResuscitation.screening_id == screening_id).first() is not None
     screened_on = entry.screening_datetime or entry.created_at
     errs = followup_errors(payload, entry.consent_given, screened_on.date() if screened_on else None,
-                           has_form_b, date.today())
+                           has_form_b, date.today(),
+                           formb_all_stillborn=initial_steps_not_done.all_babies_stillborn(db, screening_id))
     if errs:
         raise HTTPException(status_code=422, detail=" ".join(errs))
     old_snapshot = row_snapshot(entry)
@@ -1418,6 +1451,17 @@ def update_pregnancy_follow_up(
     db.refresh(entry)
     return entry
 
+def _annotate_screening(db: Session, entry):
+    """Computed, display-only facts for Form A and the sidebar: consent made
+    invalid by a decision to forego resuscitation on Form B, whether a Form B
+    exists, and whether a baby of hers was randomised (PI 2026-12-27)."""
+    from initial_steps_not_done import consent_invalid_note
+    entry.consent_invalid_note = consent_invalid_note(db, entry.screening_id)
+    entry.has_form_b = exclusion_after_consent.has_form_b(db, entry.screening_id)
+    entry.randomised_any = bool(exclusion_after_consent.randomised_screenings(db, [entry.screening_id]))
+    return entry
+
+
 @app.get("/screenings/{screening_id}", response_model=ScreeningClinicalOut)
 def get_screening(
     screening_id: str,
@@ -1433,7 +1477,7 @@ def get_screening(
 
     heal_screening_status(entry, db)
     mirror_consent_signature_fields(entry)
-    return entry
+    return _annotate_screening(db, entry)
 
 @app.post("/screenings/", response_model=ScreeningOut)
 def create_screening(
@@ -1674,6 +1718,11 @@ def update_screening(
         _locked = exclusion_after_consent.consent_lock_error(entry, update_data)
         if _locked:
             raise HTTPException(status_code=422, detail=_locked)
+        # Which exclusions may be recorded after consent, anomaly known before birth (PI 2026-12-27)
+        _after = exclusion_after_consent.after_consent_error(
+            entry, update_data, exclusion_after_consent.has_form_b(db, entry.screening_id))
+        if _after:
+            raise HTTPException(status_code=422, detail=_after)
 
         # FIX: same reasoning as create_screening above ? don't trust the
         # client's site_id, derive it from site_name server-side so an
@@ -1881,7 +1930,7 @@ def get_screening_by_screening_id(
 
     heal_screening_status(entry, db)
     mirror_consent_signature_fields(entry)
-    return entry
+    return _annotate_screening(db, entry)
 
 @app.get("/screenings/{screening_id}/babies")
 def list_babies_of_screening(
@@ -1941,7 +1990,7 @@ def get_screening_by_enrollment(
 
     heal_screening_status(entry, db)
     mirror_consent_signature_fields(entry)
-    return entry
+    return _annotate_screening(db, entry)
 
 # ============================================================================
 # FORM B  -  BIRTH RESUSCITATION ENDPOINTS
@@ -2112,7 +2161,8 @@ def create_birth_resuscitation(
     require_enrollment_access(enrollment_id, db, current_user)
     guard_form_save(db, BirthResuscitation, enrollment_id, row_base, "Form B", data=data, user=current_user, none_is_skip=True)
     require_valid_enrollment_id_format(enrollment_id)
-    require_eligible_screening_for_form_b(db, data.screening_id)
+    require_eligible_screening_for_form_b(db, data.screening_id,
+                                          stillbirth_form_b=initial_steps_not_done.is_stillbirth_form_b(data))
     # Re-bind so payload / DB row use the resolved id (incl. NR- placeholders).
     data = data.model_copy(update={"enrollment_id": enrollment_id})
     this_baby = baby_no(data.baby_number)
@@ -2219,6 +2269,7 @@ def create_birth_resuscitation(
             )
             _sync_number_of_babies(db, existing.screening_id, data.number_of_babies)
             _sync_day1_date(db, existing.enrollment_id, dob=existing.date_of_birth, tob=existing.time_of_birth)
+            _sync_stillbirth_outcome(db, existing.screening_id, current_user)
 
             return existing
 
@@ -2232,6 +2283,7 @@ def create_birth_resuscitation(
         link_screening_enrollment(db, entry.screening_id, entry.enrollment_id, entry.baby_number)
         _sync_number_of_babies(db, entry.screening_id, data.number_of_babies)
         _sync_day1_date(db, entry.enrollment_id, dob=entry.date_of_birth, tob=entry.time_of_birth)
+        _sync_stillbirth_outcome(db, entry.screening_id, current_user)
 
         return entry
 
@@ -2345,7 +2397,8 @@ def update_birth_resuscitation(
 
     if not entry:
         raise HTTPException(status_code=404, detail="Not found")
-    require_eligible_screening_for_form_b(db, entry.screening_id or updated_data.screening_id)
+    require_eligible_screening_for_form_b(db, entry.screening_id or updated_data.screening_id,
+                                          stillbirth_form_b=initial_steps_not_done.is_stillbirth_form_b(updated_data))
 
     # FIX: same class of bug as create_birth_resuscitation (see its comments) —
     # this PUT is looked up by enrollment_id ALONE, with no check that the
@@ -2424,6 +2477,7 @@ def update_birth_resuscitation(
         link_screening_enrollment(db, entry.screening_id, entry.enrollment_id, entry.baby_number)
         _sync_number_of_babies(db, entry.screening_id, updated_data.number_of_babies)
         _sync_day1_date(db, entry.enrollment_id, dob=entry.date_of_birth, tob=entry.time_of_birth)
+        _sync_stillbirth_outcome(db, entry.screening_id, current_user)
 
         return entry
 

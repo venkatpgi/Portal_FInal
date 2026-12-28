@@ -77,6 +77,13 @@ and, once saved, links back to the log entry (`PATCH /ga-check/{id}/link`).
 - Ticks and unlocked forms on the sidebar belong to the baby the page is on: a late status for the previous baby
   is ignored (`FormProgressContext`), so a new Form A starts with fresh ticks.
 
+### Exclusion found after consent (PI 2026-12-27; `exclusion_after_consent.py`)
+- Only **structural anomaly, fetal hydrops, decision to forego resuscitation** can be recorded after consent. IUFD after consent is a stillbirth (pregnancy outcome / Form B 22 Not done); "no time to approach for consent" cannot happen once consent is taken. The server refuses both (422) and Form A shows why.
+- Structural anomaly recorded once the baby is born (a Form B exists): Form A asks "known before birth?" (`anomaly_known_before_birth`). Only Yes makes it an exclusion; an anomaly first found after birth is not an exclusion (record it in the outcome forms).
+- **No baby randomised:** consent invalid (kept on record), mother under Box 4b "Of these, exclusion found after consent was taken", not consented; Form B onwards closed (entered data kept). Data query EXCLUSION_AFTER_CONSENT.
+- **A baby already randomised:** the baby stays in the trial (intention to treat): Form B and all later forms stay open, follow-up and SAE reporting continue; CONSORT Box 8 sub-row "Of these, found ineligible after randomisation"; data query EXCLUSION_AFTER_RANDOMISATION (second sign-off: Global PI or Project Scientist confirms). Analysis of these babies = analysis plan / DSMB.
+- The consent answers (A5) are locked while such an exclusion stands.
+
 ### Form A save rules (audit 2026-12-07)
 - **Gestation days 0–6** on the server too (`schemas.ScreeningCreate`); "30w 7d" was refused only on the web.
 - **Consent and signature times** are the IST wall clock, like every other time on the form and the tablet
@@ -181,13 +188,20 @@ direct API call), not just the browser's own sidebar lock.
   blocked** (OK = save with this ID): the blender shows the real number and gaps can be genuine.
 - **35. Cord clamping time (sec)** is worked out from **11. Time of birth** and **34. Cord clamped at**; it is not
   typed. Clearing 34 clears 35 (only when 11 or 34 is edited, never on opening the form).
-- **36. Time to spontaneous respiratory efforts ≥ 28. Duration of PPV** (refused at Save, B4; user 2026-12-18, was the other way round).
+- **36. Time to spontaneous respiratory efforts ≥ 28. Duration of PPV** (user 2026-12-18, was the other way round; PI 2026-12-27: a warning, Save asks once, data query FORMB_TIME_CONFLICT, never a refusal).
 - **Resuscitation failure = Yes is not offered** when 36 (spontaneous efforts) has a time: the baby responded; clear
   36 first if it is wrong.
 - **Times** (time of birth, cord clamp, MM:SS timers): clock-face picker or typed HH:MM[:SS]. A picked time is kept
   as picked; a time after now comes back to now; a time before the Form A screening time is kept with a message and
   Save refuses it (server: chapter "Form B save rules" below).
 - Options are shown in sentence case with full words; the stored values are unchanged (short codes stay stored).
+
+### Form B 22. Initial steps: Not required / Not done (PI 2026-12-27; `initial_steps_not_done.py`)
+- **Not required** is for a vigorous baby. **Not done** is reserved for 22 (a) *Declared stillbirth by obstetrician* or *Decision to forego resuscitation* (no "Other"; the server refuses any other reason). Not done is stored as `initial_steps` False + `initial_steps_not_done` True and follows the not-randomised (NR-) path.
+- **Decision to forego resuscitation** = like the Form A exclusion, decided after Form A: the consent becomes **invalid**. It is kept on record (never erased); Form A shows "Consent invalid" with the consent; the CONSORT counts the mother under Box 4b "Of these, exclusion found after consent was taken" (and "forego resuscitation"), not as consented (Box 5/7), and the TSC report leaves her babies out of "born to consented mothers". If a twin of hers was randomised, the consent stays valid and the forego baby is a Box 7 sub-row.
+- **Declared stillbirth**: mother stays consented; never "Vigorous, no PPV needed".
+- **Two stillbirth routes that agree (PI 2026-12-27):** (1) recognised before the team opens Form B -> Form A pregnancy outcome "Stillbirth", no Form B (PI 2026-12-01); (2) recognised at birth with Form B open -> Form B 22 Not done, Declared stillbirth by obstetrician. When every baby of hers is a declared stillbirth, Form A's pregnancy outcome is set to Stillbirth (date = date of birth; audit row; only from empty or "Delivered here") and Form A accepts Stillbirth with that Form B (otherwise it refuses). A Form B for a woman whose Form A says Stillbirth is accepted only as a declared stillbirth. Both routes count on one CONSORT Box 7 line "Stillbirth" (sub-rows: recorded on Form A / declared at delivery); the TSC report shows Form A stillbirths apart from "awaiting delivery". Data query STILLBIRTH_FORMS_DISAGREE when the forms disagree (twins with one baby alive: outcome Delivered here, no query). A baby resuscitated with the blender was randomised: a randomised baby who died, not a stillbirth.
+- 19/20/21 not normal but 22 Not required: warning, Save asks once, data query FORMB_INITIAL_STEPS_CONFLICT — **prospective**: only Form B first saved on or after 2026-12-27.
 
 ### Form B save rules (audit 2026-12-07)
 - **Date / time of birth** (`birth_time_rules.py`): refused (422) if in the future (5 min clock grace) or

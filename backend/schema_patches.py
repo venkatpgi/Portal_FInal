@@ -1411,6 +1411,11 @@ BIRTH_RESUSCITATION_MULTIPLE_PATCHES = [
 ]
 
 # Form A pregnancy follow-up + consent withdrawn (2026-10-20).
+# Form A: structural anomaly recorded after consent, known before birth? (PI 2026-12-27)
+SCREENING_ANOMALY_KNOWN_BEFORE_BIRTH_PATCHES = [
+    "ALTER TABLE screenings ADD COLUMN IF NOT EXISTS anomaly_known_before_birth VARCHAR",
+]
+
 SCREENING_PREGNANCY_FOLLOWUP_PATCHES = [
     "ALTER TABLE screenings ADD COLUMN IF NOT EXISTS pregnancy_episodes JSON",
     "ALTER TABLE screenings ADD COLUMN IF NOT EXISTS pregnancy_outcome VARCHAR",

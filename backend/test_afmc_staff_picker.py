@@ -134,3 +134,16 @@ def test_unnamed_and_inactive_logins_stay_off_lists(db):
 def test_sync_is_idempotent(db):
     _old_database(db)
     assert sync_site_staff_from_users(db) == 0
+
+
+def test_sync_never_switches_a_removed_name_back_on(db):
+    """2026-12-27: a name switched off on purpose stays off across restarts."""
+    from models import SiteStaff, User
+    from staff_service import sync_site_staff_from_users
+    db.add(User(username="kept_off", full_name="Kept Off", role="nurse", site_name="GMCH-A", is_active=True,
+                hashed_password="x"))
+    db.add(SiteStaff(site_name="GMCH-A", name="Kept Off", role="screener", is_active=False))
+    db.commit()
+    sync_site_staff_from_users(db)
+    rows = db.query(SiteStaff).filter(SiteStaff.site_name == "GMCH-A", SiteStaff.name == "Kept Off").all()
+    assert len(rows) == 1 and rows[0].is_active is False

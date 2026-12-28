@@ -69,6 +69,19 @@ def deferred_clamp_note(method, cord_clamp_sec) -> str:
             f"but Cord clamped at (34) {when}. Check the times or the method.")
 
 
+def ppv_efforts_note(ppv_seconds, efforts_seconds) -> str:
+    """28. Duration of PPV longer than 36. Time to spontaneous respiratory
+    efforts (user 2026-12-18; PI 2026-12-27: warning, Save asks once, data
+    query -- not a refusal). "NA" (resuscitation failure) = no check."""
+    if str(efforts_seconds or "").strip().upper() == NA:
+        return ""
+    p, r = _num(ppv_seconds), _num(efforts_seconds)
+    if p is None or r is None or p <= r:
+        return ""
+    return (f"28. Duration of PPV ({p} sec) is longer than 36. Time to spontaneous respiratory efforts "
+            f"({r} sec). Check both.")
+
+
 def problems(row) -> list:
     """row: anything with spo2_5min, time_to_spo2_80, ppv_duration, total_resus_time,
     placental_transfusion, transfusion_method, cord_clamp_time."""
@@ -77,6 +90,8 @@ def problems(row) -> list:
     method = g("transfusion_method") if pt is True or pt == "Yes" else None
     return [n for n in (spo2_time_note(g("spo2_5min"), g("time_to_spo2_80")),
                         ppv_total_note(g("ppv_duration"), g("total_resus_time")),
+                        ppv_efforts_note(g("ppv_duration"), g("time_to_respiration"))
+                        if g("randomised") is not False else "",
                         deferred_clamp_note(method, g("cord_clamp_time"))) if n]
 
 

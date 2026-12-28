@@ -38,7 +38,7 @@ import {
 import ModernTimeInput from "./components/ModernTimeInput";
 import FieldLogicBadge, { FieldLogicLegend } from "./components/FieldLogicBadge";
 import { withClearedFields } from "./utils/formBClearedFields";
-import { clampBeforeBirth, cordClampMessage, deferredClampNote, initialStepsNote, NOT_DONE_REASONS, ppvTotalNote, spo2TimeNote } from "./utils/formBTimeChecks";
+import { clampBeforeBirth, cordClampMessage, deferredClampNote, initialStepsNote, ppvEffortsNote, NOT_DONE_REASONS, ND_FOREGO, ND_STILLBIRTH, ND_FOREGO_NOTE, ND_STILLBIRTH_NOTE, ppvTotalNote, spo2TimeNote } from "./utils/formBTimeChecks";
 
 /* ── Safe localStorage helpers ──
    localStorage.setItem coerces its value with String(), so
@@ -713,24 +713,17 @@ export default function BirthResuscitationForm() {
     const t = resusSeconds(total);
     return r != null && t != null && r > t;
   };
-  /** Field 36 (time to spontaneous respiratory efforts, sec) must be equal to
-   *  or more than field 28 (PPV duration, sec): user 2026-12-18 (was the other
-   *  way round, PI 2026-12-08). */
-  const ppvLongerThanEfforts = (ppv, resp) => {
-    if (isResusFailureNa(resp)) return false;
-    const p = optionalNum(ppv);
-    const r = optionalNum(resp);
-    return p != null && r != null && p > r;
-  };
   /** 36 holds a real time (not N/A): the baby responded, so 43.
    *  Resuscitation failure = Yes would be a mismatch (PI 2026-12-08). */
   const babyMadeEfforts =
     !isResusFailureNa(formData.time_to_respiration)
     && optionalNum(formData.time_to_respiration) != null;
-  const PPV_EFFORTS_MSG = "28. Duration of PPV must be ≤ 36. Time to spontaneous respiratory efforts";
   // B5 (user 2026-12-12): warnings, Save asks once (utils/formBTimeChecks.js)
   const spo2TimeText = spo2TimeNote(formData.spo2_5min, formatDurationMs(formData.time_to_spo2_80));
   const ppvTotalText = ppvTotalNote(formData.ppv_duration, formData.total_resus_time);
+  // 36 >= 28 (PI 2026-12-27): a warning, Save asks once, data query -- not a refusal
+  const ppvEffortsText = formData.randomised !== "No"
+    ? ppvEffortsNote(formData.ppv_duration, formData.time_to_respiration) : "";
   // User 2026-12-26: 19/20/21 not normal but 22 Not required
   const initialStepsText = initialStepsNote(formData.poor_resp_efforts, formData.poor_muscle_tone,
     formData.hr_below_100, formData.initial_steps);
@@ -1199,8 +1192,8 @@ export default function BirthResuscitationForm() {
     if(!birthConditionAllNormal && formData.initial_steps==="NotDone") {
       if(!formData.initial_steps_not_done_reason)
         add("B3. 22 (a). Reason for not performing initial steps", "initial_steps_not_done_reason");
-      else if(formData.initial_steps_not_done_reason==="Other" && !(formData.initial_steps_not_done_other||"").trim())
-        add("B3. 22 (a). Other reason", "initial_steps_not_done_other");
+      else if(!NOT_DONE_REASONS.includes(formData.initial_steps_not_done_reason))
+        add("B3. 22 (a). Choose Declared stillbirth or Decision to forego resuscitation", "initial_steps_not_done_reason");
     }
     // Q23 only when initial steps = Required
     if(!birthConditionAllNormal && formData.initial_steps==="Yes" && !formData.required_resuscitation)
@@ -1294,8 +1287,6 @@ export default function BirthResuscitationForm() {
           add("B4. Time to Respiratory Efforts must be a whole number of seconds", "time_to_respiration");
         if(spontaneousExceedsApgar(formData.time_to_respiration, formData.total_resus_time))
           add("B4. Time to spontaneous respiratory efforts must be ≤ 45. Total time for resuscitation", "time_to_respiration");
-        if(formData.randomised!=="No" && ppvLongerThanEfforts(formData.ppv_duration, formData.time_to_respiration))
-          add("B4. " + PPV_EFFORTS_MSG, "ppv_duration");
       }
       if(formData.time_to_spo2_80 && durationToSeconds(formatDurationMs(formData.time_to_spo2_80))===null)
         add("B4. Time to SpO2 >80% must be MM:SS", "time_to_spo2_80");
@@ -1369,7 +1360,7 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
     }
     // B5 (user 2026-12-12): SpO2 vs time to SpO2 > 80%, PPV vs total time.
     // Save asks once for the same answers; a data query follows if saved.
-    const timeNotes = [initialStepsText, spo2TimeText, ppvTotalText, deferredClampText].filter(Boolean);
+    const timeNotes = [initialStepsText, spo2TimeText, ppvTotalText, ppvEffortsText, deferredClampText].filter(Boolean);
     if (timeNotes.length && timeCheckedRef.current !== timeNotes.join("|")) {
       if (!window.confirm(`${timeNotes.join("\n")}\n\nOK = save as it is (a data query will be raised), Cancel = go back and check.`)) {
         document.querySelector(".cross-check-warn")?.scrollIntoView({ block: "center" });
@@ -2108,9 +2099,10 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
 
       {stillbirthOnFormA && (
         <div className="alert-danger" role="alert" style={{ margin: "12px 0" }}>
-          <strong>No Form B for this woman.</strong> Form A pregnancy follow-up records a stillbirth
-          ({stillbirthOnFormA}). A stillbirth is not entered on Form B and the portal will not save one.
-          If the stillbirth was recorded by mistake, correct the pregnancy outcome on Form A first.
+          <strong>Form A records a stillbirth</strong> ({stillbirthOnFormA}). A Form B is saved for her only as
+          22. Initial steps <strong>Not done</strong>, 22 (a) <strong>Declared stillbirth by obstetrician</strong>
+          (when the team opened Form B at the delivery); any other Form B is refused. If the stillbirth was
+          recorded by mistake, correct the pregnancy outcome on Form A first.
         </div>
       )}
       <form className={`screening-form${isSaved&&!isEditing?" readonly":""}`} onSubmit={e=>e.preventDefault()}>
@@ -2554,16 +2546,14 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
                         );
                       })}
                     </div>
-                    {formData.initial_steps_not_done_reason === "Other" && (
-                      <div className="nd-other">
-                        <label htmlFor="nd-other-input">Other reason, specify{requiredMark}</label>
-                        <input id="nd-other-input" type="text" name="initial_steps_not_done_other"
-                          value={formData.initial_steps_not_done_other || ""}
-                          maxLength={200} placeholder="Describe the reason"
-                          readOnly={!isFieldEditable}
-                          className={errors.initial_steps_not_done_other ? "input-error" : ""}
-                          onChange={e => set({ initial_steps_not_done_other: e.target.value })}/>
-                        <span className="nd-count">{(formData.initial_steps_not_done_other || "").length}/200</span>
+                    {formData.initial_steps_not_done_reason === ND_FOREGO && (
+                      <div className="cross-check-warn" role="note" data-testid="nd-forego-note">
+                        {ND_FOREGO_NOTE}
+                      </div>
+                    )}
+                    {formData.initial_steps_not_done_reason === ND_STILLBIRTH && (
+                      <div className="cross-check-warn" role="note" data-testid="nd-stillbirth-note">
+                        {ND_STILLBIRTH_NOTE}
                       </div>
                     )}
                   </div>
@@ -2918,11 +2908,8 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
                         <label>28. Duration of PPV (sec){requiredMark} <FieldLogicBadge type="validated" title="Must be ≤ 36. Time to spontaneous respiratory efforts (user 2026-12-18)" /></label>
                         <input type="text" name="ppv_duration" value={formData.ppv_duration||""}
                           inputMode="numeric" maxLength={4} placeholder="seconds" readOnly={!isFieldEditable}
-                          className={ppvLongerThanEfforts(formData.ppv_duration, formData.time_to_respiration) ? "input-error" : ""}
                           onChange={e=>{if(/^\d{0,4}$/.test(e.target.value))set({ppv_duration:e.target.value});}}/>
-                        {ppvLongerThanEfforts(formData.ppv_duration, formData.time_to_respiration) && (
-                          <div className="field-error">Must be ≤ 36. Time to spontaneous respiratory efforts ({formData.time_to_respiration} sec)</div>
-                        )}
+                        {ppvEffortsText && <div className="cross-check-warn" role="alert">{ppvEffortsText}</div>}
                         {ppvTotalText && <div className="cross-check-warn" role="alert">{ppvTotalText}</div>}
                       </div>
                     </div>
@@ -3070,7 +3057,7 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
                       <input type="text" name="time_to_respiration" value={formData.time_to_respiration||""}
                         inputMode="numeric" maxLength={4} placeholder="Enter seconds"
                         readOnly={!isFieldEditable || formData.resus_failure === "Yes"}
-                        className={(errors.time_to_respiration || spontaneousExceedsApgar(formData.time_to_respiration, formData.total_resus_time) || ppvLongerThanEfforts(formData.ppv_duration, formData.time_to_respiration)) ? "input-error" : ""}
+                        className={(errors.time_to_respiration || spontaneousExceedsApgar(formData.time_to_respiration, formData.total_resus_time)) ? "input-error" : ""}
                         onChange={e => {
                           const v = e.target.value;
                           if (v !== "" && !/^\d{1,4}$/.test(v)) return;
@@ -3083,9 +3070,7 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
                           }));
                         }}/>
                       {errors.time_to_respiration && <div className="field-error">{errors.time_to_respiration}</div>}
-                      {ppvLongerThanEfforts(formData.ppv_duration, formData.time_to_respiration) && (
-                        <div className="field-error">Must be ≥ 28. Duration of PPV ({formData.ppv_duration} sec)</div>
-                      )}
+                      {ppvEffortsText && <div className="cross-check-warn" role="alert">{ppvEffortsText}</div>}
                     </div>
                     <div className="form-group">
                       <label>37. SpO₂ at 5 min (%) <span className="field-note">1–100 only</span></label>
@@ -3528,10 +3513,10 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
               ))}
             </div>
             {/* B5 time checks Save asks about once the fields are filled (user 2026-12-12) */}
-            {(spo2TimeText || ppvTotalText || deferredClampText) && (
+            {(spo2TimeText || ppvTotalText || ppvEffortsText || deferredClampText) && (
               <div className="mf-also" role="note">
                 <div className="mf-also-title">Also check (can be saved as it is)</div>
-                {[spo2TimeText, ppvTotalText, deferredClampText].filter(Boolean).map((t, i) => <div key={i} className="mf-also-item">{t}</div>)}
+                {[spo2TimeText, ppvTotalText, ppvEffortsText, deferredClampText].filter(Boolean).map((t, i) => <div key={i} className="mf-also-item">{t}</div>)}
               </div>
             )}
             <div className="mf-modal-footer">

@@ -32,6 +32,7 @@ import {
   CONSENT_FIELDS,
   exclusionAfterConsentPrompt, formHasExclusionAfterConsent, exclusionsInWords,
   exclusionAfterConsentMessage, LOCK_REASON as EXCLUSION_AFTER_CONSENT_LOCK,
+  ANOMALY_AFTER_BIRTH_MESSAGE,
 } from "./utils/exclusionAfterConsent";
 import { mobilePairErrors, PRIMARY_MOBILE_LABEL, SECONDARY_MOBILE_LABEL } from "./utils/mobileNumbers";
 
@@ -219,6 +220,10 @@ export default function ScreeningForm() {
   const [consentMessage,   setConsentMessage]   = useState("");
   /* Popup: an A4 exclusion answered Yes after consent (utils/exclusionAfterConsent.js) */
   const [exclAfterConsent, setExclAfterConsent] = useState(null);
+  /* Form B 22 Not done, decision to forego resuscitation: consent invalid (server note) */
+  const [consentInvalidNote, setConsentInvalidNote] = useState(null);
+  /* Server facts for an exclusion after consent: a Form B exists / a baby was randomised (PI 2026-12-27) */
+  const [screeningFacts, setScreeningFacts] = useState({ has_form_b: false, randomised_any: false });
   const [showDraftModal,   setShowDraftModal]   = useState(false);
   const [showSaveSuccess,  setShowSaveSuccess]  = useState(false);
   const [dataLoaded,       setDataLoaded]       = useState(false);
@@ -389,6 +394,8 @@ export default function ScreeningForm() {
     try {
       const res = await api.get(`/screenings/by-screening-id/${id}`);
       const d = res.data;
+      setConsentInvalidNote(d?.consent_invalid_note || null);
+      setScreeningFacts({ has_form_b: !!d?.has_form_b, randomised_any: !!d?.randomised_any });
       if (!d) {
         setMessage("⚠️ Screening record not found for this ID.");
         setDataLoaded(true);
@@ -461,6 +468,7 @@ export default function ScreeningForm() {
            If never saved → "" so toggles show as unanswered.                              */
         exclusion_anomaly:     d.exclusion_reasons?.includes("Structural anomaly")   ? "Yes" : (d.exclusion_present != null) ? "No" : "",
         exclusion_anomaly_details: d.exclusion_anomaly_details || d.major_structural_anomalies_if_yes || "",
+        anomaly_known_before_birth: d.anomaly_known_before_birth || "",
         fetal_hydrops:         d.exclusion_reasons?.includes("Fetal hydrops")        ? "Yes" : (d.exclusion_present != null) ? "No" : "",
         fetal_hydrops_type:    d.fetal_hydrops_type || d.fetal_hydrops || "",
         decision_forego_resus: d.exclusion_reasons?.includes("Forego resuscitation") ? "Yes" : (d.exclusion_present != null) ? "No" : "",
@@ -522,11 +530,13 @@ export default function ScreeningForm() {
       } else if (d.gestation_known === "No" && d.ga_source === "Neither") {
         gaOut = true;
       }
-      const shouldLock =
+      /* Exclusion after consent with a randomised baby: the baby stays in the trial, nothing locks (PI 2026-12-27) */
+      const keptRandomised = d.exclusion_present && d.consent_given === "Yes" && !!d.randomised_any && !gaOut;
+      const shouldLock = !keptRandomised && (
         d.screening_status === "Screen Failure" ||
         gaOut ||
         !!d.exclusion_present ||
-        (d.consent_given && !consentOk);
+        (d.consent_given && !consentOk));
       if (shouldLock) {
         localStorage.setItem("enrollment_locked", "true");
         if (d.exclusion_present && !gaOut) {
@@ -783,7 +793,7 @@ export default function ScreeningForm() {
   const gestationPathComplete = formData.best_ga_weeks !== "" && formData.best_ga_weeks != null;
   const anyExclusionYes = ["exclusion_anomaly","fetal_hydrops","decision_forego_resus","iufd","insufficient_time"]
     .some(k => formData[k] === "Yes");
-  /* Exclusion Yes after consent: the consent is no longer valid and A5 is locked */
+  /* Exclusion Yes after consent: A5 is locked (consent kept on record) */
   const consentLocked = formHasExclusionAfterConsent(formData);
   const allExclusionAnswered = ["exclusion_anomaly","fetal_hydrops","decision_forego_resus","iufd","insufficient_time"]
     .every(k => formData[k] === "Yes" || formData[k] === "No");
@@ -807,9 +817,13 @@ export default function ScreeningForm() {
     /* A5 is locked while an exclusion is Yes after consent */
     if (consentLocked && CONSENT_FIELDS.includes(name)) return;
 
-    /* An exclusion answered Yes after consent: say what this changes (consent no longer valid) */
-    const exclPrompt = exclusionAfterConsentPrompt(name, value, formData);
-    if (exclPrompt) setExclAfterConsent(exclPrompt);
+    /* An exclusion answered Yes after consent: say what this changes (PI 2026-12-27) */
+    const exclPrompt = exclusionAfterConsentPrompt(name, value, formData, screeningFacts);
+    if (exclPrompt) {
+      setExclAfterConsent(exclPrompt);
+      /* IUFD / no time after consent: not allowed, the answer is not changed */
+      if (exclPrompt.kind === "blocked") return;
+    }
 
     /* Name fields: allow letters (any language), spaces, apostrophe, hyphen, period.
        The old /[^a-zA-Z ]/ filter stripped Indian-script and accented names to "" —
@@ -1140,6 +1154,7 @@ export default function ScreeningForm() {
       exclusion_present:         exclYes,
       exclusion_reasons:         exclusionParts.join(", ") || null,
       major_structural_anomalies_if_yes: fd.exclusion_anomaly === "Yes" ? (fd.exclusion_anomaly_details || null) : null,
+      anomaly_known_before_birth: fd.exclusion_anomaly === "Yes" ? (fd.anomaly_known_before_birth || null) : null,
       fetal_hydrops:             fd.fetal_hydrops === "Yes" ? (fd.fetal_hydrops_type || null) : null,
       decision_forego_resuscitation_reason: fd.decision_forego_resus === "Yes" && fd.decision_forego_resus_reasons.length > 0
         ? fd.decision_forego_resus_reasons.join(", ") : null,
@@ -1393,11 +1408,15 @@ export default function ScreeningForm() {
     const ok = await saveForm();
     if (!ok) return;
     if (formHasExclusionAfterConsent(formData)) {
-      /* Consent no longer valid; the baby is excluded, Form B onwards stays locked */
-      localStorage.setItem("enrollment_locked", "true");
-      localStorage.setItem("enrollment_lock_reason", EXCLUSION_AFTER_CONSENT_LOCK);
-      window.dispatchEvent(new Event("storage"));
-      setConsentMessage(exclusionAfterConsentMessage(exclusionsInWords(formData), formData.consent_datetime));
+      /* No baby randomised: consent invalid, Form B onwards closed. A randomised baby
+         stays in the trial and nothing locks (PI 2026-12-27). */
+      if (!screeningFacts.randomised_any) {
+        localStorage.setItem("enrollment_locked", "true");
+        localStorage.setItem("enrollment_lock_reason", EXCLUSION_AFTER_CONSENT_LOCK);
+        window.dispatchEvent(new Event("storage"));
+      }
+      setConsentMessage(exclusionAfterConsentMessage(exclusionsInWords(formData), formData.consent_datetime,
+        screeningFacts.randomised_any));
       setShowConsentModal(true);
       return;
     }
@@ -1921,7 +1940,8 @@ export default function ScreeningForm() {
 
                   {anyExclusionYes && formHasExclusionAfterConsent(formData) && (
                     <div className="alert-danger" style={{marginTop:16}} data-testid="exclusion-after-consent-note">
-                      {exclusionAfterConsentMessage(exclusionsInWords(formData), formData.consent_datetime)}
+                      {exclusionAfterConsentMessage(exclusionsInWords(formData), formData.consent_datetime,
+                        screeningFacts.randomised_any)}
                     </div>
                   )}
                   {anyExclusionYes && !formHasExclusionAfterConsent(formData) && (
@@ -1969,10 +1989,17 @@ export default function ScreeningForm() {
                     )}
                   </div>
                   <div className="form-section-body">
+                    {consentInvalidNote && (
+                      <div className="alert-danger" style={{marginBottom:16}} data-testid="consent-invalid-note">
+                        {consentInvalidNote}
+                      </div>
+                    )}
                     {consentLocked && (
                       <div className="alert-danger" style={{marginBottom:16}} data-testid="consent-locked-note">
-                        🔒 Consent locked: an exclusion criterion was recorded after consent was taken, so the consent is
-                        no longer valid and cannot be changed.
+                        🔒 Consent locked: an exclusion criterion was recorded after consent was taken. The consent stays
+                        on record as it was and cannot be changed{screeningFacts.randomised_any
+                          ? "; the baby was already randomised and stays in the trial."
+                          : "; it is invalid and not counted as consent."}
                       </div>
                     )}
                     <fieldset disabled={consentLocked} style={{border:0, padding:0, margin:0, minWidth:0}}>
@@ -2367,6 +2394,29 @@ export default function ScreeningForm() {
           <div className="consent-modal">
             <h2 id="excl-after-consent-title">{exclAfterConsent.title}</h2>
             <p>{exclAfterConsent.message}</p>
+            {exclAfterConsent.kind === "blocked" && (
+              <div style={{display:"flex", justifyContent:"center"}}>
+                <button type="button" className="consent-btn" onClick={() => setExclAfterConsent(null)}>OK</button>
+              </div>
+            )}
+            {exclAfterConsent.kind === "ask_known" && (<>
+              <p><strong>The baby is already born. Was this structural anomaly suspected or confirmed before birth?</strong></p>
+              <div style={{display:"flex", gap:10, justifyContent:"center", flexWrap:"wrap"}}>
+                <button type="button" className="consent-btn" style={{background:"#f1f5f9", color:"#374151"}}
+                  onClick={() => {
+                    const { name, previous } = exclAfterConsent;
+                    handleChange({ target: { name, value: previous } });
+                    setExclAfterConsent({ kind: "blocked", name, title: "Not an exclusion", message: ANOMALY_AFTER_BIRTH_MESSAGE });
+                  }}>
+                  No, first found after birth
+                </button>
+                <button type="button" className="consent-btn"
+                  onClick={() => { set({ anomaly_known_before_birth: "Yes" }); setExclAfterConsent(null); }}>
+                  Yes, known before birth
+                </button>
+              </div>
+            </>)}
+            {exclAfterConsent.kind === "confirm" && (<>
             <p>Save Form A to record it. If it was chosen by mistake, undo it.</p>
             <div style={{display:"flex", gap:10, justifyContent:"center"}}>
               <button type="button" className="consent-btn" style={{background:"#f1f5f9", color:"#374151"}}
@@ -2381,6 +2431,7 @@ export default function ScreeningForm() {
                 Keep the exclusion
               </button>
             </div>
+            </>)}
           </div>
         </div>
       )}

@@ -1,4 +1,4 @@
-import { clampBeforeBirth, cordClampMessage, deferredClampNote, initialStepsNote, mmssToSeconds, ppvTotalNote, spo2TimeNote } from "./formBTimeChecks";
+import { clampBeforeBirth, cordClampMessage, deferredClampNote, initialStepsNote, mmssToSeconds, ppvTotalNote, spo2TimeNote, ppvEffortsNote } from "./formBTimeChecks";
 
 test("MM:SS to seconds", () => {
   expect(mmssToSeconds("01:00")).toBe(60);
@@ -60,4 +60,12 @@ test("initial steps Not required although 19-21 not normal", () => {
   expect(initialStepsNote("No", "No", "No", "No")).toBe("");
   expect(initialStepsNote("Yes", "Yes", "Yes", "Yes")).toBe("");
   expect(initialStepsNote("Yes", "Yes", "Yes", "NotDone")).toBe("");
+});
+
+test("PI 2026-12-27: PPV longer than the time to spontaneous efforts warns (no refusal)", () => {
+  expect(ppvEffortsNote("90", "60")).toBe(
+    "28. Duration of PPV (90 sec) is longer than 36. Time to spontaneous respiratory efforts (60 sec). Check both.");
+  expect(ppvEffortsNote("60", "90")).toBe("");
+  expect(ppvEffortsNote("90", "NA")).toBe("");
+  expect(ppvEffortsNote("", "60")).toBe("");
 });
