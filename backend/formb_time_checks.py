@@ -76,10 +76,36 @@ def ppv_efforts_note(ppv_seconds, efforts_seconds) -> str:
     if str(efforts_seconds or "").strip().upper() == NA:
         return ""
     p, r = _num(ppv_seconds), _num(efforts_seconds)
-    if p is None or r is None or p <= r:
+    # 36 must be MORE than 28, never equal (user 2026-12-28, time keeping SOP)
+    if p is None or r is None or p < r:
         return ""
+    if p == r:
+        return (f"36. Time to spontaneous respiratory efforts ({r} sec) is the same as 28. Duration of PPV "
+                f"({p} sec). It must be more than the duration of PPV. Check both.")
     return (f"28. Duration of PPV ({p} sec) is longer than 36. Time to spontaneous respiratory efforts "
-            f"({r} sec). Check both.")
+            f"({r} sec). 36 must be more than 28. Check both.")
+
+
+def efforts_total_note(efforts_seconds, total_resus) -> str:
+    """45. Total time for resuscitation can equal 36. Time to spontaneous
+    respiratory efforts, never be less (user 2026-12-28, time keeping SOP).
+    The forms refuse it on Save; this catches older saves."""
+    if str(efforts_seconds or "").strip().upper() == NA or str(total_resus or "").strip().upper() == NA:
+        return ""
+    r, t = _num(efforts_seconds), resus_seconds(total_resus)
+    if r is None or t is None or t >= r:
+        return ""
+    return (f"45. Total time for resuscitation ({t} sec) is less than 36. Time to spontaneous respiratory "
+            f"efforts ({r} sec). It must be equal to or more. Check both.")
+
+
+def cord_same_as_birth_note(cord_clamp_sec) -> str:
+    """34. Cord clamped at must be at least 1 sec after 11. Time of Birth
+    (user 2026-12-28, time keeping SOP). The forms refuse it on Save."""
+    if _num(cord_clamp_sec) != 0:
+        return ""
+    return ("Cord clamped at (34) is the same as Time of Birth (11): the cord is clamped at least 1 sec "
+            "after birth. Check both times.")
 
 
 def problems(row) -> list:
@@ -92,7 +118,10 @@ def problems(row) -> list:
                         ppv_total_note(g("ppv_duration"), g("total_resus_time")),
                         ppv_efforts_note(g("ppv_duration"), g("time_to_respiration"))
                         if g("randomised") is not False else "",
-                        deferred_clamp_note(method, g("cord_clamp_time"))) if n]
+                        efforts_total_note(g("time_to_respiration"), g("total_resus_time")),
+                        cord_same_as_birth_note(g("cord_clamp_time")),
+                        deferred_clamp_note(method, g("cord_clamp_time"))
+                        if _num(g("cord_clamp_time")) != 0 else "") if n]
 
 
 def initial_steps_note(poor_resp, poor_tone, hr_above_100, initial_steps, not_done) -> str:

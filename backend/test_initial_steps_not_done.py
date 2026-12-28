@@ -60,13 +60,14 @@ def test_forego_mothers_only_without_a_randomised_baby(db):
 # in a rolled-back transaction (2026-12-27), not here.
 
 
-def test_reason_must_be_stillbirth_or_forego():
+def test_reason_must_be_stillbirth_forego_or_other():
     from pydantic import ValidationError
     from schemas import BirthResuscitationCreate
     assert BirthResuscitationCreate(initial_steps_not_done_reason=nd.FOREGO).initial_steps_not_done_reason == nd.FOREGO
     assert BirthResuscitationCreate(initial_steps_not_done_reason="").initial_steps_not_done_reason is None
+    assert BirthResuscitationCreate(initial_steps_not_done_reason="Other").initial_steps_not_done_reason == "Other"
     with pytest.raises(ValidationError):
-        BirthResuscitationCreate(initial_steps_not_done_reason="Other")
+        BirthResuscitationCreate(initial_steps_not_done_reason="Something else")
 
 
 def test_initial_steps_query_is_prospective(db, monkeypatch):

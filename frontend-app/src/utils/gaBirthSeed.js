@@ -78,6 +78,8 @@ export function birthSeedFromGaEntry(entry, today = new Date()) {
     gestation_days: now == null ? "" : now % 7,
     multiple_birth_count: count,
     birth_order: Math.min(count, loggedBirthIds(entry).length + 1),
+    // a stillbirth recorded on her Form A / Form B (server: stillbirth_recorded)
+    birth_outcome: entry.stillbirth_recorded ? "Stillbirth" : "Live birth",
   };
 }
 

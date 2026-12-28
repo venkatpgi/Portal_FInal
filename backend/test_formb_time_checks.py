@@ -70,7 +70,7 @@ def test_deferred_clamping_under_30_sec():
     assert deferred_clamp_note("Deferred clamping", 30) == ""
     assert deferred_clamp_note("Deferred clamping", None) == ""
     assert deferred_clamp_note("Intact cord milking", 0) == ""
-    row = {"placental_transfusion": "Yes", "transfusion_method": "Deferred clamping", "cord_clamp_time": 0}
+    row = {"placental_transfusion": "Yes", "transfusion_method": "Deferred clamping", "cord_clamp_time": 20}
     assert len(problems(row)) == 1
     assert len(problems({**row, "placental_transfusion": True})) == 1
     assert problems({**row, "placental_transfusion": "No"}) == []
@@ -100,7 +100,20 @@ def test_ppv_longer_than_efforts_is_a_warning_and_query():
     from formb_time_checks import ppv_efforts_note, problems
     n = ppv_efforts_note(90, 60)
     assert n.startswith("28. Duration of PPV (90 sec) is longer than 36.") and "Check both" in n
-    assert ppv_efforts_note(60, 90) == "" and ppv_efforts_note(60, 60) == ""
+    assert ppv_efforts_note(60, 90) == ""
+    assert "is the same as 28. Duration of PPV" in ppv_efforts_note(60, 60)   # equal: user 2026-12-28
     assert ppv_efforts_note(90, "NA") == "" and ppv_efforts_note(None, 60) == ""
     assert any("36. Time to spontaneous" in p for p in problems({"ppv_duration": 90, "time_to_respiration": 60}))
     assert not problems({"ppv_duration": 90, "time_to_respiration": 60, "randomised": False})
+
+
+def test_total_time_not_less_than_efforts_and_cord_after_birth():
+    """User 2026-12-28 (time keeping SOP): 45 >= 36; cord clamped at least 1 sec after birth."""
+    from formb_time_checks import efforts_total_note, cord_same_as_birth_note
+    assert "is less than 36" in efforts_total_note(120, 100)
+    assert efforts_total_note(120, 120) == "" and efforts_total_note(100, 120) == ""
+    assert efforts_total_note("NA", 100) == "" and efforts_total_note(120, "NA") == ""
+    assert "at least 1 sec" in cord_same_as_birth_note(0)
+    assert cord_same_as_birth_note(1) == "" and cord_same_as_birth_note(None) == ""
+    deferred_zero = {"placental_transfusion": "Yes", "transfusion_method": "Deferred clamping", "cord_clamp_time": 0}
+    assert len(problems(deferred_zero)) == 1   # the same-as-birth note, not two

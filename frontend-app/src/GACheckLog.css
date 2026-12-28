@@ -291,6 +291,8 @@
 .gac-form-a-link:hover { background: rgba(8, 126, 139, 0.06); }
 .gac-form-a-link:focus-visible { outline: 2px solid var(--gac-sky); outline-offset: 2px; }
 .gac-form-a-link svg { color: var(--gac-green); flex-shrink: 0; margin-top: 2px; }
+.gac-form-a-link--invalid svg { color: #b91c1c; }
+.gac-form-a-link--invalid .gac-form-a-link__label { color: #b91c1c; }
 .gac-form-a-link__text { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
 .gac-form-a-link__label { font-size: 11px; font-weight: 700; color: var(--gac-muted); text-transform: uppercase; letter-spacing: 0.04em; }
 .gac-form-a-link__sid {
@@ -318,6 +320,7 @@
 }
 .gac-badge--continued { background: var(--gac-green-bg); color: var(--gac-green); }
 .gac-badge--gap { background: var(--gac-amber-bg); color: var(--gac-amber); border: 1px solid var(--gac-amber-border); }
+.gac-badge--stillbirth { background: #f1f5f9; color: #334155; }
 .gac-badge--not-eligible { background: #f1f5f9; color: #64748b; }
 .gac-badge--unknown { background: #f1f5f9; color: #475569; }
 

@@ -599,11 +599,13 @@ class BirthResuscitationCreate(BaseModel):
     poor_resp_efforts: Optional[bool] = None
     poor_muscle_tone: Optional[bool] = None
     hr_above_100: Optional[bool] = None
+    hr_not_known: Optional[bool] = None                    # 21 "Not known" (user 2026-12-28)
     required_resuscitation: Optional[bool] = None
     initial_steps: Optional[bool] = None
     initial_steps_not_done: Optional[bool] = None          # 22 "Not done" (user 2026-12-26)
     initial_steps_not_done_reason: Optional[str] = None    # 22 (a)
     initial_steps_not_done_other: Optional[str] = None     # 22 (a) Other, specify
+    initial_steps_not_required_reason: Optional[str] = None  # 22 (b) why Not required (user 2026-12-28)
     strata: Optional[str] = None
     blender_letter: Optional[str] = None
     enrollment_reason_not_randomized: Optional[str] = None
@@ -718,14 +720,14 @@ class BirthResuscitationCreate(BaseModel):
     @field_validator("initial_steps_not_done_reason", mode="before")
     @classmethod
     def only_stillbirth_or_forego(cls, v):
-        """22 (a): Not done is reserved for a declared stillbirth or a decision
-        to forego resuscitation (PI 2026-12-27; no "Other")."""
+        """22 (a): Not done is for a declared stillbirth, a decision to forego
+        resuscitation (PI 2026-12-27) or Other, specify (user 2026-12-28)."""
         if v is None or str(v).strip() == "":
             return None
         from initial_steps_not_done import REASONS
         s = str(v).strip()
         if s not in REASONS:
-            raise ValueError("22 (a): choose Declared stillbirth by obstetrician or Decision to forego resuscitation")
+            raise ValueError("22 (a): choose Declared stillbirth by obstetrician, Decision to forego resuscitation or Other")
         return s
 
     @field_validator("total_resus_time", mode="before")
@@ -3333,7 +3335,9 @@ class GACheckEntryOut(GACheckEntryCreate):
     birth_log_ids: Optional[List[int]] = None   # births added from this row
     live_note: Optional[str] = None
     has_form_a: Optional[bool] = None
-    form_a_consent: Optional[str] = None
+    form_a_consent: Optional[str] = None   # Yes / No / Not approached / Invalid
+    delivered_stillbirth: Optional[bool] = None   # her delivery is a stillbirth
+    stillbirth_recorded: Optional[bool] = None    # Form A / Form B record a stillbirth
     in_gap: Optional[bool] = None
     entered_by: Optional[str] = None
     eligible: Optional[bool] = None

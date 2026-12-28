@@ -39,16 +39,22 @@ export function ppvTotalNote(ppvSeconds, totalResus) {
     + `(${t} sec). Check both.`;
 }
 
-/** 28. Duration of PPV longer than 36. Time to spontaneous respiratory efforts
- *  (user 2026-12-18; PI 2026-12-27: a warning, Save asks once, data query
- *  FORMB_TIME_CONFLICT; not a refusal). "NA" (resuscitation failure) = no check. */
+/** 36. Time to spontaneous respiratory efforts must be MORE than 28. Duration
+ *  of PPV, never equal (user 2026-12-28, Delivery room time keeping SOP: PPV
+ *  ends once the baby breathes). PI 2026-12-27: a warning, Save asks once,
+ *  data query FORMB_TIME_CONFLICT; not a refusal. "NA" (resuscitation
+ *  failure) = no check. */
 export function ppvEffortsNote(ppvSeconds, effortsSeconds) {
   if (String(effortsSeconds ?? "").trim().toUpperCase() === NA) return "";
   const p = num(ppvSeconds);
   const r = num(effortsSeconds);
-  if (p == null || r == null || p <= r) return "";
+  if (p == null || r == null || p < r) return "";
+  if (p === r) {
+    return `36. Time to spontaneous respiratory efforts (${r} sec) is the same as 28. Duration of PPV `
+      + `(${p} sec). It must be more than the duration of PPV. Check both.`;
+  }
   return `28. Duration of PPV (${p} sec) is longer than 36. Time to spontaneous respiratory efforts `
-    + `(${r} sec). Check both.`;
+    + `(${r} sec). 36 must be more than 28. Check both.`;
 }
 
 /** Seconds from birth to clamp, counted forward past midnight: over 12 hours
@@ -77,6 +83,11 @@ export function deferredClampNote(method, cordClampSec) {
  *  elapsed: seconds from 11. Time of Birth to 34. Cord clamped at, counted
  *  forward past midnight; over 12 hours means the clamp time is before birth. */
 export function cordClampMessage(elapsed) {
+  // the cord is clamped at least 1 sec after birth (user 2026-12-28, time keeping SOP)
+  if (elapsed === 0) {
+    return "Cord clamped at (34) is the same as Time of Birth (11). The cord is clamped at least "
+      + "1 sec after birth. Check both times.";
+  }
   if (elapsed == null || (elapsed >= 0 && elapsed <= 300)) return "";
   if (clampBeforeBirth(elapsed)) {
     const gap = 86400 - elapsed;
@@ -103,11 +114,13 @@ export function initialStepsNote(poorResp, poorTone, hrBelow100, initialSteps) {
     + "A baby like this needs initial steps. Check the data.";
 }
 
-/* 22 (a): "Not done" is reserved for these two (PI 2026-12-27; "Not required"
- * is for a vigorous baby). Same words: backend initial_steps_not_done.py. */
+/* 22 (a): "Not done" reasons (PI 2026-12-27; "Not required" is for a vigorous
+ * baby), and Other with a free-text reason (user 2026-12-28). Same words:
+ * backend initial_steps_not_done.py. */
 export const ND_STILLBIRTH = "Declared stillbirth by obstetrician";
 export const ND_FOREGO = "Decision to forego resuscitation";
-export const NOT_DONE_REASONS = [ND_STILLBIRTH, ND_FOREGO];
+export const ND_OTHER = "Other";
+export const NOT_DONE_REASONS = [ND_STILLBIRTH, ND_FOREGO, ND_OTHER];
 export const ND_FOREGO_NOTE =
   "A decision to forego resuscitation after consent makes the consent invalid. The consent stays on record "
   + "(it is not erased), but the mother is no longer counted as consented: the CONSORT shows her under "

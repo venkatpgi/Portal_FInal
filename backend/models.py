@@ -248,6 +248,8 @@ class BirthResuscitation(Base):
     poor_resp_efforts = Column(Boolean)
     poor_muscle_tone = Column(Boolean)
     hr_above_100 = Column(Boolean, nullable=True)
+    # 21. HR < 100 "Not known" (user 2026-12-28): hr_above_100 stays NULL.
+    hr_not_known = Column(Boolean, nullable=True)
 
     required_resuscitation = Column(Boolean)
     initial_steps = Column(Boolean)
@@ -256,6 +258,8 @@ class BirthResuscitation(Base):
     initial_steps_not_done = Column(Boolean, nullable=True)
     initial_steps_not_done_reason = Column(String, nullable=True)
     initial_steps_not_done_other = Column(String, nullable=True)
+    # 22 (b): why initial steps were Not required, free text (user 2026-12-28).
+    initial_steps_not_required_reason = Column(String, nullable=True)
     strata = Column(String, nullable=True)
     # Which of the 4 site blenders (A/B/C/D) was used for this birth — not an
     # unblinding risk: each blender runs its own independent 30/60/90%

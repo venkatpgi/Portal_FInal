@@ -1012,7 +1012,7 @@ CHECKS = [
           check_sae_death_grade),
     Check("FORMC_INDICATION_CONFLICT", "Clinical consistency", "Form C pPROM / preterm labour / APH is No while Form B lists it as the indication for delivery", check_formc_indication_conflict),
     Check("FORMB_INITIAL_STEPS_CONFLICT", "Clinical consistency", "Form B: 22. Initial steps Not required although 19, 20 or 21 is not normal", check_formb_initial_steps_conflict),
-    Check("FORMB_TIME_CONFLICT", "Clinical consistency", "Form B: SpO2 at 5 min vs time to SpO2 > 80%, PPV longer than the total resuscitation time or than the time to spontaneous efforts, or Deferred clamping under 30 sec", check_formb_time_conflict),
+    Check("FORMB_TIME_CONFLICT", "Clinical consistency", "Form B: SpO2 at 5 min vs time to SpO2 > 80%, PPV longer than the total resuscitation time or not shorter than the time to spontaneous efforts, total time less than the time to spontaneous efforts, cord clamped at the time of birth, or Deferred clamping under 30 sec", check_formb_time_conflict),
     Check("DEATH_NOT_CARRIED", "Safety", "Death or discharge from the daily sheet not carried into Helper 4, Form H, I, K or the SAE report",
           check_death_not_carried),
     Check("LOG_AFTER_STAY_END", "Clinical consistency", "DMS or Helper entries after death or discharge", check_entries_after_stay_end),

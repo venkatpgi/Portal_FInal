@@ -1815,6 +1815,36 @@
 .yes-no-buttons.yn-wide.yn-three.yn-pos-3 .yn-thumb { transform: translateX(200%); background: #6b7280; }
 .yes-no-buttons.yn-wide.yn-three .yn-btn.yn-no { border-right: 1.5px solid #d1d5db; }
 
+/* Form B: what happens next when positive pressure ventilation is not
+   required, or the baby was randomised in error (user 2026-12-28). */
+.pathway-note {
+  display: flex; align-items: flex-start; gap: 14px;
+  margin-top: 14px; padding: 16px 18px;
+  background: linear-gradient(180deg, #eff6ff 0%, #f8fafc 100%);
+  border: 1px solid #bfdbfe; border-left: 4px solid #2563eb; border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+}
+.pathway-note__icon {
+  flex: 0 0 36px; width: 36px; height: 36px; border-radius: 10px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: #dbeafe; color: #1d4ed8;
+}
+.pathway-note__body { flex: 1; min-width: 0; }
+.pathway-note__title { font-size: 15px; font-weight: 700; color: #1e3a8a; line-height: 1.35; }
+.pathway-note__text { margin: 4px 0 0; font-size: 13.5px; color: #334155; line-height: 1.5; }
+.pathway-note__list { margin: 8px 0 0; padding-left: 18px; font-size: 13.5px; color: #334155; line-height: 1.6; }
+.pathway-note__list li + li { margin-top: 2px; }
+.pathway-note__chip {
+  display: inline-block; padding: 1px 9px; border-radius: 999px;
+  background: #1d4ed8; color: #fff; font-size: 12px; font-weight: 700; letter-spacing: 0.01em;
+}
+.pathway-note--danger {
+  background: linear-gradient(180deg, #fef2f2 0%, #fff 100%);
+  border-color: #fecaca; border-left-color: #dc2626;
+}
+.pathway-note--danger .pathway-note__icon { background: #fee2e2; color: #b91c1c; }
+.pathway-note--danger .pathway-note__title { color: #991b1b; }
+
 /* Form B 22 (a). Reason for not performing initial steps (user 2026-12-26) */
 .nd-panel {
   margin: 4px 0 18px;

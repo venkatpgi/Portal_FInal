@@ -1262,6 +1262,13 @@ BIRTH_RESUSCITATION_INITIAL_STEPS_NOT_DONE_PATCHES = [
     "ALTER TABLE birth_resuscitation ADD COLUMN IF NOT EXISTS initial_steps_not_done_other VARCHAR",
 ]
 
+# Form B 21. HR < 100 "Not known" and 22 (b) reason initial steps were Not
+# required, free text (user 2026-12-28).
+BIRTH_RESUSCITATION_HR_NOT_KNOWN_NOT_REQUIRED_REASON_PATCHES = [
+    "ALTER TABLE birth_resuscitation ADD COLUMN IF NOT EXISTS hr_not_known BOOLEAN",
+    "ALTER TABLE birth_resuscitation ADD COLUMN IF NOT EXISTS initial_steps_not_required_reason VARCHAR",
+]
+
 # 45. Total time for resuscitation: stored as whole seconds from 2026-12-24
 # (user), was MM:SS. Turns each saved "MM:SS" into seconds, once (a converted
 # value has no colon, so a rerun changes nothing). Runs after the MMSS group
