@@ -120,12 +120,11 @@ def test_tech_support_cannot_write(db):
 
 
 def test_project_scientist_adds_for_any_site(db):
-    """PRS3 (Medical) chooses the site, like the Global PI (PI 2026-12-09),
-    though the role stays view-only everywhere else."""
+    """PRS3 (Medical) chooses the site, like the Global PI (PI 2026-12-09);
+    since 2026-12-26 the role has every Global PI right, so other saves pass too."""
     for path, method in (("/dry-run-log/", "POST"), ("/dry-run-log/7", "PUT"), ("/dry-run-log/7", "DELETE")):
         deps.refuse_role_restricted_request(NS(method=method, url=NS(path=path)), USERS["proj_sci"])
-    assert status_of(deps.refuse_role_restricted_request,
-                     NS(method="POST", url=NS(path="/ga-check/")), USERS["proj_sci"]) == 403
+    deps.refuse_role_restricted_request(NS(method="POST", url=NS(path="/ga-check/")), USERS["proj_sci"])
     out = listed(db, "proj_sci")
     assert out["chooses_site"] is True and len(out["can_edit_sites"]) == 6
     assert status_of(drl.add_dry_run, row(), db, USERS["proj_sci"]) == 422        # must choose

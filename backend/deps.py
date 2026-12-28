@@ -18,7 +18,7 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
 # Scientist -> Nurse. Stored lowercase/snake_case in User.role.
 # ============================================================================
 ROLE_SUPERADMIN = "superadmin"
-ROLE_PROJECT_SCIENTIST = "project_scientist"   # Project Scientist (PRS3-M): all sites, view only (PI 2026-10-15)
+ROLE_PROJECT_SCIENTIST = "project_scientist"   # Project Scientist (PRS3-M): every Global PI right (PI 2026-12-26)
 ROLE_SITE_PI = "site_pi"
 ROLE_SITE_SCIENTIST = "site_scientist"
 ROLE_NURSE = "nurse"
@@ -39,10 +39,16 @@ ALL_ROLES = frozenset({
 # reads all sites to reproduce bugs. Write limits: READ_ONLY_ROLES below.
 GLOBAL_ROLES = frozenset({ROLE_SUPERADMIN, ROLE_PROJECT_SCIENTIST, ROLE_GLOBAL_SCIENTIST, ROLE_TECH_SUPPORT})
 
-# Cannot create, edit or delete clinical data anywhere (PI 2026-10-15): only
-# the Global PI (superadmin) and site roles edit. Enforced for every endpoint
-# in get_current_user (refuse_role_restricted_request).
-READ_ONLY_ROLES = frozenset({ROLE_PROJECT_SCIENTIST, ROLE_GLOBAL_SCIENTIST, ROLE_TECH_SUPPORT})
+# Cannot create, edit or delete clinical data anywhere (PI 2026-10-15). The
+# Project Scientist left this list on 2026-12-26 (PI: "all the rights as
+# Global PI"). Enforced for every endpoint in get_current_user
+# (refuse_role_restricted_request).
+READ_ONLY_ROLES = frozenset({ROLE_GLOBAL_SCIENTIST, ROLE_TECH_SUPPORT})
+
+# Hold every Global PI right (PI 2026-12-26): the Global PI and the Project
+# Scientist. Only the Global PI account itself may create, change, remove or
+# reset a Global PI account (is_global_pi_account).
+GLOBAL_PI_ROLES = frozenset({ROLE_SUPERADMIN, ROLE_PROJECT_SCIENTIST})
 
 # Trial-wide analytics: dashboards, AI Insights, CSV export.
 CENTRAL_ANALYTICS_ROLES = frozenset({ROLE_SUPERADMIN, ROLE_PROJECT_SCIENTIST, ROLE_GLOBAL_SCIENTIST})
@@ -67,6 +73,12 @@ def _role(user: User) -> str:
 
 
 def is_superadmin(user: User) -> bool:
+    """Global PI rights: the Global PI or the Project Scientist (PI 2026-12-26)."""
+    return _role(user) in GLOBAL_PI_ROLES
+
+
+def is_global_pi_account(user: User) -> bool:
+    """The Global PI's own role (superadmin), not the Project Scientist."""
     return _role(user) == ROLE_SUPERADMIN
 
 
@@ -103,7 +115,7 @@ def is_global(user: User) -> bool:
 
 def require_superadmin(user: User):
     if not is_superadmin(user):
-        raise HTTPException(status_code=403, detail="Superadmin access required")
+        raise HTTPException(status_code=403, detail="Only the Global PI or the Project Scientist can do this")
 
 
 def ensure_same_site(site_name: str | None, user: User):
