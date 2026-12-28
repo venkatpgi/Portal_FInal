@@ -38,7 +38,7 @@ import {
 import ModernTimeInput from "./components/ModernTimeInput";
 import FieldLogicBadge, { FieldLogicLegend } from "./components/FieldLogicBadge";
 import { withClearedFields } from "./utils/formBClearedFields";
-import { clampBeforeBirth, cordClampMessage, deferredClampNote, initialStepsNote, ppvEffortsNote, NOT_DONE_REASONS, ND_FOREGO, ND_STILLBIRTH, ND_OTHER, ND_FOREGO_NOTE, ND_STILLBIRTH_NOTE, ppvTotalNote, spo2TimeNote } from "./utils/formBTimeChecks";
+import { clampBeforeBirth, cordClampMessage, deferredClampNote, initialStepsNote, ppvEffortsNote, NOT_DONE_REASONS, ND_FOREGO, ND_STILLBIRTH, ND_OTHER, ND_FOREGO_NOTE, ND_OTHER_NOTE, ND_STILLBIRTH_NOTE, ppvTotalNote, spo2TimeNote } from "./utils/formBTimeChecks";
 
 /* ── Safe localStorage helpers ──
    localStorage.setItem coerces its value with String(), so
@@ -2571,6 +2571,11 @@ Is ${seqEid} correct? OK = save with this ID, Cancel = go back and check.`)) {
                         onChange={handleChange} maxLength={200}
                         placeholder="Other reason, specify *" aria-label="22 (a). Other reason, specify"
                         readOnly={!isFieldEditable} style={{marginTop:8, width:"100%"}}/>
+                    )}
+                    {formData.initial_steps_not_done_reason === ND_OTHER && (
+                      <div className="cross-check-warn" role="note" data-testid="nd-other-note">
+                        {ND_OTHER_NOTE}
+                      </div>
                     )}
                     {formData.initial_steps_not_done_reason === ND_FOREGO && (
                       <div className="cross-check-warn" role="note" data-testid="nd-forego-note">

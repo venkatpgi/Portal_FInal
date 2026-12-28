@@ -72,3 +72,9 @@ test("PI 2026-12-27: PPV longer than the time to spontaneous efforts warns (no r
   expect(ppvEffortsNote("90", "NA")).toBe("");
   expect(ppvEffortsNote("", "60")).toBe("");
 });
+
+test("PI 2026-12-28: 22 (a) Other makes the consent invalid, like a forego", () => {
+  const { ND_OTHER_NOTE, NOT_DONE_REASONS } = require("./formBTimeChecks");
+  expect(NOT_DONE_REASONS).toContain("Other");
+  expect(ND_OTHER_NOTE).toMatch(/makes the consent invalid/);
+});

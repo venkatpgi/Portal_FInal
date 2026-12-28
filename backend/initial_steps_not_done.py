@@ -14,9 +14,12 @@ scenarios, given in 22 (a):
     (that baby stays in the trial) and the forego baby is shown under
     "Form B saved, not randomised".
 
-"Other" (specify in free text) is back (user 2026-12-28): the mother stays
-consented and the baby is not randomised; it is counted with the other
-babies not randomised, never as a stillbirth or a forego.
+"Other" (specify in free text) is back (PI 2026-12-28): a chance to write
+down an unforeseen reason that is neither a stillbirth nor a forego. Like a
+forego, it makes the consent INVALID (no baby randomised), but it is shown
+on its own CONSORT line, never counted as a forego or a stillbirth. With a
+randomised twin the consent stays valid and the baby is shown under
+"Form B saved, not randomised".
 """
 from __future__ import annotations
 
@@ -27,8 +30,12 @@ FOREGO = "Decision to forego resuscitation"
 OTHER = "Other"
 REASONS = (STILLBIRTH, FOREGO, OTHER)
 
-CONSENT_INVALID_NOTE = ("Consent invalid: a decision to forego resuscitation was recorded on Form B "
-                        "(22. Initial steps Not done). The consent is kept on record but no longer counts "
+# 22 (a) reasons that make the consent invalid when no baby is randomised
+# (PI 2026-12-27 forego; PI 2026-12-28 Other). A stillbirth keeps it.
+INVALIDATING = (FOREGO, OTHER)
+
+CONSENT_INVALID_NOTE = ("Consent invalid: initial steps were not done (Form B 22, 22 (a) decision to forego "
+                        "resuscitation or Other reason). The consent is kept on record but no longer counts "
                         "as consent; the mother is counted under Excluded after screening.")
 
 # The Form B 22 check (Not required for a baby not normal at birth) is
@@ -36,21 +43,23 @@ CONSENT_INVALID_NOTE = ("Consent invalid: a decision to forego resuscitation was
 INITIAL_STEPS_QUERY_FROM = date(2026, 12, 27)
 
 
-def forego_sql(s: str = "s", births: str = "birth_resuscitation") -> str:
+def forego_sql(s: str = "s", births: str = "birth_resuscitation", reasons=INVALIDATING) -> str:
     """SQL condition: mother `s` (screenings row, with consent_asof when
-    births is an as-of subquery, else consent_given) has a Form B with a
-    decision to forego resuscitation and no randomised baby."""
+    births is an as-of subquery, else consent_given) has a Form B with
+    initial steps Not done for one of `reasons` (default: every reason that
+    makes the consent invalid, forego and Other) and no randomised baby."""
     consent = f"{s}.consent_asof" if births != "birth_resuscitation" else f"{s}.consent_given"
+    listed = ", ".join(f"'{r}'" for r in reasons)
     return (f"COALESCE(({consent} = 'Yes' "
             f"AND EXISTS (SELECT 1 FROM {births} nd WHERE nd.screening_id = {s}.screening_id "
-            f"AND nd.initial_steps_not_done IS TRUE AND nd.initial_steps_not_done_reason = '{FOREGO}') "
+            f"AND nd.initial_steps_not_done IS TRUE AND nd.initial_steps_not_done_reason IN ({listed})) "
             f"AND NOT EXISTS (SELECT 1 FROM birth_resuscitation nr WHERE nr.screening_id = {s}.screening_id "
             f"AND nr.randomised IS TRUE)), FALSE)")
 
 
 def forego_mothers(db, end: date | None = None) -> set:
-    """Screening ids whose consent is invalid because of a decision to forego
-    resuscitation recorded on Form B (babies born by `end`)."""
+    """Screening ids whose consent is invalid because Form B records initial
+    steps Not done for forego or Other, no baby randomised (born by `end`)."""
     from sqlalchemy import text
     births = ("(SELECT * FROM birth_resuscitation WHERE date_of_birth IS NULL OR date_of_birth <= :end)"
               if end else "birth_resuscitation")

@@ -322,8 +322,11 @@ def _ga_log_in_period_entries(db: Session, as_of=None) -> list:
 # Form B 22 Initial steps Not done with a decision to forego resuscitation
 # (initial_steps_not_done.py, PI 2026-12-27): the consent is invalid and the
 # mother counts as excluded after consent, like a Form A exclusion.
-from initial_steps_not_done import forego_sql as _forego_sql, STILLBIRTH as ND_STILLBIRTH, FOREGO as ND_FOREGO  # noqa: E402
+from initial_steps_not_done import forego_sql as _forego_sql, STILLBIRTH as ND_STILLBIRTH, FOREGO as ND_FOREGO, OTHER as ND_OTHER  # noqa: E402
+# Consent invalid from Form B 22 Not done: forego or Other, no baby randomised (PI 2026-12-27/28)
 _FOREGO_SQL = _forego_sql("s", _BIRTHS_AS_OF_SQL)
+_FOREGO_ONLY_SQL = _forego_sql("s", _BIRTHS_AS_OF_SQL, (ND_FOREGO,))
+_ND_OTHER_SQL = _forego_sql("s", _BIRTHS_AS_OF_SQL, (ND_OTHER,))
 # A Form A exclusion recorded after consent for a mother with a randomised baby
 # (exclusion_after_consent.py, PI 2026-12-27): the baby stays randomised (Box 8,
 # "found ineligible after randomisation"), the mother is not excluded.
@@ -364,8 +367,11 @@ SCREENING_QUERY = text(f"""
         -- Form A exclusion, or decided at delivery (Form B 22 Not done, initial_steps_not_done.py)
         SUM(CASE WHEN COALESCE(br.baby_rank, 1) = 1
                  AND (({_FORMA_EXCL_SQL} AND s.exclusion_reasons LIKE '%Forego resuscitation%')
-                      OR {_FOREGO_SQL})
+                      OR {_FOREGO_ONLY_SQL})
             THEN 1 ELSE 0 END) AS box4b_forgo_resus,
+        -- Form B 22 Not done, 22 (a) Other (PI 2026-12-28): consent invalid, own line
+        SUM(CASE WHEN COALESCE(br.baby_rank, 1) = 1 AND {_ND_OTHER_SQL}
+            THEN 1 ELSE 0 END) AS box4b_nd_other,
         SUM(CASE WHEN COALESCE(br.baby_rank, 1) = 1 AND {_FORMA_EXCL_SQL}
                  AND s.exclusion_reasons LIKE '%Insufficient time%'
             THEN 1 ELSE 0 END) AS box4b_insufficient_time,
@@ -417,6 +423,9 @@ SCREENING_QUERY = text(f"""
         SUM(CASE WHEN s.consent_asof = 'Yes' AND {_NOT_EXCL_SQL} AND COALESCE(br.randomised, FALSE) = FALSE
                  AND br.initial_steps_not_done IS TRUE AND br.initial_steps_not_done_reason = '{ND_FOREGO}'
             THEN 1 ELSE 0 END) AS box7_nd_forego,
+        SUM(CASE WHEN s.consent_asof = 'Yes' AND {_NOT_EXCL_SQL} AND COALESCE(br.randomised, FALSE) = FALSE
+                 AND br.initial_steps_not_done IS TRUE AND br.initial_steps_not_done_reason = '{ND_OTHER}'
+            THEN 1 ELSE 0 END) AS box7_nd_other,
         SUM(CASE WHEN s.consent_asof = 'Yes' AND {_NOT_EXCL_SQL} AND br.id IS NULL THEN 1 ELSE 0 END) AS box7_no_form_b,
         -- Consented, Form A pregnancy follow-up says stillbirth (PI 2026-12-01)
         SUM(CASE WHEN s.consent_asof = 'Yes' AND {_NOT_EXCL_SQL} AND br.id IS NULL AND s.pregnancy_outcome = 'Stillbirth'
@@ -552,8 +561,8 @@ def _blank_screening_counts():
     return {
         "box3": 0,
         "box4a": 0, "box4b": 0, "box4b_anomaly": 0, "box4b_hydrops": 0,
-        "box4b_forgo_resus": 0, "box4b_insufficient_time": 0, "box4b_iufd_legacy": 0, "box4b_after_consent": 0,
-        "box5": 0, "box6": 0, "box7": 0, "box7_vigorous": 0, "box7_nd_stillbirth": 0, "box7_nd_forego": 0, "box8_in_error": 0, "box7_no_form_b": 0, "box7_stillbirth": 0, "box7_mothers": 0,
+        "box4b_forgo_resus": 0, "box4b_insufficient_time": 0, "box4b_iufd_legacy": 0, "box4b_after_consent": 0, "box4b_nd_other": 0,
+        "box5": 0, "box6": 0, "box7": 0, "box7_vigorous": 0, "box7_nd_stillbirth": 0, "box7_nd_forego": 0, "box7_nd_other": 0, "box8_in_error": 0, "box7_no_form_b": 0, "box7_stillbirth": 0, "box7_mothers": 0,
         "box8": 0, "box8_mothers": 0, "box8_ineligible": 0,
     }
 
@@ -833,6 +842,12 @@ def _build_rows(ga_counts_by_site, never_checked_by_site, never_checked_reasons_
         source="Form B \u2014 \"Ventilation required (PPV)\" answered No (vigorous at birth). "
                "Never appears in the Reason Not Randomized dropdown itself, so counted separately."))
     box7_nd_stillbirth, box7_nd_forego = m("box7_nd_stillbirth"), m("box7_nd_forego")
+    box7_nd_other = m("box7_nd_other")
+    if _sum_sites(box7_nd_other, sites):
+        delivered_sub_rows.append(_row(None, "Initial steps not done, other reason (twin of a randomised baby)",
+            box7_nd_other, sites,
+            source="Form B 22. Initial steps Not done, 22 (a) Other, for a baby whose twin was randomised: the "
+                   "mother's consent stays valid for that baby."))
     if _sum_sites(box7_nd_forego, sites):
         delivered_sub_rows.append(_row(None, "Decision to forego resuscitation (twin of a randomised baby)",
             box7_nd_forego, sites,
@@ -847,7 +862,7 @@ def _build_rows(ga_counts_by_site, never_checked_by_site, never_checked_reasons_
                       for s in ALL_SITES}
     box7_no_reason = {
         s: box7_delivered[s] - box7_vigorous.get(s, 0)
-           - box7_nd_forego.get(s, 0)
+           - box7_nd_forego.get(s, 0) - box7_nd_other.get(s, 0)
            - sum(not_randomised_reasons_by_site.get(s, {}).values())
         for s in ALL_SITES
     }
@@ -955,6 +970,11 @@ def _build_rows(ga_counts_by_site, never_checked_by_site, never_checked_reasons_
                           source="Form A A4 \u2014 \"Fetal hydrops\" answered Yes."),
                      _row(None, "Parental request / neonatologist decision to forego resuscitation", box4b_forgo_resus, sites,
                           source="Form A A4 \u2014 \"Forego resuscitation\" answered Yes."),
+                 ] + ([_row(None, "Initial steps not done for another reason (Form B 22 (a) Other)",
+                                m("box4b_nd_other"), sites,
+                                source="Form B 22. Initial steps Not done, 22 (a) Other, no baby of hers randomised "
+                                       "(PI 2026-12-28): the consent is invalid, like a forego.")]
+                       if _sum_sites(m("box4b_nd_other"), sites) else []) + [
                      _row(None, "No time to approach for consent", box4b_insufficient_time, sites,
                           source="Form A A4 \u2014 \"Insufficient time (for consent)\" answered Yes. "
                                  "Gestation was already confirmed in-window; distinct from Box 2's "
@@ -967,7 +987,7 @@ def _build_rows(ga_counts_by_site, never_checked_by_site, never_checked_reasons_
              ] + ([_row(None, "Of these, exclusion found after consent was taken", box4b_after_consent, sites,
                         source="Form A with an A4 exclusion answered Yes and consent Yes: no exclusion at "
                                "screening, consent taken, the exclusion recorded later; or Form B 22. Initial "
-                               "steps Not done with a decision to forego resuscitation (no baby randomised). "
+                               "steps Not done with a decision to forego resuscitation or an Other reason (no baby randomised). "
                                "The consent is invalid (kept on record); the mother is counted here, not under "
                                "Box 7.")]
                   if _sum_sites(box4b_after_consent, sites) else [])),

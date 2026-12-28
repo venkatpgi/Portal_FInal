@@ -145,3 +145,21 @@ def test_tsc_flow_stillbirth_lines():
     rows = {r[0].strip(): r[1:] for r in sec["rows"]}
     assert rows["stillbirth recorded on Form A (no Form B)"][0] == "2"
     assert rows["of these, stillbirth declared by obstetrician at delivery"][0] == "1"
+
+
+def test_other_reason_makes_consent_invalid_like_forego(db):
+    """PI 2026-12-28: 22 (a) Other (unforeseen reason) makes the consent invalid
+    when no baby is randomised; a randomised twin keeps it valid."""
+    _seed(db)
+    _mother(db, "01-1005")
+    _baby(db, "01-1005", initial_steps_not_done=True, initial_steps_not_done_reason=nd.OTHER,
+          initial_steps_not_done_other="cord avulsion, baby taken away")
+    _mother(db, "01-1006")
+    _baby(db, "01-1006", 1, randomised=True, required_resuscitation=True, initial_steps=True,
+          enrollment_id="01-A-906")
+    _baby(db, "01-1006", 2, initial_steps_not_done=True, initial_steps_not_done_reason=nd.OTHER)
+    db.commit()
+    assert nd.forego_mothers(db) == {"01-1003", "01-1005"}
+    assert nd.consent_invalid_note(db, "01-1005") == nd.CONSENT_INVALID_NOTE
+    assert nd.consent_invalid_note(db, "01-1002") is None      # a stillbirth keeps the consent
+    assert nd.consent_invalid_note(db, "01-1006") is None
